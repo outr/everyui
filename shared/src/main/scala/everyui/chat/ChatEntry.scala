@@ -42,13 +42,14 @@ object ChatEntry {
     /** What people reacted to it with, the app's to keep (`Transcript.reactionsEnabled` shows them). */
     val reactions: Var[List[ChatReaction]] = Var(Nil)
 
-    // `attention`, `actions`, `highlights`, `direction` and `replies`, made the first time they are asked for, so a
+    // `attention`, `actions`, `highlights`, `direction`, `mark` and `replies`, made the first time they are asked for, so a
     // message given none costs nothing and nothing drawing it listens for them: what draws it is told (`made`) as one
     // is made
     private var attentionMade: Option[Var[Option[Attention]]] = None
     private var actionsMade: Option[Var[List[MessageAction]]] = None
     private var highlightsMade: Option[Var[Vector[MessageHighlight]]] = None
     private var directionMade: Option[Var[Option[MessageDirection]]] = None
+    private var markMade: Option[Var[Option[MessageMark]]] = None
     private var repliesMade: Option[Var[List[QuickReply]]] = None
     private var revealMade: Option[everyui.motion.RevealCue] = None
     private[chat] var made: List[() => Unit] = Nil
@@ -95,6 +96,17 @@ object ChatEntry {
       made.foreach(_())
       v
     }
+    /** How far it has come (`MessageMark`), as a small mark beside its time: a clock while it is sending, one check once
+      * sent, two once delivered, two filled once read, its words in a tip on it and heard with the time. None by
+      * default, which makes nothing. After the time over a group's first message and after the time at the foot of the
+      * rest; alone there where no time shows. Set, changed or cleared at any time, only the mark is drawn again: the
+      * row is kept, and its height as the mark moves on. */
+    def mark: Var[Option[MessageMark]] = markMade.getOrElse {
+      val v: Var[Option[MessageMark]] = Var(None)
+      markMade = Some(v)
+      made.foreach(_())
+      v
+    }
     /** Answers the person can give it with one press (`QuickReply`): chips under the bubble, over its `actions`, in the
       * theme's accent and a thumb's height on a touch screen; none by default, which makes nothing. Replies with a
       * `group` show under their group's words, a group to each question it asks. A press runs the reply's action and
@@ -131,6 +143,8 @@ object ChatEntry {
     private[chat] def highlightsKept: Boolean = highlightsMade.nonEmpty
     private[chat] def directionNow: Option[MessageDirection] = directionMade.flatMap(_())
     private[chat] def directionKept: Boolean = directionMade.nonEmpty
+    private[chat] def markNow: Option[MessageMark] = markMade.flatMap(_())
+    private[chat] def markKept: Boolean = markMade.nonEmpty
     private[chat] def repliesNow: List[QuickReply] = repliesMade.map(_()).getOrElse(Nil)
     private[chat] def repliesKept: Boolean = repliesMade.nonEmpty
     private[chat] def revealKept: Boolean = revealMade.nonEmpty
@@ -196,13 +210,15 @@ object ChatEntry {
 
   def message(id: String, author: Participant, self: Boolean, text: String = "", time: Option[Long] = None,
               streaming: Boolean = false, meta: Option[String] = None, rail: Option[Color] = None,
-              direction: Option[MessageDirection] = None, replies: List[QuickReply] = Nil): Message = {
+              direction: Option[MessageDirection] = None, replies: List[QuickReply] = Nil,
+              mark: Option[MessageMark] = None): Message = {
     val m = new Message(id, author, self, time)
     m.text @= text
     m.streaming @= streaming
     m.meta @= meta
     if (direction.nonEmpty) m.direction @= direction
     if (replies.nonEmpty) m.replies @= replies
+    if (mark.nonEmpty) m.mark @= mark
     railed(m, rail)
   }
 

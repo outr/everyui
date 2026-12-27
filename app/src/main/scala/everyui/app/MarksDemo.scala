@@ -1,0 +1,59 @@
+package everyui.app
+
+import everyui.chat.*
+import everyui.render.Platform
+import everyui.theme.{Palette, Theme}
+import everyui.ui
+import everyui.util.Clock
+import reactify.*
+
+/** Marks beside messages' times (`ChatEntry.Message.mark`): one at each stage over a group's first message and at the
+  * foot of the rest, one alone on a message with no time, one under words that wrap, and the last message's mark moving
+  * on a stage every second and a half (`still=1` leaves it). `look=rows` or `look=compact` draws them in that look,
+  * `times=0` with no times at the foot, `rtl=1`, `theme=light`. Logs `marks ok`, and `marks read` once the last is read. */
+object MarksDemo {
+  private val stages: List[(MessageStage, String)] = List((MessageStage.Sending, "Sending"),
+    (MessageStage.Sent, "Sent, 2:12 PM"), (MessageStage.Delivered, "Delivered, 2:13 PM"),
+    (MessageStage.Read, "Read by Ann and Bo; delivered to Cy"))
+
+  def run(): Unit = {
+    if (Platform.launchArg("rtl") == "1") everyui.i18n.Direction.set(true)
+    if (Platform.launchArg("theme") == "light") Theme.palette @= Palette.light
+    ui.backgroundColor := Theme.background()
+    val you = Participant("u-you", "You")
+    val ann = Participant("u-ann", "Ann")
+    val at = Clock.real() - 3600000L
+    def mark(i: Int): Option[MessageMark] = Some(MessageMark(stages(i)._1, stages(i)._2))
+    def mine(id: String, text: String, minutes: Int, stage: Int, timed: Boolean = true): ChatEntry.Message =
+      ChatEntry.message(id, you, self = true, text, if (timed) Some(at + minutes * 60000L) else None, mark = mark(stage))
+    val last = mine("last", "On my way", 34, 0)
+    val entries: Var[Vector[ChatEntry]] = Var(Vector(
+      ChatEntry.message("a1", ann, self = false, "Where shall we meet?", Some(at)),
+      mine("m1", "By the fountain", 1, 3),
+      mine("m2", "At noon", 2, 3),
+      mine("m3", "Bring the map, the one with the paths we marked last summer, and something to eat: the café there " +
+        "is shut until the weekend and I do not want to walk back for lunch.", 3, 2),
+      mine("m4", "And a coat", 4, 1),
+      mine("m5", "No time on this one", 5, 2, timed = false),
+      ChatEntry.message("a2", ann, self = false, "Will do", Some(at + 30 * 60000L)),
+      mine("m6", "Leaving now", 33, 2),
+      last))
+    val chat = new ChatView(entries)
+    Platform.launchArg("look") match {
+      case "rows" => chat.transcript.conversationLook @= Transcript.looks.plainRows
+      case "compact" => chat.transcript.conversationLook @= Transcript.looks.compact
+      case _ => ()
+    }
+    if (Platform.launchArg("times") == "0") chat.transcript.footTimes @= false
+    chat.size.width := ui.size.width()
+    chat.size.height := ui.size.height()
+    ui.children += chat
+    if (Platform.launchArg("still") != "1") on(last, 1)
+    Platform.log("marks ok")
+  }
+
+  private def on(m: ChatEntry.Message, stage: Int): Unit = Platform.after(1.5, () => {
+    m.mark @= Some(MessageMark(stages(stage)._1, stages(stage)._2))
+    if (stage + 1 < stages.length) on(m, stage + 1) else Platform.log("marks read")
+  })
+}

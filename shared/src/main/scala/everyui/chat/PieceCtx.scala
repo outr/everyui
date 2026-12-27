@@ -1,6 +1,6 @@
 package everyui.chat
 
-import everyui.component.Component
+import everyui.component.{Component, Container}
 import reactify.*
 
 /** A message as its pieces see it (`MessageParts`: its face, header, words, bubble and foot), handed each as it is made:
@@ -36,6 +36,14 @@ final class PieceCtx(val message: MessageCtx, val m: ChatEntry.Message, val self
   /** Whether its author is shown (their face and name, where it leads): everybody's but the person's own where those sit
     * at the end edge, as in bubbles. */
   def named: Boolean = !(self && conversation.ownAtEnd)
+
+  // the row in its header the message's mark goes in, and what it goes after there
+  private[chat] var markRow: Option[(Container, Component)] = None
+
+  /** The message's mark (`ChatEntry.Message.mark`), where it has one, put in `row` straight after `time`, which is in
+    * it: said by a header piece as it makes the row its time is in, as EveryUI's do. A message whose header says
+    * nothing of it, or that has no header, has its mark at its foot. */
+  def markAfter(row: Container, time: Component): Unit = markRow = Some((row, time))
 
   // the press targets its pieces put in its focus chain, in order, and what the view does as one is put there
   private[chat] var stops: Vector[Component] = Vector.empty

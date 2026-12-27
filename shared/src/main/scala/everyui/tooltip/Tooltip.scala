@@ -71,6 +71,10 @@ object Tooltip {
   /** `target`'s tip, made by `make` each time it shows. */
   def rich(target: Component)(make: () => Component): Unit = listen(target, _ => Some(make()), () => false)
 
+  /** `target`'s tip, the words `text` gives as it shows, and none while it gives None. */
+  private[everyui] def maybe(target: Component)(text: () => Option[String]): Unit =
+    listen(target, _ => text().map(words), () => false)
+
   /** `target`'s own tip (`Component.tipView`) shown as its pointer, its focus and a finger held on it ask: told once,
     * as its view is first set. */
   private[everyui] def watch(target: Component): Unit = listen(target, own(target), () => target.tipInteractive())

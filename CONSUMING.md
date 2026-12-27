@@ -3946,6 +3946,40 @@ It is made the first time it is read or set, so a message never given one costs 
 or clearing it draws that bubble again in place (only a row whose grouping changes is made again). `demo=chat` ends
 with a reply to another session, a message from one, and one of Helper's own after them.
 
+### Sent, delivered, read (`ChatEntry.Message.mark`, `MessageMark`; 0.1.127)
+
+A message can carry a small mark beside its time saying how far it has come: `mark` (a `Var[Option[MessageMark]]`, None
+by default, made the first time it is read or set, so a message without one costs nothing), or `ChatEntry.message`'s
+`mark`. A `MessageMark` is its `stage` and its `words`, what it means whole, the app's own.
+
+| `MessageStage` | Drawn as |
+| --- | --- |
+| `Sending` | a clock |
+| `Sent` | one check in a circle |
+| `Delivered` | two of them, side by side |
+| `Read` | two of them, filled, in the theme's accent |
+
+- **Where.** After the time: in the header of a group's first message, at the bubble's foot in the rest. Where no time
+  shows (`footTimes` off, plain rows, a message with no time) the mark is there alone. Not while the message's words are
+  still arriving, at the foot.
+- **What it says.** `words` show in a tip as the pointer rests on it, at a press, a tap (for two and a half seconds) or
+  Enter; and a screen reader hears them after the message's time, in its row's name. The forward arrow on the message
+  comes to the mark first, then to what is under the bubble. A finger reaches it 48 across; it takes only the room it is
+  drawn in.
+- **Moving on.** Set, changed or cleared at any time, only the mark is drawn again: the row and its view are kept, and
+  its height, the room for two checks being there from the first mark on.
+- **An app's own pieces.** A header piece says where the mark goes in it with `PieceCtx.markAfter(row, time)`, as
+  `MessagePieces.header` does; one that says nothing has the mark at the message's foot. A bubble piece that takes the
+  foot (`BoxCtx.foot`) gets the time and the mark together. `MessageViewLook.markGlyph` is its size (13).
+
+```scala
+val mine = ChatEntry.message("m-9", me, self = true, text, time = Some(now),
+  mark = Some(MessageMark(MessageStage.Sending, "Sending")))
+mine.mark @= Some(MessageMark(MessageStage.Read, "Read, 2:14 PM"))
+```
+
+`demo=marks` shows each (`look=rows`, `look=compact`, `times=0`).
+
 ### Times in a transcript (`groupGap`, `grouping`, `footTimes`, `markerTimes`; 0.1.107)
 
 Every message and every note with a time (`ChatEntry.time`) shows it, so a run of replies an hour apart no longer

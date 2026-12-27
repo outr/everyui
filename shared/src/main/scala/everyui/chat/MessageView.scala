@@ -202,53 +202,94 @@ class MessageView(m: ChatEntry.Message, leads: Boolean, width: => Double, now: V
 
   // ---- its own time at the bubble's trailing foot, where it does not lead its group (`footTime`) ----
 
-  /** Its time at the bubble's trailing foot, where it is drawn (its foot piece, `MessageParts.foot`): a message in a
-    * group, not its first, with a time, in a transcript showing them (`Transcript.footTimes`). By default small and
-    * muted, as the time over a group's first is (relative or dated, following the clock), its exact time in a tip;
-    * hidden while its words are still arriving, whatever draws it. */
-  private[chat] val foot: Option[Component] =
+  // the time its foot piece drew (`MessageParts.foot`): for a message in a group, not its first, with a time, in a
+  // transcript showing them (`Transcript.footTimes`). By default small and muted, as the time over a group's first is
+  // (relative or dated, following the clock), its exact time in a tip
+  private val footTimed : Option[Component] =
     if (leads || !footTime || m.time.isEmpty) None
     else {
       val made = MessageView.drawn(pieces.foot, MessagePieces.ownFoot, conversation.foot, piece)
       if (made eq MessagePieces.none) None else Some(ownView(made))
     }
   /** The time at the foot, where its piece drew it as words (EveryUI's own does). */
-  private[chat] val footStamp: Option[TextView] = foot match {
+  private[chat] val footStamp: Option[TextView] = footTimed match {
     case Some(t: TextView) => Some(t)
     case _ => None
   }
-  // whether it shows: once the words are whole
-  private val footShown: Var[Boolean] = own(Var(foot.nonEmpty && !m.streaming()))
-  foot.foreach { s =>
-    follow(m.streaming, (on: Boolean) => footShown @= !on)
-    s.visible := footShown()
+
+  // ---- its mark (`ChatEntry.Message.mark`): nothing made or bound for a message with none ----
+
+  // drawn, once it has had one: in its header's row after the time there, else at the foot
+  private var marked: Option[MessageMarkView] = None
+  private def markMade(holds: Boolean): MessageMarkView = {
+    val v = new MessageMarkView(m, messageLook.markGlyph, holds,
+      e => MessageView.this.keys.find(e, new MessageView.KeyCtx(MessageView.this, "mark")))
+    marked = Some(v)
+    v
   }
+  // the header's row its mark goes in, where its header piece said one that is in it (`PieceCtx.markAfter`)
+  private def markRow: Option[(Container, Component)] =
+    piece.markRow.filter(r => header.exists(h => Focus.within(r._1, h)))
+  /** Its mark as drawn, once it has had one. */
+  private[chat] def markView: Option[MessageMarkView] = marked
+
+  // a foot holding `time`, which its mark can join
+  private def footOf(time: Option[Component]): MessageFoot =
+    new MessageFoot(time, messageLook.gap, messageLook.smallPoints * 1.4, spot.edge == Edge.End)
+  /** What is at the bubble's trailing foot: its time, where it shows one there, and its mark after it where that is not
+    * in its header. Hidden while its words are still arriving, whatever draws it. */
+  private[chat] def foot: Option[Component] = footNow
+  private var footNow: Option[Component] =
+    if (m.markNow.isEmpty || markRow.nonEmpty) footTimed
+    else {
+      val f = footOf(footTimed)
+      f.take(markMade(holds = false))
+      Some(ownView(f))
+    }
+  // whether it shows: once the words are whole
+  private val footShown: Var[Boolean] = own(Var(!m.streaming()))
+  private var footWatched = false
   // how wide the words' last line is, where they say (`MessageWords.lastLine`)
-  private val lastLine: Option[Val[Option[Double]]] =
-    if (foot.isEmpty) None else MessageWords.lastLineOf(words)
+  private lazy val lastLine: Option[Val[Option[Double]]] = MessageWords.lastLineOf(words)
   // where the time at the foot is (`footAt`): none once a piece took it out of the bubble's content to place it
   private val footWhere: Var[Int] = own(Var(MessageView.FootNone))
-  footWhere := (foot match {
-    case Some(s) if footShown() =>
-      val room = messageLook.footerGap + s.size.width()
-      val across = words.size.width()
-      if (lastLine.flatMap(_()).exists(l => l + room <= across + 0.5)) MessageView.FootIn
-      else if (across + room <= wordsAcross()) MessageView.FootBeside
-      else MessageView.FootUnder
-    case _ => MessageView.FootNone
-  })
   /** Where the time at the foot is: `MessageView.FootIn` the room the last line leaves, `FootBeside` after the words
     * on their last line (the bubble widened for it, where it can be), `FootUnder` a line of its own; `FootNone` while
     * none shows in the bubble. Only `FootUnder` makes the bubble taller. */
   private[chat] val footAt: Val[Int] = footWhere
   // what the time adds to the bubble's words: across beside them, down on its own line
-  private val footWide: Val[Double] = own(Val(footAt() match {
-    case MessageView.FootBeside => messageLook.footerGap + foot.get.size.width()
-    case MessageView.FootUnder => math.max(0.0, foot.get.size.width() - words.size.width())
-    case _ => 0.0
-  }))
-  private val footTall: Val[Double] = own(Val(
-    if (footAt() == MessageView.FootUnder) messageLook.gap + foot.get.size.height() else 0.0))
+  private val footWide: Var[Double] = own(Var(0.0))
+  private val footTall: Var[Double] = own(Var(0.0))
+  // `s` shown as the foot shows
+  private def footFollows(s: Component): Unit = {
+    if (!footWatched) {
+      footWatched = true
+      follow(m.streaming, (on: Boolean) => {
+        footShown @= !on
+        markStops()
+      })
+    }
+    s.visible := footShown()
+  }
+  // where `s` at the foot goes, and the room it takes: bound again as another takes its place
+  private def footMeasured(s: Component): Unit = {
+    footFollows(s)
+    footWhere := (if (!footShown()) MessageView.FootNone
+      else {
+        val room = messageLook.footerGap + s.size.width()
+        val across = words.size.width()
+        if (lastLine.flatMap(_()).exists(l => l + room <= across + 0.5)) MessageView.FootIn
+        else if (across + room <= wordsAcross()) MessageView.FootBeside
+        else MessageView.FootUnder
+      })
+    footWide := (footAt() match {
+      case MessageView.FootBeside => messageLook.footerGap + s.size.width()
+      case MessageView.FootUnder => math.max(0.0, s.size.width() - words.size.width())
+      case _ => 0.0
+    })
+    footTall := (if (footAt() == MessageView.FootUnder) messageLook.gap + s.size.height() else 0.0)
+  }
+  footNow.foreach(footMeasured)
 
   /** What is in the bubble: its words, under the places over them, with the room inside a bubble about them, and the
     * time at its foot. EveryUI's own bubble piece draws on it (`MessagePieces.bubble`); another draws round it (`box`). */
@@ -261,7 +302,7 @@ class MessageView(m: ChatEntry.Message, leads: Boolean, width: => Double, now: V
   words.position.left := ListRow.along(rowsLook.padX, words.size.width(), bubble.size.width())
   words.position.top @= rowsLook.padY
   // the time at the trailing edge (mirrored right to left), level with the words' foot, or under them on its own line
-  foot.foreach { s =>
+  private def footPlaced(s: Component): Unit = {
     s.position.left := ListRow.along(bubble.size.width() - rowsLook.padX - s.size.width(), s.size.width(),
       bubble.size.width())
     s.position.top := (if (footAt() == MessageView.FootUnder)
@@ -269,18 +310,74 @@ class MessageView(m: ChatEntry.Message, leads: Boolean, width: => Double, now: V
       else words.position.top() + words.size.height() - s.size.height())
     bubble.children += s
   }
+  footNow.foreach(footPlaced)
+  // `s` at the foot out of the bubble's content, bound to no place
+  private def footLoosed(s: Component): Unit = {
+    Component.unbind(s.position.left)
+    Component.unbind(s.position.top)
+    bubble.children -= s
+  }
   // the time at the foot taken out of the content, for the bubble piece to place: the content no wider or taller for it
+  // (in a foot of its own, which its mark can join later)
   private def takeFoot(): Option[Component] = {
-    foot.foreach { s =>
+    footNow.foreach { s =>
       if (!footTaken) {
         footTaken = true
-        Component.unbind(s.position.left)
-        Component.unbind(s.position.top)
-        bubble.children -= s
+        footLoosed(s)
         footWhere @= MessageView.FootNone
+        val handed = s match {
+          case f: MessageFoot => f
+          case time => ownView(footOf(Some(time)))
+        }
+        handed.visible := footShown()
+        footNow = Some(handed)
       }
     }
-    foot
+    footNow
+  }
+  // its mark at the foot, the first time it has one once the view is made: after the time there, or alone
+  private def footMarked(v: MessageMarkView): Unit = footNow match {
+    case Some(f: MessageFoot) => f.take(v)
+    case was =>
+      was.foreach(footLoosed)
+      val f = ownView(footOf(was))
+      f.take(v)
+      footNow = Some(f)
+      footMeasured(f)
+      footPlaced(f)
+  }
+  // its mark in the header's row, after the time there: as wide as the widest where what is after it is laid out from
+  // it (the words on its line), and only as wide as it is drawn at the end edge
+  private def headerMarked(row: Container, time: Component): Unit = {
+    val v = markMade(holds = spot.edge == Edge.Start)
+    val all = row.children()
+    val at = all.indexWhere(_ eq time)
+    row.children @= (if (at < 0) all :+ v else (all.take(at + 1) :+ v) ++ all.drop(at + 1))
+  }
+  // its mark drawn the first time it has one, after which it follows the message by itself
+  private def marks(now: Option[MessageMark]): Unit = {
+    if (now.nonEmpty && marked.isEmpty) markRow match {
+      case Some((row, time)) => headerMarked(row, time)
+      case None => footMarked(markMade(holds = false))
+    }
+    markStops()
+  }
+  // the mark in the focus chain while it shows, the focus on one gone back to the message
+  private var markWired = false
+  private def markStops(): Unit = marked.foreach { v =>
+    val on = m.markNow.nonEmpty && (footShown() || markRow.nonEmpty)
+    val was = piece.stops.exists(_ eq v)
+    if (on && !was) {
+      if (markWired) piece.stops = piece.stops :+ v
+      else {
+        markWired = true
+        piece.stop(v)
+      }
+    }
+    else if (!on && was) {
+      piece.stops = piece.stops.filterNot(_ eq v)
+      if (Focus.focused().exists(_ eq v)) out.foreach(_.focus())
+    }
   }
 
   // the box round the content, as the bubble piece draws it: the content itself, by default, painted in its tone
@@ -870,6 +967,7 @@ class MessageView(m: ChatEntry.Message, leads: Boolean, width: => Double, now: V
   private var marking = false
   private var going = false
   private var answering = false
+  private var marksHeard = false
   // its words scrambled in where the app asked (`ChatEntry.Message.reveal`): by the first view to draw them once it
   // has, the cue then spent, so a view made for the message again shows them as they are
   private var cued = false
@@ -895,6 +993,12 @@ class MessageView(m: ChatEntry.Message, leads: Boolean, width: => Double, now: V
     if (!going && m.directionKept) {
       going = true
       follow(m.direction, turned)
+      kept()
+    }
+    if (!marksHeard && m.markKept) {
+      marksHeard = true
+      follow(m.mark, marks)
+      marks(m.markNow)
       kept()
     }
     if (!answering && m.repliesKept) {
@@ -927,7 +1031,7 @@ object MessageView {
   final val FootUnder = 3
 
   /** What a message's key commands act on: the message, and the part of it with the focus (`from`): "attention" its
-    * note over the words, "actions" one of its actions under them. */
+    * note over the words, "actions" one of its actions under them, "mark" its mark beside its time. */
   final class KeyCtx(val view: MessageView, val from: String)
 
   /** Every message's keys (`everyui.seam.Keys`), a transcript's following them (`Transcript.messageKeys`): Enter on its

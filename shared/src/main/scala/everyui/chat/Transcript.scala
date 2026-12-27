@@ -380,12 +380,14 @@ class Transcript(val entries: Var[Vector[ChatEntry]],
     case _ => railed(entry, saidOf(entry, words) + timeSaid(entry))
   }
 
-  // when a message or a note was, after its words in its row's name, once: a message's once its words are whole, a
+  // when a message or a note was, after its words in its row's name, once: a message's once its words are whole, with
+  // the words of its mark (`ChatEntry.Message.mark`) after it, a
   // note's where it shows it (`markerTimes`); as the time of day, dated on another day (`ChatTime.said`), which does not
   // count up as "5m" does, so the name holds still as the clock moves on
   private def timeSaid(entry: ChatEntry): String = entry match {
-    case m: ChatEntry.Message if m.time.nonEmpty && !m.streaming() =>
-      ", " + ChatTime.said(m.time.get, Transcript.clock())
+    case m: ChatEntry.Message if !m.streaming() =>
+      m.time.map(at => ", " + ChatTime.said(at, Transcript.clock())).getOrElse("") +
+        m.markNow.map(_.words).filter(_.nonEmpty).map(", " + _).getOrElse("")
     case m: ChatEntry.Marker if m.time.nonEmpty && markerTimes() && !Grouping.isDay(m) && !Grouping.isWork(m) =>
       ", " + ChatTime.said(m.time.get, Transcript.clock())
     case _ => ""
@@ -1857,7 +1859,9 @@ object Transcript {
     // compact's header: the time of day, then the name
     private def compactHeader(c: PieceCtx): Component = {
       val row = Row(Theme.density().of(6.0), middle = true)()
-      row.children ++= List(MessagePieces.time(c, absolute = true), MessagePieces.name(c))
+      val time = MessagePieces.time(c, absolute = true)
+      row.children ++= List(time, MessagePieces.name(c))
+      c.markAfter(row, time)
       row
     }
   }

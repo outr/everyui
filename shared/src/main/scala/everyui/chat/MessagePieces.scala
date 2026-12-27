@@ -67,7 +67,8 @@ object MessagePieces {
   }
 
   /** The header over a group's first message: its author's name (where they are shown, `PieceCtx.named`) and when it
-    * was said, on a line; `none` for the rest of the group. Either can be given its own (`none` leaves it out). */
+    * was said, on a line, the message's mark after them where it has one (`ChatEntry.Message.mark`); `none` for the rest
+    * of the group. Either can be given its own (`none` leaves it out). */
   def header(c: PieceCtx, name: => Component = asOwn, time: => Component = asOwn): Component =
     if (!c.leads) none
     else {
@@ -79,6 +80,7 @@ object MessagePieces {
         else Some(t)
       val row = Row(c.look.headerGap, middle = true)()
       row.children ++= shownName.toList ++ shownTime.toList
+      shownTime.orElse(shownName).foreach(t => c.markAfter(row, t))
       row
     }
 

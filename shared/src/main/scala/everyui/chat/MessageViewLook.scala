@@ -7,7 +7,7 @@ import everyui.theme.Theme
   * room for words, the meta line's gap and spinner, the reactions' pills (their height, room, emoji, count and gaps),
   * the gap between the places under the bubble, the room under the header, the answers' gap, what it asks (its glyph
   * and corner), and the line over the words of a directed message (its arrow, the other party's face, their gap and
-  * the room they take); and the room of the transcript it is drawn in (`rows`, `Transcript.defaults.look`).
+  * the room they take), its mark's glyph (`MessageMark`); and the room of the transcript it is drawn in (`rows`, `Transcript.defaults.look`).
   * `fromTokens` is EveryUI's own, the companion's values and today's under the app's `Theme.shape` (a card's corner),
   * `Theme.density` and `Theme.typeScale`. */
 final case class MessageViewLook(namePoints: Double, smallPoints: Double, headerGap: Double, corner: Double,
@@ -16,7 +16,7 @@ final case class MessageViewLook(namePoints: Double, smallPoints: Double, header
                                  adderGlyph: Double, noteGlyph: Double, noteCorner: Double, metaGap: Double,
                                  endGap: Double, headerUnder: Double, repliesGap: Double, faceSize: Double,
                                  arrowGlyph: Double, directionGap: Double, directionRoom: Double,
-                                 rows: TranscriptLook)
+                                 rows: TranscriptLook, markGlyph: Double = 13.0)
 
 object MessageViewLook {
   /** EveryUI's own look under the tokens as they are, in the room every transcript has (`Transcript.defaults.look`). */
@@ -49,6 +49,7 @@ object MessageViewLook {
       arrowGlyph = room.of(14.0),
       directionGap = room.of(5.0),
       directionRoom = room.of(44.0),
-      rows = Transcript.defaults.look())
+      rows = Transcript.defaults.look(),
+      markGlyph = room.of(13.0))
   }
 }
