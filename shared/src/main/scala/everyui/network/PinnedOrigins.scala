@@ -12,8 +12,8 @@ class PinnedOrigins {
   @volatile var held: Boolean = false
 
   /** Whether its player can too, where the platform can at all (`held`): said by the backend whose player cannot, as an
-    * Apple device's. There a call, a socket and a picture of a pinned origin are had, and a video, its captions and its
-    * thumbnails refused (`Network.pinsVideo`). */
+    * Apple device's in an app built without VLCKit. There a call, a socket and a picture of a pinned origin are had, and
+    * a video, its captions and its thumbnails refused (`Network.pinsVideo`). */
   @volatile var heldMedia: Boolean = true
 
   /** `origins` in place of those there were, from the next request on. One that is not `https://host[:port]`, is there

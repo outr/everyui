@@ -145,12 +145,18 @@ class RenderNode(val sg: SGNode) {
   // ---- media: VLCKit's player behind the view (uiMedia, swift/runtime/MediaRuntime.swift) where the app is built
   // with it; a node that is no player, or an app built without VLCKit, plays nothing and says nothing ----
   /** The headers it is opened with: VLC sends a User-Agent, a Referer and a Cookie, and says once of any other that
-    * it cannot. */
-  def setMediaHeaders(headers: Map[String, String]): Unit =
+    * it cannot. A source on an origin held to a key has them all, from the relay it is read through. */
+  def setMediaHeaders(headers: Map[String, String]): Unit = {
     uiMediaHeaders(sg, headers.toList.map(h => h._1 + ": " + h._2).mkString("\n"))
-  // of a server held to a key, which a video is refused from here, and of a player that cannot be told
-  def setMediaReaches(reaches: Option[String => Boolean]): Unit = ()
-  def setMediaRetries(on: Boolean): Unit = ()
+    uiMediaCarried(sg, headers.toList.flatMap(h => List(h._1, h._2)))
+  }
+  /** Of a path it cannot judge, the answer is no. Nothing is told of its exception, whose words may hold the path. */
+  def setMediaReaches(reaches: Option[String => Boolean]): Unit = reaches match {
+    case Some(judge) => uiMediaReaches(sg, true, (path: String) => try judge(path) catch { case _: Throwable => false })
+    case None => uiMediaReaches(sg, false, (_: String) => false)
+  }
+  /** Heeded of a source on an origin held to a key alone: VLC asks again as it does of any other. */
+  def setMediaRetries(on: Boolean): Unit = uiMediaRetries(sg, on)
   def setMediaSource(url: String): Unit = uiMediaSource(sg, url)
   def setMediaStart(seconds: Double): Unit = uiMediaStart(sg, seconds)
   /** Offered beside the file's own tracks, as VLC's subtitle slaves, with the label and language each was given. */
@@ -301,10 +307,12 @@ class RenderNode(val sg: SGNode) {
   private var textChosen = false
   private var textChoice = ""
   private var captionWatch: Option[() => Unit] = None
-  /** What VLC decoded: the sound's and the picture's formats, the sound tracks, and the last error. */
+  /** What VLC decoded: the sound's and the picture's formats, the sound tracks, and the last error, with why where an
+    * origin held to a key refused it. */
   def mediaDiagnostics(): everyui.component.MediaDiagnostics = everyui.component.MediaDiagnostics(
     uiMediaDiagnostics(sg, "audio"), uiMediaDiagnostics(sg, "video"), uiMediaDiagnostics(sg, "audioTracks"),
-    uiMediaDiagnostics(sg, "failure"))
+    uiMediaDiagnostics(sg, "failure"), everyui.network.OriginPins.told(uiMediaDiagnostics(sg, "refusal")),
+    everyui.network.OriginPins.told(uiMediaDiagnostics(sg, "captionRefusal")))
   /** A track to hear or read, by its id ("" reads none). The text track chosen is the app's choice from then on, put
     * to each source as it opens (showCaptions). */
   def selectMediaTrack(kind: String, id: String): Unit =

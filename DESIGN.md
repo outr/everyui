@@ -1612,10 +1612,16 @@ Layout (`build.sbt`, `backendSources`):
   side is `roku/runtime/SocketTask.brs`, an `roStreamSocket` speaking RFC 6455 in
   a Task node (the render thread cannot own a socket; `ws://` only — no TLS),
   and `HttpTask.brs` (`roUrlTransfer`). tvOS: `URLSessionWebSocketTask` and
-  `URLSession` in `swift/runtime/UniversalRuntime.swift`. A server held to a key is `swift/runtime/PinRuntime.swift`'s and
-  what is kept sealed `SealRuntime.swift`'s, each knowing nothing of the program, so `swift/pincheck` compiles the two
-  alone and checks them; what a Roku and an Apple device do differently there is in `roku/` and `tvos/`
-  (`OriginPins`, `SealedBackend`, `SecureKeysBackend`).
+  `URLSession` in `swift/runtime/UniversalRuntime.swift`. A server held to a key is `swift/runtime/PinRuntime.swift`'s, a
+  video on one `RelayRuntime.swift`'s and what is kept sealed `SealRuntime.swift`'s, each knowing nothing of the program,
+  so `swift/pincheck` compiles the three alone and checks them; what a Roku and an Apple device do differently there is in
+  `roku/` and `tvos/` (`OriginPins`, `SealedBackend`, `SecureKeysBackend`).
+- A video on a pinned origin on an Apple device goes through a relay in the app, as VLCKit has no way to be told of a
+  header or a key: a listener on 127.0.0.1 that VLC is given in place of the film's address. The server is asked on the
+  main queue, as every pinned request is, and VLC is answered on the relay's. The main queue may wait for the relay's and
+  never the other way: `RelaySession.end` closes VLC's connections before VLC is stopped, since stopping it waits for its
+  reads. A playlist is written again with names that mean nothing outside its session, so VLC never holds an address of
+  the server's, and a `data:` key is served by the relay too, as VLC reads keys over http alone.
 - `app/` — the example app, moved out of `shared/` (`shared/` is the framework);
   `app/protocol` — the demo's wire types, fabric case classes with `RW.gen`,
   compiled by the app and by `server/`.
@@ -5213,7 +5219,8 @@ focus handling. Run `tools/check.sh --android --device` before each commit.
   on the Mac; and with `dialog=1`, a dialog up over the demo's parts, which the tree then holds none of, as
   `uiReaderHidden` hides them, and holds again once its button is pressed). Between them, servers held to a key and what
   is kept sealed: `swift/pincheck` over fixed certificates (`tools/pin-fixtures.sh` makes them again) and against two TLS
-  servers of its own (`server.pl`), then `demo=pinned` and `demo=sealed`. Where the Mac does not answer it says "NOT RUN" and passes (EVERYUI_MAC_REQUIRED=1 fails it). A
+  servers of its own (`server.pl`, whose `media/` is a film of four seconds with no sound), then `demo=pinned` and
+  `demo=sealed`. Where the Mac does not answer it says "NOT RUN" and passes (EVERYUI_MAC_REQUIRED=1 fails it). A
   release runs it; landing does not.
 - **iOS's sandboxed WebView on the Mac, as a check:** `sbt tvos/iosWebCheck` (project/IosWebCheck.scala,
   tools/ios-web-check.sh). There is no iOS app of its own: the emitted Swift has iOS branches (`#if os(iOS)`: the

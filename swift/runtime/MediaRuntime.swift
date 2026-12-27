@@ -56,7 +56,7 @@ enum MediaSession {
                     let options = (n.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt).map {
                         AVAudioSession.InterruptionOptions(rawValue: $0)
                     } ?? []
-                    if options.contains(.shouldResume) && m.wanted {
+                    if options.contains(.shouldResume) && m.wanted && !m.spent {
                         m.player?.play()
                         m.tell("resumed")
                     }
@@ -163,6 +163,26 @@ final class MediaView: UIView, VLCMediaPlayerDelegate {
     var lastTick = CACurrentMediaTime()
     var failure = ""
     var said: Set<String> = []
+    /// What goes with a source on an origin held to a key, name and value (`headers` are VLC's, a line each); which of
+    /// its paths may be asked for, the program's word on one, or null for all; and whether what fails is asked for again.
+    var carried: PinHeaders = []
+    var reaches: V = .vNull
+    var retries = true
+    /// The source's session with the relay, where any of it is on an origin held to a key, and the program's word on a path
+    /// that it was opened with.
+    var relay: RelaySession? = nil
+    var reaching: V = .vNull
+    /// Whether the relay is about to listen: nothing is opened yet, and what is asked meanwhile is kept for then.
+    var awaiting = false
+    /// Whether the source is over for good, refused or failed: nothing here opens it again.
+    var spent = false
+    /// Why it was refused, and why its captions were, as OriginPins reads them (RelayEnd); 0 where neither was.
+    var refusal = 0
+    var captionRefusal = 0
+    /// The sidecars VLC was given, in their order.
+    var offered: [(url: String, label: String, language: String)] = []
+    /// The app's coming back to the front heard, once there has been a relay.
+    static var returning: NSObjectProtocol? = nil
 
     init(_ video: Bool) {
         self.video = video
@@ -179,6 +199,10 @@ final class MediaView: UIView, VLCMediaPlayerDelegate {
 
     required init?(coder: NSCoder) { nil }
 
+    deinit {
+        if let r = relay { DispatchQueue.main.async { r.end() } }
+    }
+
     func tell(_ event: String) {
         print("[ui] media: \(event)")
         RtGuard("a player", heard, [.vStr(event)])
@@ -186,10 +210,134 @@ final class MediaView: UIView, VLCMediaPlayerDelegate {
 
     /// The source opened afresh, `start` seconds in, with everything it is opened with: its headers, its caching,
     /// the language to hear it in, and its sidecar subtitles, on a player built with the audio chain the aids ask for.
+    ///
+    /// What of it is on an origin held to a key is opened at the relay's address instead (RelayRuntime.swift), once that
+    /// listens. Everything else is VLC's to fetch, as if there were none.
     func open() {
+        // (before the player is stopped, so nothing it waits for keeps it)
+        closeRelay()
         stop()
+        spent = false
+        refusal = 0
+        captionRefusal = 0
         if source.isEmpty { return }
-        let at = MediaView.address(source)
+        from = start
+        start = 0
+        pending = nil
+        landing = from > 0 ? from : nil
+        timed = false
+        ready = false
+        failure = ""
+        var judge: ((String) -> Bool)? = nil
+        if rtIsFn(reaches) { judge = { [weak self] path in self?.within(path) ?? false } }
+        let session = RelaySession(RelaySource(film: source, captions: sidecars.map { $0.url }, headers: carried,
+            reaches: judge, retries: retries, agent: Pictures.agent)) { Pins.at($0, $1) }
+        relay = session
+        reaching = reaches
+        session.heard = { [weak self, weak session] news in
+            if let self = self, let session = session, self.relay === session { self.told(news) }
+        }
+        // told a turn later, as a refusal of the relay's own is: whoever set the source is done by then
+        func later(_ then: @escaping (MediaView) -> Void) {
+            DispatchQueue.main.async { [weak self, weak session] in
+                if let self = self, let session = session, self.relay === session { then(self) }
+            }
+        }
+        for way in session.captions {
+            if case .refused(let why) = way { later { $0.told(.captions(.refused(why))) } }
+        }
+        if case .refused(let why) = session.film {
+            spent = true
+            later { $0.finish(.refused(why)) }
+            return
+        }
+        guard session.relayed else { begin(session, ""); return }
+        if Relay.proxied() {
+            spent = true
+            later { $0.finish(.failed("this device sends what players ask to an HTTP proxy, which cannot reach the relay")) }
+            return
+        }
+        if MediaView.returning == nil {
+            MediaView.returning = NotificationCenter.default.addObserver(
+                forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { _ in
+                    Relay.shared.check()
+                }
+        }
+        awaiting = true
+        session.open { [weak self, weak session] base in
+            guard let self = self, let session = session, self.relay === session else { return }
+            self.awaiting = false
+            if let base = base { self.begin(session, base) }
+            else { self.finish(.failed("nothing on this device can listen for the player")) }
+        }
+    }
+
+    /// The session with the relay ended, where there is one.
+    private func closeRelay() {
+        let r = relay
+        relay = nil
+        awaiting = false
+        reaching = .vNull
+        r?.end()
+    }
+
+    // the program's word on a path of the source as it was opened
+    private func within(_ path: String) -> Bool {
+        if case .vBool(true) = RtGuard("a video's reaches", reaching, [.vStr(path)]) { return true }
+        return false
+    }
+
+    private func told(_ news: RelaySession.News) {
+        switch news {
+        case .over(let why): finish(why)
+        case .captions(let why):
+            captionRefusal = why.code
+            print("[ui] media: captions refused: " + why.words)
+            tell("captionerror")
+        case .moved:
+            // the addresses VLC has lead nowhere since the app was away: opened again where it had reached
+            if !retries { finish(.failed("the relay was lost while the app was away")); return }
+            start = position
+            reopened = ready || reopened
+            open()
+        }
+    }
+
+    /// The source refused, or failed for good: over at once where it had reached, and told once. VLC is stopped rather than
+    /// left to play what it holds, as it would ask again; the app opens a new source.
+    private func finish(_ why: RelayEnd) {
+        let reached = position
+        closeRelay()
+        stop()
+        from = reached
+        pending = nil
+        landing = nil
+        timed = false
+        reopened = false
+        spent = true
+        refusal = why.code
+        failure = why.words
+        print("[ui] media: " + (refusal == 0 ? "failed: " : "refused: ") + failure)
+        speak()
+        tell("error")
+    }
+
+    /// The source opened in VLC, what `session` relays of it by its name after `base`.
+    private func begin(_ session: RelaySession, _ base: String) {
+        func link(_ way: RelaySession.Way, _ own: String) -> URL? {
+            switch way {
+            case .direct: return MediaView.address(own)
+            case .relayed(let name): return URL(string: base + name)
+            case .refused: return nil
+            }
+        }
+        guard let at = link(session.film, source) else { return }
+        let relayed = session.film != .direct
+        // VLC's own log would say the relay's address
+        if session.relayed && MediaView.logging {
+            print("[ui] media: VLC's log is off from here, as it says the addresses of what is relayed")
+            VLCLibrary.shared().debugLogging = false
+        }
         // a player whose audio chain is what the aids now ask for: VLC builds the chain as a player first plays
         let chain = MediaView.chain(clarity, night)
         if let old = player, !MediaView.same(chain, built) {
@@ -204,16 +352,13 @@ final class MediaView: UIView, VLCMediaPlayerDelegate {
         p.delegate = self
         if video { p.drawable = canvas }
         let media = VLCMedia(url: at)
-        from = start
-        start = 0
-        pending = nil
-        landing = from > 0 ? from : nil
-        timed = false
         if from > 0 { media.addOption(":start-time=\(from)") }
         media.addOption(":network-caching=\(caching)")
         if !wanted { media.addOption(":start-paused") }
         if !hear.isEmpty { media.addOption(":audio-language=\(hear)") }
-        for (name, value) in headers {
+        // (those of a source that is relayed go from the relay)
+        let own: [(String, String)] = relayed ? [] : headers
+        for (name, value) in own {
             switch name.lowercased() {
             case "user-agent": media.addOption(":http-user-agent=\(value)")
             case "referer": media.addOption(":http-referrer=\(value)")
@@ -228,11 +373,12 @@ final class MediaView: UIView, VLCMediaPlayerDelegate {
             equalize(force: true)
             MediaView.setVars(p, chain)
         }
-        for s in sidecars where !s.url.isEmpty {
-            _ = p.addPlaybackSlave(MediaView.address(s.url), type: .subtitle, enforce: false)
+        offered = []
+        for (s, way) in zip(sidecars, session.captions) where !s.url.isEmpty {
+            guard let from = link(way, s.url) else { continue }
+            offered.append(s)
+            _ = p.addPlaybackSlave(from, type: .subtitle, enforce: false)
         }
-        ready = false
-        failure = ""
         lastTick = CACurrentMediaTime()
         MediaSession.play(about != nil)
         opening = true
@@ -257,6 +403,7 @@ final class MediaView: UIView, VLCMediaPlayerDelegate {
 
     /// Let go for good: the player stopped and dropped, the view left as it is (a source set again makes another).
     func release() {
+        closeRelay()
         if let p = player { MediaView.letGo(p) }
         player = nil
         built = []
@@ -306,6 +453,7 @@ final class MediaView: UIView, VLCMediaPlayerDelegate {
 
     func setPlaying(_ on: Bool) {
         wanted = on
+        if awaiting || spent { return }
         guard let p = player, !source.isEmpty else { return }
         if on {
             MediaSession.play(about != nil)
@@ -321,6 +469,12 @@ final class MediaView: UIView, VLCMediaPlayerDelegate {
 
     func seek(_ seconds: Double) {
         let at = max(0.0, seconds)
+        if spent { return }
+        if awaiting {
+            landing = nil
+            pending = at
+            return
+        }
         guard let p = player else {
             start = at
             return
@@ -345,6 +499,7 @@ final class MediaView: UIView, VLCMediaPlayerDelegate {
     }
 
     var position: Double {
+        if awaiting || spent { return pending ?? from }
         guard let p = player else { return start }
         if !ready || !timed { return pending ?? from }
         return Double(p.time.intValue) / 1000.0
@@ -549,8 +704,8 @@ final class MediaView: UIView, VLCMediaPlayerDelegate {
         // the sidecars come after the file's own subtitles, in the order they were given: each with its own label and
         // language, which VLC does not know
         let texts = out.indices.filter { out[$0][1] == "text" }
-        for (k, at) in texts.suffix(sidecars.count).enumerated() {
-            let s = sidecars[sidecars.count - min(sidecars.count, texts.count) + k]
+        for (k, at) in texts.suffix(offered.count).enumerated() {
+            let s = offered[offered.count - min(offered.count, texts.count) + k]
             if !s.label.isEmpty { out[at][3] = s.label }
             if !s.language.isEmpty { out[at][2] = MediaView.language(s.language) }
         }
@@ -614,6 +769,8 @@ final class MediaView: UIView, VLCMediaPlayerDelegate {
     /// What was decoded, as MediaDiagnostics says it: the sound's format, channels and rate, the picture's format and
     /// size, the sound tracks (the one heard marked `*`), and the last error.
     func diagnostics(_ field: String) -> String {
+        if field == "refusal" { return refusal == 0 ? "" : String(refusal) }
+        if field == "captionRefusal" { return captionRefusal == 0 ? "" : String(captionRefusal) }
         guard let p = player else { return field == "failure" ? failure : "" }
         let all = (p.media?.tracksInformation ?? []).compactMap { $0 as? [String: Any] }
         func of(_ type: String) -> [[String: Any]] {
@@ -644,6 +801,7 @@ final class MediaView: UIView, VLCMediaPlayerDelegate {
     }
 
     var waiting: Bool {
+        if awaiting { return wanted }
         guard let p = player, wanted, !source.isEmpty else { return false }
         if !failure.isEmpty || p.state == .error { return false }
         if !ready { return true }
@@ -695,6 +853,8 @@ final class MediaView: UIView, VLCMediaPlayerDelegate {
     }
 
     func mediaPlayerStateChanged(_ aNotification: Notification) {
+        // (a word of what was playing before, come late)
+        if awaiting || spent { return }
         guard let p = player else { return }
         switch p.state {
         case .playing, .paused:
@@ -708,6 +868,10 @@ final class MediaView: UIView, VLCMediaPlayerDelegate {
             } else if !ready {
                 // an end from a source that never opened played nothing: an error, as on every platform, not the end
                 failure = "ended without playing"
+                if let r = relay, r.film != .direct {
+                    if !r.last.isEmpty { failure += ": " + r.last }
+                    spent = !retries
+                }
                 tell("error")
             } else {
                 speak()
@@ -715,7 +879,14 @@ final class MediaView: UIView, VLCMediaPlayerDelegate {
             }
         case .error:
             opening = false
-            failure = VLCLibrary.currentErrorMessage ?? "VLC could not play it"
+            // (of a source that is relayed, not in VLC's words, which may say where from)
+            if let r = relay, r.film != .direct {
+                failure = r.last.isEmpty ? "VLC could not play it" : r.last
+                if !retries {
+                    finish(.failed(failure))
+                    return
+                }
+            } else { failure = VLCLibrary.currentErrorMessage ?? "VLC could not play it" }
             reopened = false
             tell("error")
         default:
@@ -724,6 +895,7 @@ final class MediaView: UIView, VLCMediaPlayerDelegate {
     }
 
     func mediaPlayerTimeChanged(_ aNotification: Notification) {
+        if awaiting || spent { return }
         lastTick = CACurrentMediaTime()
         if !ready, player?.state != .error { arrived() } else if ready, !timed, let p = player { placed(p) }
         // the picture's size, which cover goes by, can come a moment after the first of it
@@ -745,7 +917,12 @@ func uiMediaSource(_ node: V, _ url: V) -> V {
     guard let m = mediaView(node) else { return .vNull }
     m.source = rtS(url).trimmingCharacters(in: .whitespaces)
     m.reopened = false
-    if m.source.isEmpty { m.release() } else { m.open() }
+    if m.source.isEmpty {
+        m.release()
+        m.spent = false
+        m.refusal = 0
+        m.captionRefusal = 0
+    } else { m.open() }
     return .vNull
 }
 
@@ -760,6 +937,19 @@ func uiMediaHeaders(_ node: V, _ lines: V) -> V {
     }
     return .vNull
 }
+
+/// The same, name and value in turn, for a source on an origin held to a key, which has them as they are written.
+func uiMediaCarried(_ node: V, _ headers: V) -> V {
+    mediaView(node)?.carried = Pins.pairs(headers) ?? []
+    return .vNull
+}
+
+/// Which paths the next source may ask for (`on`), by the program's word on one, and whether what fails is asked again.
+func uiMediaReaches(_ node: V, _ on: V, _ f: V) -> V {
+    mediaView(node)?.reaches = rtB(on) ? f : .vNull
+    return .vNull
+}
+func uiMediaRetries(_ node: V, _ on: V) -> V { mediaView(node)?.retries = rtB(on); return .vNull }
 
 /// Each sidecar's address, label and language, a line each in the same order.
 func uiMediaSidecars(_ node: V, _ urls: V, _ labels: V, _ languages: V) -> V {
@@ -863,8 +1053,8 @@ func uiMediaTrack(_ node: V, _ index: V, _ field: V) -> V {
 func uiMediaDiagnostics(_ node: V, _ field: V) -> V { .vStr(mediaView(node)?.diagnostics(rtS(field)) ?? "") }
 
 func uiMediaOnEvent(_ node: V, _ f: V) -> V { mediaView(node)?.heard = f; return .vNull }
-/// Each live player's handler, a root of the collector (uiHooks) while the player is.
-func uiMediaRoots() -> [V] { MediaView.live.allObjects.map { $0.heard } }
+/// Each live player's handler and its word on a path, roots of the collector (uiHooks) while the player is.
+func uiMediaRoots() -> [V] { MediaView.live.allObjects.flatMap { [$0.heard, $0.reaches, $0.reaching] } }
 func uiMediaRelease(_ node: V) -> V { mediaView(node)?.release(); return .vNull }
 
 #else
@@ -875,6 +1065,9 @@ func uiMedia(_ video: V) -> V { uiContainer() }
 func uiMediaSource(_ node: V, _ url: V) -> V { .vNull }
 func uiMediaStart(_ node: V, _ seconds: V) -> V { .vNull }
 func uiMediaHeaders(_ node: V, _ lines: V) -> V { .vNull }
+func uiMediaCarried(_ node: V, _ headers: V) -> V { .vNull }
+func uiMediaReaches(_ node: V, _ on: V, _ f: V) -> V { .vNull }
+func uiMediaRetries(_ node: V, _ on: V) -> V { .vNull }
 func uiMediaSidecars(_ node: V, _ urls: V, _ labels: V, _ languages: V) -> V { .vNull }
 func uiMediaPlaying(_ node: V, _ on: V) -> V { .vNull }
 func uiMediaLoop(_ node: V, _ on: V) -> V { .vNull }

@@ -777,7 +777,8 @@ class SwiftEmitter(
           }
           fn match {
 @@ old
-            case Select(recv, m) if isFabricJson(fn) => shimCall(s"_json_$m", Some(recv), explicitArgs(fn.symbol, args))
+            case Select(recv, m) if isFabricJson(fn) =>
+              shimCall(s"_json_$m", Some(recv), explicitArgs(fn.symbol, args).filterNot(isDefaultArg))
             case _ if isFabricBuilder(fn) =>
               fn.symbol.name match {
                 // a spliced list (`obj(pairs*)`) is the array itself
@@ -787,7 +788,8 @@ class SwiftEmitter(
               }
             case _ if fnIs(fn, "fabric.io.JsonParser", "apply") => s"_jsonParse(${emitArgVal(args.head)})"
 @@ new
-            case Select(recv, m) if isFabricJson(fn) => shimCall(s"_json_$m", Some(recv), explicitArgs(fn.symbol, args))
+            case Select(recv, m) if isFabricJson(fn) =>
+              shimCall(s"_json_$m", Some(recv), explicitArgs(fn.symbol, args).filterNot(isDefaultArg))
             case _ if isFabricBuilder(fn) =>
               fn.symbol.name match {
                 // a spliced list (`obj(pairs*)`) is the array itself

@@ -57,9 +57,10 @@ object Network {
     * an Apple TV. Elsewhere what is asked of one of `origins` fails, rather than going out unpinned. */
   def pins: Boolean = NetworkBackend.pins
 
-  /** Whether its videos can be held to one too: on Android alone. Where `pins` is true and this is not (an Apple device,
-    * whose player cannot be told of a key), a video of one of `origins`, its captions and its thumbnails are refused
-    * unasked (`OriginRefusal.RefusedUnpinned`), as calls, sockets and pictures go on. */
+  /** Whether its videos can be held to one too: on Android, and on an Apple device in an app built with VLCKit. Where
+    * `pins` is true and this is not (an Apple app without it, which plays nothing), a video of one of `origins`, its
+    * captions and its thumbnails are refused unasked (`OriginRefusal.RefusedUnpinned`), as calls, sockets and pictures
+    * go on. */
   def pinsVideo: Boolean = NetworkBackend.pins && origins.heldMedia
 
   /** A WebSocket to `url` — `ws://` or `wss://` where the platform has TLS; the Roku's `roStreamSocket` has none. A

@@ -6238,7 +6238,7 @@ and downloads the file otherwise. A status that is not a success saves nothing a
   There is nowhere to save, so `HttpFiles.save` answers `SaveFailed` without a request.
 - **Apple TV**: `URLSession`'s data, whole; nowhere to save either.
 
-## Servers held to a key (`Network.origins`, 0.1.121; on Apple devices, 0.1.128)
+## Servers held to a key (`Network.origins`, 0.1.121; on Apple devices, 0.1.128, their videos 0.1.129)
 
 A server in somebody's home has a certificate it signed itself, for an address on their network. No authority vouches
 for it, so an ordinary client refuses it. `Network.origins` names such servers with the key each must have, and the app's
@@ -6373,7 +6373,8 @@ video.source @= "https://192.168.1.20:8443" + folder + "index.m3u8"
   neither the player, nor OkHttp, nor a page come back to asks again. That includes a kept connection the server closed
   meanwhile, which is otherwise tried again unnoticed, so give the server a keep-alive longer than the gaps between
   requests. A picture that never shows is not opened again for either. Captions that fail are gone without. It holds for
-  a video from anywhere, on Android. A viewer choosing another track may still reopen a file that has not failed.
+  a video from anywhere on Android, and for one on a pinned origin alone on an Apple device. A viewer choosing another
+  track may still reopen a file that has not failed.
 
 **A file is one version of itself** (0.1.128). A video that is no playlist (an `.mp4`, an `.mkv`) is asked for in parts, at
 each seek and after a dropped connection. On a pinned origin those parts are never of two versions of it, where the server
@@ -6393,11 +6394,10 @@ gives a **strong ETag**:
   another process would fetch, and what has no way to be held to a key, refuses a pinned origin and logs it: a
   notification's picture, a widget's, a launcher shortcut's, `AppInstaller` and `SelfUpdate`. A `WebView` is the system's
   browser, which does not know of the key and refuses the certificate as any browser does.
-- **An iPhone, an iPad and an Apple TV** (0.1.128): calls, sockets and pictures as above (`Network.pins` is true), and
-  **no video** (`Network.pinsVideo` is false; it is true on Android alone). The player there is VLC's, which sends no
-  Authorization and asks nobody about a certificate, so a video on a pinned origin, its captions and its BIF of thumbnails
-  are refused unasked: an `error`, with `diagnostics.refusal` `RefusedUnpinned`. Ask `pinsVideo` before offering one. The
-  rest of this is under [Apple devices](#pinned-origins-on-apple-devices), below.
+- **An iPhone, an iPad and an Apple TV** (0.1.128): calls, sockets and pictures as above (`Network.pins` is true). Videos
+  too since 0.1.129, by a [relay in the app](#a-video-on-a-pinned-origin-on-apple-devices-01129), where the app is built
+  with VLCKit: `Network.pinsVideo` is true there, and false in an app without it, which plays nothing. Ask `pinsVideo`
+  before offering one. The rest of this is under [Apple devices](#pinned-origins-on-apple-devices), below.
 - **Everywhere else** (the web, the desktop and a Roku) `Network.pins` is false, and what is asked of a pinned origin is refused rather than sent. A call
   fails with `PinUnsupported(origin)` ("… cannot be pinned here"), `Network.webSocket` throws it, a picture fails
   (`RefusedUnpinned`), a video is an `error` with that `refusal`, and its captions and thumbnails are left out. Files the
@@ -6447,7 +6447,56 @@ What differs from Android:
 - An address that URLSession would read as another host than EveryUI does is refused (`RefusedOrigin`), not asked.
 - A refused socket closes with 1006 and says why in the log, by the origin alone. A 401 as it opens asks `refreshed` once,
   as a call's does.
+- **A 401 that names `Basic`, `Digest`, `NTLM` or `Negotiate`** in its `WWW-Authenticate` is asked for again by URLSession
+  itself, with the same headers, before the app hears of it: the server sees the refused call twice, and twice more after
+  `refreshed`. EveryUI cannot turn that off without losing what the 401 says. A server that counts failures should answer
+  with another scheme (`Bearer`) or none. A video is asked for once whatever the scheme (0.1.129).
 - `getMessage` of `PinMismatch` and `CertificateRefused` is the case class written out. Match on the type.
+
+### A video on a pinned origin on Apple devices (0.1.129)
+
+The player there is VLC's, which sends no Authorization and asks nobody about a certificate. So it is given another
+address: a relay in the app itself (`RelayRuntime.swift`), which fetches each playlist, segment, key and caption file
+from the origin as a call is fetched, held to its key and with its headers, and hands it to VLC as it comes. An app does
+nothing for this. `source`, `headers`, `reaches`, `retries`, `sidecars`, `start`, seeking, `nowPlaying` and
+`diagnostics` are used as anywhere. A video that is on no pinned origin does not go near the relay.
+
+**Verified in an Apple TV simulator** (a file and HLS played to their end, and a 401 refused), **not yet on a device.**
+
+- **Who can reach it.** It listens on 127.0.0.1 alone, at a port the system gives, and only while a video needs it. Each
+  source has 192 random bits in its addresses, which end with the source. Another app on the device that asks without them
+  is told 404 whatever it asks. Neither those addresses, the server's nor a header's value is logged, and VLC's own log
+  (the example's `--vlclog`) is turned off once a source is relayed.
+- **The refusals are Android's**, by the same names in `diagnostics.refusal` and `captionRefusal`: 401 and 403, a key, a
+  certificate, a redirect, another origin, `RefusedPath`, `RefusedChanged`. Each ends the source with one `error`, where it
+  had reached, and what VLC still held is not played. Play and seek do nothing after that: set a new `source`.
+- **Other failures** are asked for up to six times more, waiting up to five seconds between, and then the source is over.
+  With `retries = false` the first ends it. A film that is a file is gone on with after a dropped connection only where
+  its ETag is strong. Otherwise that answer is cut short, and VLC asks again itself.
+- **How much it holds**: about half a megabyte for each connection of VLC's, and the server is not read from while that
+  waits. A playlist is held whole, up to 8 MB.
+- **A paused app may be suspended**, and the system can take the relay's port meanwhile. It is looked at as the app comes
+  back, and made again at the same port. Where that cannot be had, the source is opened again where it was, with
+  no other `ready`, or ends with an `error` with `retries = false`.
+
+What does not work there:
+
+- **DASH and Smooth Streaming** on a pinned origin: VLC would fetch what such a manifest names by itself, so the source
+  ends with an `error`. Use HLS or a file.
+- **HLS playlists with variables** (`EXT-X-DEFINE`). Tags that a player here has no use for (`EXT-X-SESSION-DATA`,
+  `EXT-X-DATERANGE`, a segment's title, comments) are dropped on the way.
+- **A device set to an HTTP proxy**: VLC would send even this device's own address to it. The source is an `error` that
+  says so.
+- **AirPlay and Chromecast of the video by its address**: 127.0.0.1 means nothing to another device. EveryUI offers
+  neither. Mirroring the screen, and sending the sound to an AirPlay speaker, are the system's and go on.
+- **A BIF's thumbnails** are not drawn on an Apple device from any origin. A tile sheet's are pictures as any other.
+
+The Info.plist, both points as Apple documents them and **unverified on a device**:
+
+- App Transport Security needs nothing more for this. It does not look at VLC's own sockets, and `NSAllowsLocalNetworking`
+  or `NSAllowsArbitraryLoads`, which the origin needs already, would cover the address besides.
+- The local network prompt is not asked for 127.0.0.1. It is still asked for the origin itself, so
+  `NSLocalNetworkUsageDescription` stays, and a video opened before the person has answered may fail as out of reach.
 
 ## An installable web app
 
@@ -11643,6 +11692,11 @@ everyui-compiler translates its TASTy, with everyui-roku, reactify and Spice's d
 SceneGraph channel. Anything it cannot translate fails the build, each listed at its Scala source
 (`-Deveryui.allowGaps=true` lets such a channel through to look at).
 
+Translated since 0.1.129, on the Roku and on Apple devices alike: fabric's `json.merge(other)` as fabric's own settings
+have it (objects joined all the way down, `other`'s value otherwise; merging at a path or by a `MergeConfig` is listed as
+a gap), tuples of up to nine, and `everyui.image.DataAddress`, which writes a file's bytes as a `data:` address and reads
+one back.
+
 ```scala
 @transient lazy val emitRoku = taskKey[File]("The app as a Roku channel in out-roku/")
 
@@ -12017,7 +12071,8 @@ strip it with `xcrun bitcode_strip -r` should a later release have some.
 ```
 
 On the Mac, compile `MediaRuntime.swift` with the other runtime files (every `*Runtime.swift`: 0.1.128 has two more,
-`PinRuntime.swift` and `SealRuntime.swift`, without which the app does not link), and for the slice being built
+`PinRuntime.swift` and `SealRuntime.swift`, and 0.1.129 `RelayRuntime.swift`, without which the app does not build), and
+for the slice being built
 (`tvos-arm64`, `tvos-arm64_x86_64-simulator`, `ios-arm64_armv7_armv7s`, `ios-arm64_x86_64-simulator`):
 
 ```sh
@@ -12050,7 +12105,8 @@ What maps, against the Android player:
   subtitle slaves, with the label and language given). A subtitle chosen as it plays shows from the line being spoken:
   the file is read again from where it is.
 - **headers**: VLC sends only a `User-Agent`, a `Referer` and a `Cookie`; any other (an `Authorization` token) is not
-  sent, and is said once in the log. A server that needs one must take it in the address.
+  sent, and is said once in the log. A server that needs one must take it in the address, or be one of `Network.origins`:
+  a video [on a pinned origin](#a-video-on-a-pinned-origin-on-apple-devices-01129) has all its headers (0.1.129).
 - **nowPlaying**: the system's now-playing (MPNowPlayingInfoCenter: the Apple TV's, Control Center, a phone's lock
   screen) with its title, artist, album, picture, place and rate, and its transport (MPRemoteCommandCenter) arriving
   as the keys of the same names as Android's (`MediaPlay`, `MediaPause`, `MediaPlayPause`, `MediaStop`,

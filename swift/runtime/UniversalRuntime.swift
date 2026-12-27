@@ -2026,13 +2026,7 @@ enum Pins {
     static var tickets: [Int: (PinHeaders?) -> Void] = [:]
     static var ticket = 0
 
-    enum Place {
-        /// On no pinned origin: asked for as ever.
-        case free
-        case server(PinnedServer)
-        /// Read as a pinned origin's by the program or by URLSession alone, and so asked of nobody.
-        case astray
-    }
+    typealias Place = PinPlace
 
     /// Where `text`, which URLSession reads as `url`, is.
     static func at(_ text: String, _ url: URL) -> Place {

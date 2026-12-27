@@ -34,8 +34,8 @@ trait MediaSupport { self: Component =>
     * where `headers` say no Authorization, none is sent. Trick-play thumbnails on a pinned origin
     * (`VideoView.thumbnails`) are left out, as they would be asked for apart from the source.
     *
-    * A source that is on no pinned origin does not play with it set (`OriginRefusal.RefusedUnpinned`). Only Android can pin one: every other platform refuses a pinned
-    * video whole, and ignores this.
+    * A source that is on no pinned origin does not play with it set (`OriginRefusal.RefusedUnpinned`). Only Android and
+    * Apple devices can pin one: every other platform refuses a pinned video whole, and ignores this.
     *
     * {{{
     *   video.reaches @= Some(path => path == folder + "index.m3u8" || path.startsWith(folder + "part"))
@@ -45,8 +45,8 @@ trait MediaSupport { self: Component =>
   /** Whether what fails to load is asked for again, as it is unless this is false: then the source's first failed load is
     * its last. It stops there, `events` hears `error`, and nothing opens it again but the app (captions that fail are gone
     * without, as ever). That is any failure, a kept connection the server has since closed among them. Set it before
-    * [[source]]: changed under the same one it applies from the next. Only Android's player can be told: the others ignore
-    * it, and retry as they do. */
+    * [[source]]: changed under the same one it applies from the next. Only Android's player can be told, and an Apple
+    * device's of a source on a pinned origin: the others ignore it, and retry as they do. */
   lazy val retries: Prop[Boolean] = own(new Prop[Boolean](true, r => node.setMediaRetries(r)))
   /** Subtitle files to offer beside the file's own tracks, set before `source`: they go in with the source. Where the
     * platform cannot take them, nothing. */

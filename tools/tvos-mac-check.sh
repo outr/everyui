@@ -24,9 +24,10 @@
 #     app (`--open=App-prefs:`, Platform.openUrl: Settings comes in front) and is brought back (simctl launch), then
 #     the UI test presses the TV button (Home) and comes back, and opens the app switcher and comes back;
 #   - servers held to a key (Network.origins) and what is kept sealed (SealedStore): swift/pincheck, a program of
-#     PinRuntime.swift and SealRuntime.swift alone, over its certificates and against two servers of its own on this
-#     Mac's 127.0.0.1 (server.pl, macOS's perl); then in the app, demo=pinned (a call and a picture had, a video refused)
-#     and demo=sealed twice, the second finding what the first kept;
+#     PinRuntime.swift, RelayRuntime.swift and SealRuntime.swift alone, over its certificates and against two servers of
+#     its own on this Mac's 127.0.0.1 (server.pl, macOS's perl); then in the app, demo=pinned (a call and a picture had, a
+#     film with no sound played from a file and from HLS, and one refused) and demo=sealed twice, the second finding what
+#     the first kept;
 #   - the remote (demo=input): its arrows and its middle pressed by the UI test, and again once the platform's keyboard
 #     has been up and gone; and swipes over its touch surface, told by the drive as XCTest has none (RemoteSwipe);
 #   - VoiceOver (uiAccess, uiReaderFocus): demo=speech, its elements read through the accessibility tree by the UI
@@ -55,12 +56,25 @@ ok() { echo "ok     $1"; }
 bad() { echo "FAILED $1: $2"; FAILED=$((FAILED + 1)); }
 finish() { echo "macCheck: $FAILED failed"; exit $([ $FAILED = 0 ] && echo 0 || echo 1); }
 
+# The UI tests need the Mac's Developer mode: with it off each one hangs for minutes before the test runner gives up, so
+# it is asked once, and where it is off each UI test fails at once, its reason in its log.
+DEVMODE=on
+if DevToolsSecurity -status 2>&1 | grep -qi disabled; then
+  DEVMODE=off
+  bad "the UI tests (the remote, Home, the app switcher, VoiceOver)" \
+    "cannot run while this Mac's Developer mode is off (sudo DevToolsSecurity -enable); the steps that need them fail below"
+fi
+xctests() {
+  if [ $DEVMODE = off ]; then echo "error: not run, Developer mode is off on this Mac"; return 1; fi
+  $LOW xcodebuild test-without-building "$@"
+}
+
 SDK=appletvsimulator
 SDK_VERSION=$(xcrun --sdk $SDK --show-sdk-version)
 PLATFORM_DEV=$(xcrun --sdk $SDK --show-sdk-platform-path)/Developer
 TARGET=arm64-apple-tvos$SDK_VERSION-simulator
 
-# --- what is pinned and what is sealed: a program of their two runtime files alone, first, as it builds in seconds -----
+# --- what is pinned and what is sealed: a program of their three runtime files alone, first, as it builds in seconds -----
 PINS="$LOGS/pins"
 mkdir -p "$PINS"
 # <name> <the entries of its NSAppTransportSecurity>
@@ -75,8 +89,8 @@ pincheck_build() {
 </dict></plist>
 EOF
   $LOW xcrun -sdk $SDK swiftc -suppress-warnings -target "$TARGET" -Xlinker -sectcreate -Xlinker __TEXT \
-    -Xlinker __info_plist -Xlinker "$PINS/$1.plist" src/PinRuntime.swift src/SealRuntime.swift pincheck/main.swift \
-    -o "$PINS/$1" > "$LOGS/build-$1.log" 2>&1
+    -Xlinker __info_plist -Xlinker "$PINS/$1.plist" src/PinRuntime.swift src/RelayRuntime.swift \
+    src/SealRuntime.swift pincheck/main.swift pincheck/relay.swift -o "$PINS/$1" > "$LOGS/build-$1.log" 2>&1
   [ -x "$PINS/$1" ]
 }
 PINCHECK=0
@@ -270,6 +284,7 @@ for demo in "${DEMOS[@]}"; do
   log="$LOGS/demo-$name.log"
   args=()
   [ "$demo" != default ] && args=("--demo=$demo")
+  [ "$demo" = net ] && args+=(--public=0)
   touch "$LOGS/mark"
   launch "$log" ${args[@]+"${args[@]}"}
   sleep "$SECONDS_EACH"
@@ -299,11 +314,17 @@ if [ -f "$LOGS/demo-fields.log" ]; then
   fi
 fi
 
+# --- bytes in a `data:` address and JSON merged, as the Swift has them: demo=net's own checks, with no server ----------
+if [ -f "$LOGS/demo-net.log" ]; then
+  if grep -aqF "[ui] net done ok=5 fail=0" "$LOGS/demo-net.log"; then ok "demo net: a data: address, and JSON merged"
+  else bad "demo net" "$(grep -a 'net .* FAIL\|net done' "$LOGS/demo-net.log" | tr '\n' '|')"; fi
+fi
+
 # --- the lifecycle: an address handed to another app, Home, the app switcher ---------------------------------------
 # One UI test a step (the remote's presses), the app's console read after each: LifecycleDemo counts each away and
 # resumed it hears, so each step must bring the next count.
 uitest() {
-  $LOW xcodebuild test-without-building -xctestrun uitest-build/EveryUIUITests.xctestrun -destination "id=$UDID" \
+  xctests -xctestrun uitest-build/EveryUIUITests.xctestrun -destination "id=$UDID" \
     -only-testing:EveryUIUITests/EveryUIUITests/$1 >> "$LOGS/uitest-lifecycle.log" 2>&1
 }
 # Whether `log` came to have `line` within `seconds`
@@ -393,6 +414,8 @@ if [ $PINCHECK = 1 ]; then
   if [ -n "$OTHER" ]; then
     pincheck live pincheck live "$PINS/ours/cert.der" "$PINS/other/cert.der" "$OURS" "$OTHER" "$PINS/ours/heard" \
       "$PINS/other/heard"
+    pincheck relay pincheck relay "$PINS/ours/cert.der" "$PINS/other/cert.der" "$OURS" "$OTHER" "$PINS/ours/heard" \
+      "$PINS/other/heard"
     pincheck plain pinplain ats "$PINS/ours/cert.der" "$OURS"
   fi
 fi
@@ -412,15 +435,39 @@ if [ -n "$OURS" ]; then
   PIN=$(openssl x509 -in "$PINS/ours/cert.pem" -noout -pubkey | openssl pkey -pubin -outform DER | \
     openssl dgst -sha256 -binary | openssl base64 -A)
   launch "$log" --demo=pinned "--origin=https://127.0.0.1:$OURS" "--key=$PIN" --auth=old --fresh=new --strict=true \
-    --call=/locked --picture=/picture.png --video=/film.mp4
+    --call=/locked --picture=/picture.png --video=/media/film.mp4
   heard "$log" "[ui] pinned: call " 15
   heard "$log" "[ui] pinned: picture " 15
-  heard "$log" "[ui] pinned: video error" 5
+  if [ $EMBED = 1 ]; then heard "$log" "[ui] pinned: video ended" 25; else heard "$log" "[ui] pinned: video error" 5; fi
   demo_said "demo pinned: a call, once more after its 401" "$log" "[ui] pinned: pins true" \
     "[ui] pinned: asked for new headers" "[ui] pinned: call 200"
   demo_said "demo pinned: a picture" "$log" "[ui] pinned: picture ok"
-  demo_said "demo pinned: a video refused" "$log" "[ui] pinned: video error (it cannot be pinned here)"
-  grep -q '^/film' "$PINS/ours/heard" && bad "demo pinned: a video refused" "the server was asked for it"
+  if [ $EMBED = 1 ]; then
+    # (the demo is muted, and the film has no sound)
+    demo_said "demo pinned: a film played" "$log" "[ui] pinned: video ready" "[ui] pinned: video ended"
+    grep -q '^/media/film.mp4 old' "$PINS/ours/heard" || bad "demo pinned: a film played" "not asked for with its headers"
+    # (the app before it ended first: launched over a running one, VLC's decoder can be given no pictures by the
+    # simulator, for a film from anywhere, and the film never ends)
+    bounded 30 xcrun simctl terminate "$UDID" $BUNDLE > /dev/null 2>&1
+    sleep 1
+    log="$LOGS/pinned-hls.log"
+    launch "$log" --demo=pinned "--origin=https://127.0.0.1:$OURS" "--key=$PIN" --auth=old --session=new --strict=true \
+      --call=/ok --reach=/media/ --video=/media/film.m3u8
+    heard "$log" "[ui] pinned: video ended" 30
+    demo_said "demo pinned: a film played from HLS" "$log" "[ui] pinned: video ready" "[ui] pinned: video ended"
+    grep -q '^/media/film0.ts new' "$PINS/ours/heard" || \
+      bad "demo pinned: a film played from HLS" "its segment not asked for with its own headers"
+    bounded 30 xcrun simctl terminate "$UDID" $BUNDLE > /dev/null 2>&1
+    sleep 1
+    log="$LOGS/pinned-refused.log"
+    launch "$log" --demo=pinned "--origin=https://127.0.0.1:$OURS" "--key=$PIN" --auth=old --strict=true --call=/ok \
+      --video=/locked
+    heard "$log" "[ui] pinned: video error" 20
+    demo_said "demo pinned: a video refused" "$log" "[ui] pinned: video error (answered with status 401)"
+  else
+    demo_said "demo pinned: a video refused" "$log" "[ui] pinned: video error (it cannot be pinned here)"
+    grep -q '^/media/' "$PINS/ours/heard" && bad "demo pinned: a video refused" "the server was asked for it"
+  fi
   bounded 30 xcrun simctl terminate "$UDID" $BUNDLE > /dev/null 2>&1
   sleep 1
 fi
@@ -442,7 +489,7 @@ touch "$LOGS/mark"
 launch "$log" --demo=input --edit=1 --drive=47990
 heard "$log" "[ui] focus=a" 15
 xctestrun 0
-$LOW xcodebuild test-without-building -xctestrun uitest-build/EveryUIUITests.xctestrun -destination "id=$UDID" \
+xctests -xctestrun uitest-build/EveryUIUITests.xctestrun -destination "id=$UDID" \
   -only-testing:EveryUIUITests/EveryUIUITests/testRemote > "$LOGS/uitest-remote.log" 2>&1
 tested=$?
 missing=$(in_order "$log" "[ui] focus=a" "[ui] focus=b" "[ui] click=b" "[ui] focus=c" "[ui] click=c")
@@ -480,7 +527,7 @@ for vo in off heard; do
   if [ $vo = off ]; then launch "$log" --demo=speech; else launch "$log" --demo=speech --voiceover=heard; fi
   sleep 2
   xctestrun $([ $vo = heard ] && echo 1 || echo 0)
-  $LOW xcodebuild test-without-building -xctestrun uitest-build/EveryUIUITests.xctestrun -destination "id=$UDID" \
+  xctests -xctestrun uitest-build/EveryUIUITests.xctestrun -destination "id=$UDID" \
     -only-testing:EveryUIUITests/EveryUIUITests/testSpeech > "$LOGS/uitest-speech-$vo.log" 2>&1
   tested=$?
   xcrun simctl terminate "$UDID" $BUNDLE > /dev/null 2>&1
@@ -511,7 +558,7 @@ touch "$LOGS/mark"
 launch "$log" --demo=speech --dialog=1
 sleep 2
 xctestrun 0
-$LOW xcodebuild test-without-building -xctestrun uitest-build/EveryUIUITests.xctestrun -destination "id=$UDID" \
+xctests -xctestrun uitest-build/EveryUIUITests.xctestrun -destination "id=$UDID" \
   -only-testing:EveryUIUITests/EveryUIUITests/testSpeechDialog > "$LOGS/uitest-speech-dialog.log" 2>&1
 tested=$?
 xcrun simctl terminate "$UDID" $BUNDLE > /dev/null 2>&1

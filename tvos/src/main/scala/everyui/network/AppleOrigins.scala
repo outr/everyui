@@ -1,10 +1,11 @@
 package everyui.network
 
-import everyui.tvos.{uiPinBegin, uiPinEnd, uiPinHooks, uiPinOrigin, uiPinRenewed}
+import everyui.tvos.{uiMediaPlays, uiPinBegin, uiPinEnd, uiPinHooks, uiPinOrigin, uiPinRenewed}
 
 /** What the Swift runtime asks of `Network.origins` (swift/runtime/UniversalRuntime.swift's Pins) before each request,
-  * socket and picture: whether an address is on one, its headers as they are now, and its `refreshed` after a 401. All of
-  * it on the main thread, where alone the program runs. Lent the runtime with the first `Network.origins`. */
+  * socket, picture and part of a video: whether an address is on one, its headers as they are now, and its `refreshed`
+  * after a 401. All of it on the main thread, where alone the program runs. Lent the runtime with the first
+  * `Network.origins`. */
 object AppleOrigins {
   private var lent = false
   // the origins as the runtime was last told them
@@ -12,8 +13,9 @@ object AppleOrigins {
 
   def lend(): Unit = if (!lent) {
     lent = true
-    // the player (VLC) sends no Authorization and has no word on a certificate
-    PinnedOrigins.app.heldMedia = false
+    // the player (VLC) sends no Authorization and has no word on a certificate: what it plays of a pinned origin comes
+    // through a relay in the app (RelayRuntime.swift), which there is where the app was built with VLCKit
+    PinnedOrigins.app.heldMedia = uiMediaPlays()
     uiPinHooks(PinnedOrigin.patience, (url: String) => at(url), (address: String) => headers(address),
       (address: String, ticket: Int) => renew(address, ticket))
   }

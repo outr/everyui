@@ -23,6 +23,20 @@ import everyui.compiler.api.native
 @native object uiMediaHeaders {
   def apply(node: SGNode, lines: String): Unit = native.value
 }
+/** What goes with the openings after this where they are on an origin held to a key (RelayRuntime.swift): name and value
+  * in turn, as they are written. */
+@native object uiMediaCarried {
+  def apply(node: SGNode, headers: List[String]): Unit = native.value
+}
+/** Asked (`on`) of each path, with its query, that the openings after this want of an origin held to a key: true, and it
+  * is asked for. */
+@native object uiMediaReaches {
+  def apply(node: SGNode, on: Boolean, f: String => Boolean): Unit = native.value
+}
+/** Whether what fails of the openings after this is asked for again, on an origin held to a key. */
+@native object uiMediaRetries {
+  def apply(node: SGNode, on: Boolean): Unit = native.value
+}
 /** Each sidecar's address, label and language, a line each in the same order, for the openings after this. */
 @native object uiMediaSidecars {
   def apply(node: SGNode, urls: String, labels: String, languages: String): Unit = native.value
@@ -94,11 +108,13 @@ import everyui.compiler.api.native
 @native object uiMediaTrack {
   def apply(node: SGNode, index: Int, field: Int): String = native.value
 }
-/** MediaDiagnostics' `audio`, `video`, `audioTracks` or `failure`. */
+/** MediaDiagnostics' `audio`, `video`, `audioTracks` or `failure`, or its `refusal` or `captionRefusal` as the number
+  * OriginPins reads, "" for none. */
 @native object uiMediaDiagnostics {
   def apply(node: SGNode, field: String): String = native.value
 }
-/** Hear `ready`, `ended`, `error`, `mixing`, and `paused` and `resumed` where the system stopped and restarted it. */
+/** Hear `ready`, `ended`, `error`, `captionerror`, `mixing`, and `paused` and `resumed` where the system stopped and
+  * restarted it. */
 @native object uiMediaOnEvent {
   def apply(node: SGNode, f: String => Unit): Unit = native.value
 }

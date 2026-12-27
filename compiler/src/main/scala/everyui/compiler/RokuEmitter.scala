@@ -2344,7 +2344,10 @@ class RokuEmitter(
             case _ if isRwBuilder(fn) && rwOf(t.tpe).isDefined => emitRw(t)(site => rwOfTerm(t, site, Nil))
             case Select(recv, "apply") if isFabricJson(fn) && args.size == 1 => shimCall("_jsonGet", Some(recv), args)
             case Select(recv, "get") if isFabricJson(fn) && args.size == 1   => shimCall("_jsonOpt", Some(recv), args)
-            case Select(recv, m) if isFabricJson(fn) => shimCall(s"_json_$m", Some(recv), explicitArgs(fn.symbol, args))
+            // (merged at a path, or by other settings than fabric's own, it has no counterpart)
+            case Select(_, "merge") if isFabricJson(fn) && args.drop(1).exists(a => !isDefaultArg(a)) => todo(t)
+            case Select(recv, m) if isFabricJson(fn) =>
+              shimCall(s"_json_$m", Some(recv), explicitArgs(fn.symbol, args).filterNot(isDefaultArg))
             case _ if isFabricBuilder(fn) =>
               fn.symbol.name match {
                 // a spliced list (`obj(pairs*)`) is the array itself
@@ -5947,6 +5950,15 @@ class RokuEmitter(
       |function Tuple6(a = invalid as dynamic, b = invalid as dynamic, c = invalid as dynamic, d = invalid as dynamic, e = invalid as dynamic, f = invalid as dynamic) as object
       |  return { _1: a, _2: b, _3: c, _4: d, _5: e, _6: f }
       |end function
+      |function Tuple7(a = invalid as dynamic, b = invalid as dynamic, c = invalid as dynamic, d = invalid as dynamic, e = invalid as dynamic, f = invalid as dynamic, g = invalid as dynamic) as object
+      |  return { _1: a, _2: b, _3: c, _4: d, _5: e, _6: f, _7: g }
+      |end function
+      |function Tuple8(a = invalid as dynamic, b = invalid as dynamic, c = invalid as dynamic, d = invalid as dynamic, e = invalid as dynamic, f = invalid as dynamic, g = invalid as dynamic, h = invalid as dynamic) as object
+      |  return { _1: a, _2: b, _3: c, _4: d, _5: e, _6: f, _7: g, _8: h }
+      |end function
+      |function Tuple9(a = invalid as dynamic, b = invalid as dynamic, c = invalid as dynamic, d = invalid as dynamic, e = invalid as dynamic, f = invalid as dynamic, g = invalid as dynamic, h = invalid as dynamic, i = invalid as dynamic) as object
+      |  return { _1: a, _2: b, _3: c, _4: d, _5: e, _6: f, _7: g, _8: h, _9: i }
+      |end function
       |function wrapRefArray(a = invalid as dynamic) as dynamic : return a : end function
       |function wrapIntArray(a = invalid as dynamic) as dynamic : return a : end function
       |function wrapLongArray(a = invalid as dynamic) as dynamic : return a : end function
@@ -6924,6 +6936,20 @@ class RokuEmitter(
       |end function
       |function _json_isStr(j as dynamic) as boolean
       |    return _rtKind(j) = "s"
+      |end function
+      |' Json.merge as fabric's own settings have it: an object's fields joined, all the way down, and anything else the
+      |' one merged in. Both stay as they were.
+      |function _json_merge(j as dynamic, other as dynamic) as dynamic
+      |    if type(j) <> "roAssociativeArray" or type(other) <> "roAssociativeArray" then return other
+      |    aa = {}
+      |    aa.SetModeCaseSensitive()
+      |    for each k in j
+      |        aa[k] = j[k]
+      |    end for
+      |    for each k in other
+      |        if aa.DoesExist(k) then aa[k] = _json_merge(aa[k], other[k]) else aa[k] = other[k]
+      |    end for
+      |    return aa
       |end function
       |' Json.value: an object's fields as a Scala Map; anything else is its own value
       |function _json_value(j as dynamic) as dynamic

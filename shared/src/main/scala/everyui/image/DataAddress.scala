@@ -1,8 +1,8 @@
 package everyui.image
 
 /** A `data:` address read, and bytes as words: what Android and the desktop read a picture written into its address
-  * with (`SvgImage`). Kept apart from SvgImage, which a Roku and an Apple TV compile, as it reads bytes they have no
-  * call for. */
+  * with (`SvgImage`), and an app a picture it was handed. Bytes go into arrays and characters are looked at one by one
+  * here, which every platform compiles. */
 object DataAddress {
   /** A `data:` address's media type and bytes (base64 or percent-encoded); None for any other address, or one that
     * cannot be read. */
@@ -21,29 +21,35 @@ object DataAddress {
   /** `bytes` written into an address of their own, `kind` their media type (`image/jpeg`): base64, by hand as it
     * is read (java.util.Base64 is Android 8's). */
   def of(kind: String, bytes: Array[Byte]): String = {
-    val letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
-    val out = new StringBuilder(kind.length + 13 + (bytes.length + 2) / 3 * 4)
-    out.append("data:").append(kind).append(";base64,")
+    val letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/".getBytes("UTF-8")
+    val out = new Array[Byte]((bytes.length + 2) / 3 * 4)
     var i = 0
+    var at = 0
     while (i < bytes.length) {
       val left = bytes.length - i
       val b = ((bytes(i) & 0xff) << 16) | ((if (left > 1) bytes(i + 1) & 0xff else 0) << 8) |
         (if (left > 2) bytes(i + 2) & 0xff else 0)
-      out.append(letters.charAt((b >> 18) & 63)).append(letters.charAt((b >> 12) & 63))
-      out.append(if (left > 1) letters.charAt((b >> 6) & 63) else '=')
-      out.append(if (left > 2) letters.charAt(b & 63) else '=')
+      out(at) = letters((b >> 18) & 63)
+      out(at + 1) = letters((b >> 12) & 63)
+      out(at + 2) = if (left > 1) letters((b >> 6) & 63) else padding
+      out(at + 3) = if (left > 2) letters(b & 63) else padding
+      at += 4
       i += 3
     }
-    out.toString
+    "data:" + kind + ";base64," + text(out)
   }
 
   /** Bytes as words, read as UTF-8. */
   def text(bytes: Array[Byte]): String = new String(bytes, "UTF-8")
 
+  // `=`
+  private val padding: Byte = 61
+
   // base64 as a MIME decoder reads it, past line breaks, spaces and anything else outside its alphabet, to the first
   // `=`; by hand, as java.util.Base64 is Android 8's
   private def base64(s: String): Array[Byte] = {
-    val out = new java.io.ByteArrayOutputStream(s.length * 3 / 4)
+    val out = new Array[Byte](s.length / 4 * 3 + 3)
+    var at = 0
     var bits = 0
     var held = 0
     var i = 0
@@ -61,36 +67,51 @@ object DataAddress {
         held += 6
         if (held >= 8) {
           held -= 8
-          out.write((bits >> held) & 0xff)
+          out(at) = ((bits >> held) & 0xff).toByte
+          at += 1
         }
       }
       i += 1
     }
-    out.toByteArray
+    out.take(at)
   }
 
   // %XX escapes as their bytes, everything else as its UTF-8
   private def percent(s: String): Array[Byte] = {
-    val out = new java.io.ByteArrayOutputStream()
-    val run = new StringBuilder
-    def flush(): Unit = {
-      val bytes = run.toString.getBytes("UTF-8")
-      out.write(bytes, 0, bytes.length)
-      run.clear()
+    // (a character is three bytes at the most, and a pair of them four)
+    val out = new Array[Byte](s.length * 3)
+    var at = 0
+    // where what is not escaped yet to be written begins
+    var from = 0
+    def flush(to: Int): Unit = if (to > from) {
+      val bytes = s.substring(from, to).getBytes("UTF-8")
+      var k = 0
+      while (k < bytes.length) {
+        out(at) = bytes(k)
+        at += 1
+        k += 1
+      }
     }
     var i = 0
     while (i < s.length) {
-      val hex = if (s.charAt(i) == '%' && i + 2 < s.length) s.substring(i + 1, i + 3) else ""
-      if (hex.length == 2 && hex.forall(h => Character.digit(h, 16) >= 0)) {
-        flush()
-        out.write(Integer.parseInt(hex, 16))
+      val high = if (s.charAt(i) == '%' && i + 2 < s.length) digit(s.charAt(i + 1)) else -1
+      val low = if (high >= 0) digit(s.charAt(i + 2)) else -1
+      if (low >= 0) {
+        flush(i)
+        out(at) = (high * 16 + low).toByte
+        at += 1
         i += 3
-      } else {
-        run.append(s.charAt(i))
-        i += 1
-      }
+        from = i
+      } else i += 1
     }
-    flush()
-    out.toByteArray
+    flush(s.length)
+    out.take(at)
   }
+
+  // a hex digit's worth, -1 for any other character
+  private def digit(c: Char): Int =
+    if (c >= '0' && c <= '9') c - '0'
+    else if (c >= 'a' && c <= 'f') c - 'a' + 10
+    else if (c >= 'A' && c <= 'F') c - 'A' + 10
+    else -1
 }

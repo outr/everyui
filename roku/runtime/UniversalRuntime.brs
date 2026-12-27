@@ -1598,7 +1598,23 @@ end sub
 function uiReadText(path as string) as string
     file = uiAssetFile(path)
     if file = "" then return ""
-    return ReadAsciiFile(file)
+    return uiReadFile(file)
+end function
+
+' The text of a file of the channel's own, "" where it has none by that name: looked for in its folder first, as a read
+' of a file that is not there is an error on the console.
+function uiReadFile(file as string) as string
+    cut = Len(file)
+    while cut > 0 and Mid(file, cut, 1) <> "/"
+        cut = cut - 1
+    end while
+    listing = ListDir(Left(file, cut))
+    if listing = invalid then return ""
+    wanted = LCase(Mid(file, cut + 1))
+    for each name in listing
+        if LCase(name) = wanted then return ReadAsciiFile(file)
+    end for
+    return ""
 end function
 
 ' An ARB file's messages as a string-keyed assoc array, which the runtime reads as a Scala Map: parsed natively, with

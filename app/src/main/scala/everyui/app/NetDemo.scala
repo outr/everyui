@@ -3,6 +3,7 @@ package everyui.app
 import everyui.app.durable.{DemoRequest, DemoResponse}
 import everyui.component.{Column, TextView}
 import everyui.i18n.{Language, Strings}
+import everyui.image.DataAddress
 import everyui.network.{HttpCall, HttpFailure, HttpResult, Network}
 import everyui.render.Platform
 import everyui.theme.Theme
@@ -16,11 +17,12 @@ import scala.concurrent.duration.DurationInt
 
 /** The app's own files and the network, checked on a device: `demo=net`. The words are the example's translations
   * (assets/l10n, read by `Strings` from `/l10n/app_<code>.arb`; `lang=fr` for the French), then a file of the app's
-  * read by its path and one it does not have. With `server=http://host:8731` (EveryUI's `server/`, its `/check` and
-  * `/echo`) it makes requests as an app does: a GET with a header of its own, a JSON POST, a 404, a 500 through
-  * `postJson`, one past its `timeout`, one to a port nothing listens on, and one to `public=` (https://example.com
-  * unless named, `public=0` for none); then a WebSocket to `/echo` that is answered, dropped by the server and opened
-  * again. Each check is shown and logged, and the last line counts them:
+  * read by its path and one it does not have, bytes in a `data:` address (`DataAddress`), and JSON merged. With
+  * `server=http://host:8731` (EveryUI's `server/`, its `/check` and `/echo`) it makes requests as an app does: a GET
+  * with a header of its own, a JSON POST, a 404, a 500 through `postJson`, one past its `timeout`, one to a port
+  * nothing listens on, and one to `public=` (https://example.com unless named, `public=0` for none); then a WebSocket
+  * to `/echo` that is answered, dropped by the server and opened again. Each check is shown and logged, and the last
+  * line counts them:
   *
   *   [ui] net words ok Files and the network
   *   [ui] net missing ok "" for /l10n/app_xx.arb
@@ -56,9 +58,35 @@ object NetDemo {
     Platform.readText(Platform.resolvePath("/l10n/app_xx.arb"), missing => {
       if (missing.isEmpty) ok("missing", "\"\" for /l10n/app_xx.arb")
       else fail("missing", "/l10n/app_xx.arb read as " + missing.length.toString + " characters")
+      data()
+      merged()
       network().start()
     })
   })
+
+  // bytes into a `data:` address and back, each length a base64 group can end at, and escapes with words between them
+  private def data(): Unit = {
+    val words = List("", "a", "é!", "abc", "naïve ÿ 日本")
+    val back = words.map { w =>
+      DataAddress(DataAddress.of("text/plain", w.getBytes("UTF-8"))).map((kind, bytes) => kind + " " + DataAddress.text(bytes))
+    }
+    val written = DataAddress.of("image/png", "é!".getBytes("UTF-8"))
+    val escaped = DataAddress("data:text/plain,a%20b%C3%A9%2z日").map((_, bytes) => DataAddress.text(bytes)).getOrElse("")
+    if (back == words.map(w => Some("text/plain " + w)) && written == "data:image/png;base64,w6kh" && escaped == "a bé%2z日")
+      ok("data", written)
+    else fail("data", written + " | " + escaped + " | " + back.map(_.getOrElse("none")).mkString(", "))
+  }
+
+  // one JSON object merged into another all the way down, both left as they were; and a tuple of seven
+  private def merged(): Unit = {
+    val before = JsonParser("{\"a\":{\"x\":1,\"y\":[1,2]},\"b\":\"kept\"}")
+    val after = before.merge(JsonParser("{\"a\":{\"y\":[3],\"z\":true},\"c\":null}"))
+    val seven = (after("a")("x").asInt, after("a")("y").asVector.map(_.asInt).mkString(","), after("a")("z").asBoolean,
+      after("b").asString, after("c").isNull, before("a")("y").asVector.size, before.get("c").isEmpty)
+    val said = List(seven._1.toString, seven._2, seven._3.toString, seven._4, seven._5.toString, seven._6.toString,
+      seven._7.toString).mkString(" ")
+    if (said == "1 3 true kept true 2 true") ok("merge", said) else fail("merge", said)
+  }
 
   private def network(): Task[Unit] = {
     val server = Platform.launchArg("server").stripSuffix("/")

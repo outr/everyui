@@ -17,16 +17,18 @@ object RokuDemos {
   val demos: Seq[String] = Seq("", "chat", "markdown", "composer", "seam", "pdf", "textmeasure", "launch", "quality",
     "hello", "bench", "easings", "youibench", "input", "widgets", "blur", "hidden", "autofill", "rtlscroll", "rows",
     "busy", "colors", "richlist", "letterspacing", "italic", "readonly", "bubbles", "menus", "tabs", "panes", "speech",
-    "fields", "screenshot")
+    "fields", "screenshot", "net")
 
-  /** What a demo is launched with besides its name: `speech` says on the console what the Audio Guide is told. */
-  val launchedWith: Map[String, String] = Map("speech" -> "speech=heard")
+  /** What a demo is launched with besides its name: `speech` says on the console what the Audio Guide is told, and `net`
+    * asks nothing of any server. */
+  val launchedWith: Map[String, String] = Map("speech" -> "speech=heard", "net" -> "public=0")
 
   /** The lines a demo's console must have, in this order (others between them): what `speech` (SpeechDemo) has the
     * Audio Guide told as the focus moves through a heading, a button its hint describes, a check box, a slider named by
     * the words beside it, and an announcement; and `seam` (SeamDemo) that none of its checks failed, which it logs as
     * a line, not an error; `fields` (FieldsDemo) that a Roku has no field of its own (`Platform.nativeInput`); and
-    * `screenshot` (ScreenshotDemo) that nothing takes a picture there, and says so. */
+    * `screenshot` (ScreenshotDemo) that nothing takes a picture there, and says so; and `net`
+    * (NetDemo) that bytes go into a `data:` address and back, and one JSON object into another. */
   val expected: Map[String, Seq[String]] = Map("speech" -> Seq(
     "[audio guide] Speech check, heading, level 1",
     "[audio guide] Save, button. Saves your changes",
@@ -36,7 +38,9 @@ object RokuDemos {
     "[ui] speech done"),
     "seam" -> Seq("[ui] seam done: 0 failed"),
     "fields" -> Seq("[ui] fields: native false on Roku"),
-    "screenshot" -> Seq("[ui] screenshot: supported false on Roku, at once 0", "[ui] screenshot: none taken"))
+    "screenshot" -> Seq("[ui] screenshot: supported false on Roku, at once 0", "[ui] screenshot: none taken"),
+    "net" -> Seq("[ui] net data ok data:image/png;base64,w6kh", "[ui] net merge ok 1 3 true kept true 2 true",
+      "[ui] net done ok=5 fail=0"))
 
   /** How long each demo runs, in seconds of the time it is given to run (RanClock), and how many run at once. */
   val seconds: Int = 40

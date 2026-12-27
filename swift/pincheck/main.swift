@@ -1,13 +1,16 @@
 import CryptoKit
 import Foundation
 
-// The checks of PinRuntime.swift (servers held to a key) and SealRuntime.swift (what is kept sealed), compiled with those
-// two alone and run in the simulator by tools/tvos-mac-check.sh, with no app and no window:
+// The checks of PinRuntime.swift (servers held to a key), RelayRuntime.swift (a video on one; relay.swift here) and
+// SealRuntime.swift (what is kept sealed), compiled with those three alone and run in the simulator by
+// tools/tvos-mac-check.sh, with no app and no window:
 //
-//   pincheck <certs.txt>                       the certificate reader, the trust, the headers, the refresh, the records
+//   pincheck <certs.txt>                       the certificate reader, the trust, the headers, the refresh, the records,
+//                                              what a player may ask, the addresses in a playlist, a file's one version
 //   pincheck live <ours> <other> <port> <port> <log> <log>
 //                                              the sessions, against two of server.pl: one with the certificate <ours>
 //                                              (DER) and one with <other>, what each heard in its log
+//   pincheck relay <the same>                  the relay, against the same two
 //   pincheck ats <ours> <port>                 one call, said as a note: whether App Transport Security let it through
 //
 // "ok <what>" or "FAILED <what>: <why>" a check, "note <what>" where there is nothing to pass.
@@ -412,8 +415,14 @@ if args.count == 1 {
     refreshing()
     sealing()
     records()
+    addresses()
+    asks()
+    lists()
+    versions()
 } else if args.count == 7, args[0] == "live" {
     live(args[1], args[2], args[3], args[4], args[5], args[6])
+} else if args.count == 7, args[0] == "relay" {
+    relayed(args[1], args[3], args[4], args[5], args[6])
 } else if args.count == 3, args[0] == "ats" {
     let got = call(server(args[2], [key(args[1])]), args[2], "/ok")
     print("note   pin: with no App Transport Security exception, a call to an IP address: " + said(got))

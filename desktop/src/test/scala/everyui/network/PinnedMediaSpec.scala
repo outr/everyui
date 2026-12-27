@@ -4,7 +4,7 @@ import org.scalatest.matchers.should.Matchers
 import org.scalatest.wordspec.AnyWordSpec
 
 /** What a pinned origin is refused where a platform can hold a server to a key for its calls, its sockets and its pictures
-  * but not for its player (`PinnedOrigins.heldMedia`, as an Apple device's cannot): the video alone. */
+  * but not for its player (`PinnedOrigins.heldMedia`, as in an Apple app built without VLCKit): the video alone. */
 class PinnedMediaSpec extends AnyWordSpec with Matchers {
   private val here = "https://192.168.1.20:8443/film.m3u8"
   private val elsewhere = "https://example.com/film.m3u8"

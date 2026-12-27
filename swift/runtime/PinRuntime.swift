@@ -231,6 +231,11 @@ enum PinRefusal: Int, Error {
     case notServer = -905
     case headers = -906
     case origin = -907
+    // a video's own (RelayRuntime.swift)
+    case redirect = -908
+    case path = -909
+    case changed = -910
+    case unpinned = -911
 
     /// In words, for a log.
     var words: String {
@@ -242,6 +247,10 @@ enum PinRefusal: Int, Error {
         case .notServer: return "its certificate is not a server's own"
         case .headers: return "a header that cannot be sent"
         case .origin: return "its address reads as another origin's, not asked"
+        case .redirect: return "a redirect, which is not followed"
+        case .path: return "a path the video may not ask for, not asked"
+        case .changed: return "not the version of the file it began with, or not known to be"
+        case .unpinned: return "it cannot be pinned here"
         }
     }
 }
@@ -356,9 +365,55 @@ enum PinOutcome {
     case failed(String)
 }
 
+/// An answer from a pinned origin told as it comes, for a body too large to be held whole (`PinnedServer.stream`). It is
+/// told on the main queue: `answered` once, `came` for each part, then one of the last three. Nothing is told of it after
+/// that, nor once it is given up on.
+final class PinnedStream {
+    enum Told {
+        case answered(HTTPURLResponse)
+        case came(Data)
+        case ended
+        case refused(PinRefusal)
+        case failed(String)
+    }
+    private let tell: (Told) -> Void
+    private(set) var over = false
+    private var held = false
+    fileprivate var task: URLSessionDataTask? = nil
+    /// How many certificates its session had refused as it began.
+    fileprivate var before = 0
+
+    fileprivate init(_ tell: @escaping (Told) -> Void) { self.tell = tell }
+
+    /// Nothing more read from the server for now (what is on its way already still comes), or read again.
+    func hold(_ on: Bool) {
+        guard !over, on != held, let task = task else { return }
+        held = on
+        if on { task.suspend() } else { task.resume() }
+    }
+
+    func cancel() {
+        if over { return }
+        over = true
+        task?.cancel()
+        // (one held is woken to hear that it is cancelled)
+        if held { task?.resume() }
+        task = nil
+    }
+
+    fileprivate func say(_ told: Told) { if !over { tell(told) } }
+
+    fileprivate func end(_ told: Told) {
+        if over { return }
+        over = true
+        task = nil
+        tell(told)
+    }
+}
+
 /// One URLSession to one pinned origin, and the delegate that alone says whether what answers is taken. It keeps no
 /// cookies, no cache and no passwords, goes through no proxy, and follows no redirect.
-final class PinnedSession: NSObject, URLSessionWebSocketDelegate {
+final class PinnedSession: NSObject, URLSessionWebSocketDelegate, URLSessionDataDelegate {
     /// Told what a socket's delegate is, for the sockets opened here.
     static weak var sockets: URLSessionWebSocketDelegate? = nil
     /// The certificate last taken at each address since the app started, for an answer that comes with none shown.
@@ -374,6 +429,8 @@ final class PinnedSession: NSObject, URLSessionWebSocketDelegate {
     private(set) var asked = 0
     private(set) var refusals = 0
     private(set) var refusal: PinRefusal? = nil
+    /// The answers told as they come, by their task.
+    private var streams: [Int: PinnedStream] = [:]
 
     lazy var session: URLSession = {
         let c = URLSessionConfiguration.ephemeral
@@ -453,12 +510,43 @@ final class PinnedSession: NSObject, URLSessionWebSocketDelegate {
     }
     func urlSession(_ session: URLSession, task: URLSessionTask, didReceive challenge: URLAuthenticationChallenge,
                     completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+        // A 401 that names a password's scheme comes here before it is an answer, and however it is answered, but by
+        // giving the request up, URLSession sends the request again by itself. A stream is asked for once, so its 401 is
+        // told from here. A call's is let come, for what it says: the server hears that one twice.
+        if let stream = streams[task.taskIdentifier], let refused = challenge.failureResponse as? HTTPURLResponse {
+            if let why = unjudged() { stream.end(.refused(why)) } else { stream.say(.answered(refused)) }
+            stream.end(.ended)
+            completionHandler(.cancelAuthenticationChallenge, nil)
+            return
+        }
         judged(challenge, completionHandler)
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                     newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
         completionHandler(nil)
+    }
+
+    /// `request` asked, its answer told to `stream`.
+    fileprivate func start(_ stream: PinnedStream, _ request: URLRequest) {
+        let task = session.dataTask(with: request)
+        stream.before = refusals
+        stream.task = task
+        streams[task.taskIdentifier] = stream
+        task.resume()
+    }
+
+    // a stream's: a task made with a function to end it is told that alone
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
+                    completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
+        guard let stream = streams[dataTask.taskIdentifier] else { completionHandler(.allow); return }
+        if let why = unjudged() { stream.end(.refused(why)) }
+        else if let http = response as? HTTPURLResponse { stream.say(.answered(http)) }
+        else { stream.end(.failed("no answer")) }
+        completionHandler(stream.over ? .cancel : .allow)
+    }
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+        streams[dataTask.taskIdentifier]?.say(.came(data))
     }
 
     // the sockets' own
@@ -477,6 +565,16 @@ final class PinnedSession: NSObject, URLSessionWebSocketDelegate {
         PinnedSession.sockets?.urlSession?(session, webSocketTask: webSocketTask, didCloseWith: closeCode, reason: reason)
     }
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        if let stream = streams.removeValue(forKey: task.taskIdentifier) {
+            // (one given up on is not told, whatever it came to)
+            if stream.over { return }
+            switch outcome(stream.before, nil, task.response, error) {
+            case .answered: stream.end(.ended)
+            case .refused(let why): stream.end(.refused(why))
+            case .failed(let why): stream.end(.failed(why))
+            }
+            return
+        }
         PinnedSession.sockets?.urlSession?(session, task: task, didCompleteWithError: error)
     }
 }
@@ -498,6 +596,16 @@ final class PinnedLine {
         self.strict = strict
         trust = PinTrust(keys, strict ? literal : nil, clock)
     }
+
+    private init(other: PinnedLine) {
+        address = other.address
+        keys = other.keys
+        strict = other.strict
+        trust = other.trust
+    }
+
+    /// Another to the same origin, held to the same, with connections of its own.
+    func apart() -> PinnedLine { PinnedLine(other: self) }
 
     /// The session the next request goes on, or why it may not go: a certificate that has stopped holding since its
     /// connections were made fails that request unsent and has them closed, so the one after makes a new one.
@@ -527,6 +635,15 @@ final class PinnedAsk {
         stopped = true
         task?.cancel()
     }
+}
+
+/// Where an address is, as the program and URLSession read it.
+enum PinPlace {
+    /// On no pinned origin: asked for as ever.
+    case free
+    case server(PinnedServer)
+    /// Read as a pinned origin's by the program or by URLSession alone, and so asked of nobody.
+    case astray
 }
 
 /// One of `Network.origins`: its line, its headers as they are now (nil where they could not be read) and its refresh.
@@ -584,6 +701,24 @@ final class PinnedServer {
             task.resume()
         }
     }
+
+    /// `request` asked once, its answer told as it comes: a 401 is that answer, and `refreshed` is not asked. With `alone`
+    /// it goes with its `own` headers and none of the origin's, which are not read.
+    func stream(_ request: URLRequest, _ own: PinHeaders, _ alone: Bool,
+                _ tell: @escaping (PinnedStream.Told) -> Void) -> PinnedStream {
+        let stream = PinnedStream(tell)
+        func refused(_ why: PinRefusal) { DispatchQueue.main.async { stream.end(.refused(why)) } }
+        let origin: PinHeaders? = alone ? [] : nil
+        guard let whole = dressed(request, own, origin) else { refused(.headers); return stream }
+        switch line.ready() {
+        case .failure(let why): refused(why)
+        case .success(let on): on.start(stream, whole)
+        }
+        return stream
+    }
+
+    /// The same origin by a line of its own, for a player: what it holds open, and closes, is nobody else's.
+    func apart() -> PinnedServer { PinnedServer(line.apart(), refresh, headers) }
 
     /// A socket to the address of `request`, not yet started, with `origin`'s headers (its own as they are now, where
     /// nil), and why it was refused, once it has failed.

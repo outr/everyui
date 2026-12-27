@@ -1553,6 +1553,12 @@ func _json_isNull(_ j: V) -> V { if case .vNull = j { return .vBool(true) }; ret
 func _json_isObj(_ j: V) -> V { if case .vObj = j { return .vBool(true) }; return .vBool(false) }
 func _json_isArr(_ j: V) -> V { if case .vArr = j { return .vBool(true) }; return .vBool(false) }
 func _json_isStr(_ j: V) -> V { if case .vStr = j { return .vBool(true) }; return .vBool(false) }
+/// Json.merge as fabric's own settings have it: an object's fields joined, all the way down, and anything else the one
+/// merged in. Both stay as they were.
+func _json_merge(_ j: V, _ other: V) -> V {
+    guard case .vObj(let a) = j, case .vObj(let b) = other else { return other }
+    return rtObj(a.fields.merging(b.fields) { _json_merge($0, $1) })
+}
 /// Json.value: an object's fields as a Scala Map; anything else is its own value.
 func _json_value(_ j: V) -> V {
     guard case .vObj(let o) = j else { return j }
@@ -2273,6 +2279,15 @@ func Tuple5(_ a: V = .vNull, _ b: V = .vNull, _ c: V = .vNull, _ d: V = .vNull, 
 }
 func Tuple6(_ a: V = .vNull, _ b: V = .vNull, _ c: V = .vNull, _ d: V = .vNull, _ e: V = .vNull, _ f: V = .vNull) -> V {
     rtObj(["_1": a, "_2": b, "_3": c, "_4": d, "_5": e, "_6": f])
+}
+func Tuple7(_ a: V = .vNull, _ b: V = .vNull, _ c: V = .vNull, _ d: V = .vNull, _ e: V = .vNull, _ f: V = .vNull, _ g: V = .vNull) -> V {
+    rtObj(["_1": a, "_2": b, "_3": c, "_4": d, "_5": e, "_6": f, "_7": g])
+}
+func Tuple8(_ a: V = .vNull, _ b: V = .vNull, _ c: V = .vNull, _ d: V = .vNull, _ e: V = .vNull, _ f: V = .vNull, _ g: V = .vNull, _ h: V = .vNull) -> V {
+    rtObj(["_1": a, "_2": b, "_3": c, "_4": d, "_5": e, "_6": f, "_7": g, "_8": h])
+}
+func Tuple9(_ a: V = .vNull, _ b: V = .vNull, _ c: V = .vNull, _ d: V = .vNull, _ e: V = .vNull, _ f: V = .vNull, _ g: V = .vNull, _ h: V = .vNull, _ i: V = .vNull) -> V {
+    rtObj(["_1": a, "_2": b, "_3": c, "_4": d, "_5": e, "_6": f, "_7": g, "_8": h, "_9": i])
 }
 /// Predef's wrappers, which are the array (or the Option as a collection) itself here.
 func refArrayOps(_ a: V = .vNull) -> V { a }

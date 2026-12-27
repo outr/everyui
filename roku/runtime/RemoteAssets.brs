@@ -272,7 +272,7 @@ end function
 sub uiReadLater(path as string, done as dynamic)
     e = uiAssetEntry(path)
     if e = invalid
-        RtGuard(done, [ReadAsciiFile(path)])
+        RtGuard(done, [uiReadFile(path)])
         return
     end if
     t = uiAssets()
