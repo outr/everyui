@@ -1863,7 +1863,9 @@ A dialog opened from a dialog stacks on it: a confirmation from a form's Delete,
 `TimeField`'s, a colour or a range picked in a dialog of its own, a menu, a `FilterPicker`. The form stays up, whole,
 under it, with whatever was typed into it; only the top dialog is live (Back, Escape and a click on the dim around it
 close it alone, the focus is kept in it, and a screen reader hears it alone, what is under it `aria-hidden` on the web
-and hidden from TalkBack on Android), and as it closes, however it closes, the one under it is back with the focus on
+and hidden from TalkBack on Android; it hears that a dialog opened, and which, by its title: `role="dialog"`,
+`aria-modal` and its name on the web, a pane's title on Android, and `alertdialog` for a dangerous `Dialogs.confirm`,
+since 0.1.131; a panel's own `semantics @=` replaces it), and as it closes, however it closes, the one under it is back with the focus on
 what opened it. A dialog taken down with others open over it from it (`Modal.remove`, its own `close`) takes them down
 first, each answering as it would to Back. `DialogPanel.open` and `Dialog.show` go over what is up; `open(over =
 false)` and `Modal.show` put one up in place of the dialog on top. A `DateField` in a dialog drops its calendar over
@@ -2912,6 +2914,10 @@ and the app then goes on with its windows closed. Each of its parts is a Var, an
   hears each left click. `openPopover()` opens it from code, beside the icon (where macOS and Windows say the icon
   is; on Linux, whose panel says so only with a click, where the last click was, or before one at the main screen's
   corner where trays are as a rule), and `closePopover()` shuts it.
+  On Wayland no program has a say in where its window goes, so there the Qt desktop's popover opens where the
+  compositor puts any window (in the middle of the screen, as a rule, on GNOME), and `popoverPlaced` is false (0.1.131):
+  an app that would sooner show its own window there leaves `popover` unset and does so from `activated`. JavaFX speaks
+  X11 on Linux, so its popover is always placed.
 
 `Tray.notify(title, body, actions, clicked)` shows a notification through the desktop's notification server, with a
 button for each action. It works where there is no tray too, so an app with none says there what it would have shown.
@@ -10994,7 +11000,7 @@ a GraalVM before 25.3: 25.0's downcalls run some hundreds of times slower, or it
 
 - **JavaFX** (`everyui-desktop`): Windows, macOS and Linux from one jar. On Linux the Qt backends start faster, take
   less memory and give what JavaFX does not: a screen reader's tree (AT-SPI), Qt's own fields (IME, selection, the
-  context menu), the portal's file chooser.
+  context menu), the portal's file chooser (over the window that asks, and belonging to it, since 0.1.131).
 - **Qt on Scala Native** (`everyui-qt`): Linux, the smallest and quickest: one binary, no JVM, about a fifth of a
   second to its first frame and about 100 MB resident.
 - **Qt on the JVM** (`everyui-qt-jvm`): Linux, for an app that wants the JVM: any Java library (a JDBC driver, a JVM

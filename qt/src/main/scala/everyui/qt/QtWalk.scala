@@ -85,6 +85,8 @@ import everyui.render.Platform
   *                 `popup <open> <x> <y> <entries>`, a menu open over the window (a field's context menu)
   *   tip           the tips showing logged (`tip native=<words> rich=<words>`): the platform's own plain tip's words, and
   *                 the tooltip of the component whose tip EveryUI draws
+  *   handle        the window as another program is told of it logged (`handle <x11:id or wayland:handle>`,
+  *                 `eui_window_handle`), nothing after it where there is none
   *   renderer      the layer's own line logged (`renderer <line>`), which names the renderer drawing after Qt's
   *                 version: `Quick (OpenGL)`, `Widgets (raster)`
   *   pick          the file chooser opened for a file (the desktop portal's where there is one), what it gives logged
@@ -479,6 +481,7 @@ object QtWalk {
         case "pick" =>
           everyui.render.FileAccess.pick(Nil, multiple = false, files =>
             Platform.log("[walk] picked " + files.map(_.name).mkString(",")))
+        case "handle" => Platform.log("[walk] handle " + Abi.eui_window_handle(QtWindow.current.root))
         case "window" =>
           val lost = new Array[Int](1)
           val id = Abi.eui_test_window(lost)

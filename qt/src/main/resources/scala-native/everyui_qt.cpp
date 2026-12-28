@@ -7742,6 +7742,33 @@ void eui_window_frame(uint64_t win, double *out) {
   out[4] = maximized ? 1 : 0;
 }
 
+// The window named to another program (the desktop portal's `parent_window`), so a window of that program's opens over
+// it and belongs to it: `x11:<its id, in hex>`; on Wayland `wayland:<the handle the compositor gives for it>`
+// (xdg-foreign), which Qt asks for as it does for its own dialogs, by its private name (the layer builds against Qt
+// 6.4). "" where there is none to give: a window not shown, a Qt with no such call, a compositor that exports none.
+char *eui_window_handle(uint64_t win) {
+  Win *w = winOf(win);
+  QWindow *q = !w ? nullptr : w->surface ? w->surface->native() : w->top->windowHandle();
+  if (!q || !q->handle() || !q->isVisible()) return strdup("");
+  const QString platform = QGuiApplication::platformName();
+  if (platform == "xcb") return strdup(("x11:" + QByteArray::number(qulonglong(q->winId()), 16)).constData());
+#if defined(__linux__)
+  if (platform.startsWith("wayland")) {
+    using Services = void *(*)(const void *);
+    using Identify = QString (*)(void *, QWindow *);
+    static void *client = dlopen("libQt6WaylandClient.so.6", RTLD_NOW | RTLD_NOLOAD);
+    static auto services = reinterpret_cast<Services>(!client ? nullptr :
+        dlsym(client, "_ZNK15QtWaylandClient19QWaylandIntegration8servicesEv"));
+    static auto identify = reinterpret_cast<Identify>(!client ? nullptr :
+        dlsym(client, "_ZN15QtWaylandClient24QWaylandPlatformServices22portalWindowIdentifierEP7QWindow"));
+    static auto integration = reinterpret_cast<void **>(dlsym(RTLD_DEFAULT, "_ZN22QGuiApplicationPrivate20platform_integrationE"));
+    void *on = services && identify && integration && *integration ? services(*integration) : nullptr;
+    if (on) return strdup(identify(on, q).toUtf8().constData());
+  }
+#endif
+  return strdup("");
+}
+
 char *eui_window_screen(uint64_t win) {
   Win *w = winOf(win);
   QScreen *s = w && w->surface ? w->surface->screen() : w && w->top->screen() ? w->top->screen() : nullptr;

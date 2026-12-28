@@ -102,6 +102,7 @@ object Abi {
     MemorySegment.copy(o, JAVA_DOUBLE, 0L, out, 0, 5)
   }
   def eui_window_screen(win: Long): String = taken(Lib.eui_window_screen(win))
+  def eui_window_handle(win: Long): String = taken(Lib.eui_window_handle(win))
   /** A window put where a session kept it (everyui.h). */
   def eui_window_restore(win: Long, x: Int, y: Int, width: Int, height: Int, maximized: Int, placed: Int, screen: String): Unit =
     Frame(f => Lib.eui_window_restore(win, x, y, width, height, maximized, placed, f.str(screen)))

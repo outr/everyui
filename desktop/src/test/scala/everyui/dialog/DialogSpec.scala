@@ -2,7 +2,7 @@ package everyui.dialog
 
 import everyui.async.Task
 import everyui.component.*
-import everyui.component.types.WhiteSpace
+import everyui.component.types.{Semantics, WhiteSpace}
 import everyui.focus.Focus
 import everyui.i18n.{Direction, Language, Strings, Words}
 import everyui.kit.{AsyncPress, Toast}
@@ -66,6 +66,32 @@ class DialogSpec extends FxSpec {
       focusedButton shouldBe Some("Delete")
       press("Enter")
       answer() shouldBe Some(true)
+    }
+  }
+
+  "What a dialog is to a screen reader" should {
+    def top: Semantics = fx(Modal.top.get.semantics())
+    "be a dialog by its title, with what it asks, and an alert where something is lost" in onScreen { _ =>
+      caught(Dialogs.confirm("Publish?", "Everyone sees it.", "Publish"))
+      top shouldBe Semantics("dialog", label = "Publish?", description = "Everyone sees it.")
+      press("Escape")
+      caught(Dialogs.confirm("Delete?", "It cannot be undone.", Words.delete, danger = true))
+      top shouldBe Semantics("alertdialog", label = "Delete?", description = "It cannot be undone.")
+      press("Escape")
+      caught(Dialogs.prompt("Name it"))
+      top shouldBe Semantics("dialog", label = "Name it")
+    }
+    "be what the app says where it says" in onScreen { _ =>
+      fx {
+        val panel = new DialogPanel("Settings", Nil, Nil)
+        panel.semantics @= Semantics("region", label = "Mine")
+        panel.open()
+      }
+      top shouldBe Semantics("region", label = "Mine")
+    }
+    "be a dialog by its title for a Dialog too" in onScreen { _ =>
+      fx(new Dialog("Use your camera?").open())
+      top shouldBe Semantics("dialog", label = "Use your camera?")
     }
   }
 

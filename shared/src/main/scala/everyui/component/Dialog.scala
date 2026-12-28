@@ -1,5 +1,6 @@
 package everyui.component
 
+import everyui.component.types.Semantics
 import everyui.layout.{HorizontalLayout, VerticalLayout}
 import everyui.theme.Theme
 import reactify.*
@@ -50,6 +51,8 @@ class Dialog(title: String, width: Double = 440.0) extends Container with Dialog
     children += buttons
   }
 
+  // a dialog, by its title, to whatever reads the screen, until it is given its own
+  semantics @= Semantics("dialog", label = title)
   layout @= Some(VerticalLayout(gap))
   padding @= pad
   size.width @= width + pad * 2.0

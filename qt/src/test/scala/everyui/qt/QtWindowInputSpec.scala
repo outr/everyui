@@ -46,7 +46,7 @@ class QtWindowInputSpec extends AnyWordSpec with Matchers with OnQtThread {
   private def walk(dir: File): String = {
     def shot(name: String): String = "screen:" + new File(dir, name + ".png")
     List(
-      "until:input up:60", "activate", "wait:0.5", "pace:0.1",
+      "until:input up:60", "activate", "wait:0.5", "handle", "pace:0.1",
       "log:card", "hover:" + mid("card"), "wait:0.3", "cursor", "wclick:" + mid("card"), "wclick:" + mid("card") + ":2",
       "hover:" + in("page", 480), "leave", "hover:880:600", "cursor",
       "log:offcard", "wdrag:" + mid("card") + ":" + in("page", 480), "wait:0.4",
@@ -118,6 +118,9 @@ class QtWindowInputSpec extends AnyWordSpec with Matchers with OnQtThread {
             ran.lines.exists(_.contains("[walk] until ran out")) shouldBe false
             ran.lines.exists(_.contains("[walk] log:end")) shouldBe true
           }
+        }
+        "name its window to the portal by its id" in withClue(clue) {
+          ran.lines.exists(_.matches(".*\\[walk\\] handle x11:[0-9a-f]+")) shouldBe true
         }
         "tell a card the pointer's enter, down, up, click and menu, and show its cursor" in withClue(clue) {
           val card = said("card", "card").map(_.split(' ').head)

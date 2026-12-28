@@ -1763,6 +1763,8 @@ class RenderNode(made: View) {
   def setGroundByGuest(on: Boolean): Unit = ()
   // how much it mattered to TalkBack before a dialog covered it (`setReaderHidden`), given back as the dialog closes
   private var importance: Option[Int] = None
+  /** Put up over everything as a dialog (`Modal`): what is under it is passed over by TalkBack (`setReaderHidden`). */
+  def setModal(on: Boolean): Unit = ()
   /** Passed over by TalkBack, with all it holds: what a dialog covers. */
   def setReaderHidden(hidden: Boolean): Unit =
     if (Hop.needed(this)) Hop(() => setReaderHidden(hidden))
@@ -1857,9 +1859,19 @@ class RenderNode(made: View) {
   /** Read out by TalkBack: a label as the view's description, and a heading as a heading, where the platform knows
     * one (Android 9 on). */
   def setSemantics(role: String, level: Int, label: String): Unit = if (Hop.needed(this)) Hop(() => setSemantics(role, level, label)) else {
-    view.setContentDescription(if (label.isEmpty) null else label)
-    if (android.os.Build.VERSION.SDK_INT >= 28) view.setAccessibilityHeading(role == "heading")
+    // (a dialog's name is its pane's, said as it opens: as its view's description TalkBack would read the dialog as
+    // one thing, by its name, and never the words in it)
+    val dialog = role == "dialog" || role == "alertdialog"
+    view.setContentDescription(if (label.isEmpty || dialog) null else label)
+    if (android.os.Build.VERSION.SDK_INT >= 28) {
+      view.setAccessibilityHeading(role == "heading")
+      if (dialog || paned) view.setAccessibilityPaneTitle(if (dialog && label.nonEmpty) label else null)
+      paned = dialog
+    }
   }
+
+  // whether its name was given as a pane's (`setSemantics`)
+  private var paned = false
 
   // whether what it holds is wrong (`setInvalid`), and whether it is being updated (`setUpdating`)
   private var wrong = false

@@ -730,6 +730,8 @@ class RenderNode(val sg: SGNode) {
     sayToReader()
     if (field) uiFieldEnabled(sg, !disabled)
   }
+  /** Put up over everything as a dialog (`Modal`): what is under it is passed over by VoiceOver (`setReaderHidden`). */
+  def setModal(on: Boolean): Unit = ()
   /** Passed over by VoiceOver, with all it holds (its view's accessibilityElementsHidden): what a dialog covers. */
   def setReaderHidden(hidden: Boolean): Unit = uiReaderHidden(sg, hidden)
   /** An embed whose guest paints its ground itself (`Embed.groundByGuest`): no guest runs here. */

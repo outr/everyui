@@ -213,7 +213,7 @@ object Access {
   /** Roles named only as they are given a name, never by the words they hold: a list box is named by its label, not
     * by its options, which a screen reader says one at a time. */
   val wholes: Set[String] = Set("listbox", "list", "tree", "treegrid", "grid", "table", "menu", "menubar", "tablist",
-    "radiogroup", "toolbar", "region", "navigation", "main", "dialog", "log")
+    "radiogroup", "toolbar", "region", "navigation", "main", "dialog", "alertdialog", "log")
 
   // the words of what `c` holds, in reading order: each part with a label of its own by that label
   private def inside(c: Component): String = {

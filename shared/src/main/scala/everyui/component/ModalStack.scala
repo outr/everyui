@@ -102,6 +102,7 @@ final class ModalStack private[everyui] (owner: Window) {
   def over(panel: Container, focus: Component, after: () => Unit = () => (), dismissible: Boolean = true,
            dim: Boolean = true, centre: Boolean = true, keep: Boolean = false): Unit = {
     if (layers.isEmpty) beneath = held.scope()
+    panel.node.setModal(true)
     val sheet = new Container {
       // over the screen on purpose (`Overlaps`)
       overlays = true

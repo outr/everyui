@@ -878,6 +878,8 @@ class RenderNode(val sg: SGNode) {
   def onSelection(f: (Int, Int) => Unit): Unit = ()
   /** Nothing reads the nodes here, and a field is only its words: the app dims what is out of use. */
   def setDisabled(disabled: Boolean): Unit = ()
+  /** Put up over everything as a dialog (`Modal`): no reader reaches these nodes. */
+  def setModal(on: Boolean): Unit = ()
   /** Nothing reads the nodes here: the Audio Guide hears only what the focus lands on (`readerFocus`), which an open
     * dialog keeps to itself. */
   def setReaderHidden(hidden: Boolean): Unit = ()

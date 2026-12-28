@@ -57,6 +57,17 @@ class QtWebGuestSpec extends AnyWordSpec with Matchers {
       |addEventListener('load', function () { tell('ready'); });
       |</script></body></html>""".stripMargin)
 
+  // A page all of one field, saying the keys it hears with what each is in, and the field's words
+  private lazy val fieldPage: File = write("field.html",
+    """<!doctype html><html><head><meta charset="utf-8"><style>body{margin:0;background:#ffffff}
+      |input{position:absolute;left:0;top:0;width:880px;height:390px;font-size:30px}</style></head><body><input id="i"><script>
+      |function tell(words) { parent.postMessage(words, '*'); }
+      |addEventListener('keydown', function (e) { tell('key ' + e.key + ' in ' + e.target.tagName); });
+      |document.getElementById('i').addEventListener('input', function (e) { tell('value ' + e.target.value); });
+      |tell('height 400');
+      |addEventListener('load', function () { tell('ready'); });
+      |</script></body></html>""".stripMargin)
+
   // Fifty lines of words, 1500 px tall (the view is made so, most of it below the fold), saying how much of it is
   // selected as that changes
   private lazy val wordsPage: File = write("words.html",
@@ -128,6 +139,16 @@ class QtWebGuestSpec extends AnyWordSpec with Matchers {
           heard(ran, "[walk] log:pressing", "[walk] log:pressed").exists(_.startsWith("key ")) shouldBe false
           heard(ran, "", "[walk] log:pressing") should contain("key a")
         }
+      }
+      "give its keys to a field pressed in it, whichever of the press and the view's focus Chromium heard last" in {
+        // (which is last is a race: the field was let go of with its frame's blur in one press of six on a starved machine,
+        // and the page heard no key at all in one of ten)
+        val ran = run(renderer, "field", fieldPage, Nil,
+          "until:webgrow heard ready:60;activate;wait:1;wclick:450:300;until:webgrow keyboard first:10;wait:0.5;" +
+            "keyin:a:0;until:webgrow heard key a:10;keyin:b:0;until:webgrow heard value ab:10;quit")
+        clean(ran)
+        heard(ran).filter(h => h.startsWith("key ") || h.startsWith("value ")) shouldBe
+          List("key a in INPUT", "value a", "key b in INPUT", "value ab")
       }
       "keep a drag that starts in it to its page, scrolling nothing round it" in {
         // (the words dragged over from low in the view to higher, as a person selects; the scroll it is in said as it

@@ -135,11 +135,12 @@ class PortalSpec extends AnyWordSpec with Matchers with OnQtThread {
   "The file chooser" should {
     "ask the portal, and hear the files chosen as their paths" in {
       var got: Option[List[String]] = None
-      Portal.choose(1, "Open", "", "Text\t*.txt text/plain\nAll\t*")(paths => got = Some(paths)) shouldBe true
+      Portal.choose(1, "Open", "", "Text\t*.txt text/plain\nAll\t*", "x11:2a")(paths => got = Some(paths)) shouldBe true
       until(got.nonEmpty) shouldBe true
       got shouldBe Some(List("/tmp/a file.txt", "/tmp/b.txt"))
       val m = chooser.get
       m.member shouldBe "OpenFile"
+      m.body.head shouldBe "x11:2a"
       m.body(1) shouldBe "Open"
       val options = m.body(2).asInstanceOf[Vector[(String, DBusVariant)]].toMap
       options("multiple").value shouldBe true

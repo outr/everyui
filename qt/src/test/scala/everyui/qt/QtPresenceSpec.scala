@@ -80,13 +80,16 @@ class QtPresenceSpec extends AnyWordSpec with Matchers with OnQtThread {
   "A window on a Wayland compositor" should {
     lazy val ran = {
       val dir = SpecTarget("everyui-qt-presence-spec/wayland").getAbsoluteFile
-      val walk = List("wait:3", "log:minimise", "minimise", "until:lifecycle: away:10",
+      val walk = List("wait:3", "handle", "log:minimise", "minimise", "until:lifecycle: away:10",
         "wait:0.5", "log:close", "close", "wait:3", "quit").mkString(";")
       QtOnDisplay.run(SpecApps.example, Seq("--demo=lifecycle", "--size=480x320", "--assets=" + QtOnDisplay.assets),
         walk, "1", dir, wayland = true)
     }
     def clue: String = ran.lines.takeRight(40).mkString("\n")
 
+    "be named to the portal by the handle the compositor gives for it" in withClue(clue) {
+      ran.lines.exists(_.matches(".*\\[walk\\] handle wayland:.+")) shouldBe true
+    }
     "be away once it is minimised, the compositor showing it nowhere, and closing it is not away" in withClue(clue) {
       ran.code shouldBe 0
       ran.after("[walk] log:minimise").takeWhile(!_.contains("[walk] log:close")).exists(_.contains("lifecycle: away 1")) shouldBe true

@@ -10,7 +10,8 @@ import java.nio.file.Paths
   * Allow its default). Return as it opens presses Allow (Voidcraft's Return only closed it: it opened on Don't allow);
   * Escape presses Don't allow; a click on its words (which lets the focus go, as a page does) and then Return presses
   * Allow; and a `Dialogs.confirm` answers true to Return. The keys are the protocol's own, as Chrome hands a keyboard's.
-  * Exits 1 where a check fails.
+  * Each is told to a
+  * screen reader as a dialog over all else, by its title (`role`, `aria-label`, `aria-modal`). Exits 1 where a check fails.
   *
   *   DialogReturnCheck <page dir> [--chrome <binary>]
   */
@@ -43,11 +44,16 @@ object DialogReturnCheck extends RapidApp {
       def words: Task[(Double, Double)] = b.value("var w = Array.from(document.querySelectorAll('*')).find(function (e) " +
         "{ return e.children.length === 0 && e.textContent === 'A call wants them.'; }); var r = w.getBoundingClientRect(); " +
         "return [r.left + r.width / 2, r.top + r.height / 2];").map(v => (v.asVector(0).asDouble, v.asVector(1).asDouble))
+      // each dialog up as a reader has it: its role, whether it is modal, its name and its description
+      def told: Task[String] = b.value("return Array.from(document.querySelectorAll('[role=dialog],[role=alertdialog]')).map(" +
+        "function (e) { return ['role', 'aria-modal', 'aria-label', 'aria-description'].map(function (a) { " +
+        "return e.getAttribute(a) || ''; }).join('|'); }).join(' + ');").map(_.asString)
       for {
         _ <- b.size(900, 520)
         _ <- b.navigate(page.toUri.toString + "?case=dialog")
         up1 <- logged("dialog up 1")
         _ <- Task.sleep(scala.concurrent.duration.FiniteDuration(500, "ms"))
+        askTold <- told
         _ <- key("Enter", 13)
         first <- logged("dialog answered 1 ")
         up2 <- logged("dialog up 2")
@@ -65,6 +71,7 @@ object DialogReturnCheck extends RapidApp {
         third <- logged("dialog answered 3 ")
         confirmUp <- logged("confirm up")
         _ <- Task.sleep(scala.concurrent.duration.FiniteDuration(500, "ms"))
+        confirmTold <- told
         _ <- key("Enter", 13)
         confirmed <- logged("confirm answered ")
       } yield {
@@ -78,6 +85,10 @@ object DialogReturnCheck extends RapidApp {
           third && said("dialog answered 3 ") == "dialog answered 3 Allow")
         check("a confirmation answers true to Return (" + said("confirm answered ") + ")",
           confirmUp && confirmed && said("confirm answered ") == "confirm answered true")
+        check("the ask is a dialog by its title (" + askTold + ")",
+          askTold == "dialog|true|Use your camera and microphone?|")
+        check("a confirmation is one too, with what it asks (" + confirmTold + ")",
+          confirmTold == "dialog|true|Publish?|Everyone sees it.")
         println(if (failed.isEmpty) "[dialog keys] all passed" else "[dialog keys] failed: " + failed.size)
         if (failed.nonEmpty) sys.exit(1)
       }

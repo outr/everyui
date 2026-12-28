@@ -88,6 +88,11 @@ class TrayIcon private[tray] (val name: String, first: TrayImage, firstTip: Stri
   /** The popover shut, where it is open. */
   def closePopover(): Unit = shown.close()
 
+  /** Whether the popover opens beside the icon. False on Wayland drawn by Qt, where no program has a say in where its
+    * window goes: the compositor puts it where it puts any window (in the middle of the screen on GNOME, as a rule), and
+    * an app may open its own window from `activated` in its place. */
+  def popoverPlaced: Boolean = !TrayIcon.wayland
+
   /** Whether the popover is open. */
   def popoverShown: Boolean = shown.showing
 
@@ -96,6 +101,9 @@ class TrayIcon private[tray] (val name: String, first: TrayImage, firstTip: Stri
 }
 
 object TrayIcon {
+  // (Qt's own platform, not the session: an app run through XWayland places its windows)
+  private[tray] lazy val wayland: Boolean = Abi.eui_get_str(0L, everyui.qt.Ids.Info).contains("platform wayland")
+
   val Path: String = "/StatusNotifierItem"
   val Interface: String = "org.kde.StatusNotifierItem"
   val Watcher: String = "org.kde.StatusNotifierWatcher"

@@ -52,6 +52,9 @@ class TrayPopover {
       Abi.eui_popup(b.sg, math.max(ax, math.min(ax + aw - w, left)).toInt, math.max(ay, math.min(ay + ah - h, top)).toInt,
         math.ceil(w).toInt, math.ceil(h).toInt, 1)
     }
+    // the press's leave to come forward (Wayland), where the app took it for nothing else
+    val leave = everyui.Window.offered()
+    if (leave.nonEmpty) Abi.eui_activation_token(leave)
     c.size.width.attach(_ => place())
     c.size.height.attach(_ => place())
     place()

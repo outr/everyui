@@ -127,8 +127,9 @@ object Portal {
 
   /** The file chooser of the portal: mode 0 a file, 1 files, 2 where to save `name`, 3 a folder; `filters` "label\t
     * pattern pattern" a line each, a pattern with a "/" a MIME type; `done` told the paths chosen, none where it was
-    * cancelled. False where there is no portal (a bare X session), for Qt's own dialog instead. */
-  def choose(mode: Int, title: String, name: String, filters: String)(done: List[String] => Unit): Boolean =
+    * cancelled; `parent` the window that asks, as the portal names one (`Abi.eui_window_handle`), which its window opens
+    * over. False where there is no portal (a bare X session), for Qt's own dialog instead. */
+  def choose(mode: Int, title: String, name: String, filters: String, parent: String = "")(done: List[String] => Unit): Boolean =
     session.filter(owned(_, Service)) match {
       case None => false
       case Some(bus) =>
@@ -144,7 +145,7 @@ object Portal {
             (if (mode == 3) Map("directory" -> DBusVariant("b", true)) else Map.empty) ++
             (if (mode == 2 && name.nonEmpty) Map("current_name" -> DBusVariant("s", name)) else Map.empty) ++
             (if (patterns.nonEmpty) Map("filters" -> DBusVariant("a(sa(us))", patterns)) else Map.empty)
-          ("org.freedesktop.portal.FileChooser", if (mode == 2) "SaveFile" else "OpenFile", "ssa{sv}", List("", title, options))
+          ("org.freedesktop.portal.FileChooser", if (mode == 2) "SaveFile" else "OpenFile", "ssa{sv}", List(parent, title, options))
         } { (code, results) =>
           val uris = if (code != 0) Nil else results.get("uris").toList.flatMap {
             case all: Vector[?] => all.map(_.toString)

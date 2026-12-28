@@ -96,8 +96,10 @@ object LocationAccess {
           unhear()
           bus.call(Portal.Service, session, "org.freedesktop.portal.Session", "Close")()
         }
+        // (the window its question belongs to)
+        val parent = everyui.qt.Abi.eui_window_handle(everyui.qt.QtWindow.current.root)
         Portal.request(bus)(handle => (Location, "Start", "osa{sv}",
-          List(DBusPath(session), "", Map("handle_token" -> DBusVariant("s", handle))))) { (code, _) =>
+          List(DBusPath(session), parent, Map("handle_token" -> DBusVariant("s", handle))))) { (code, _) =>
           if (code != 0) failed(token, "denied")
         }
       case _ => failed(token, "unavailable")

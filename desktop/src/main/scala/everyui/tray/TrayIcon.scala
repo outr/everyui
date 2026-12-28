@@ -87,6 +87,10 @@ class TrayIcon private[tray] (val name: String, first: TrayImage, firstTip: Stri
   /** The popover shut, where it is open. */
   def closePopover(): Unit = shown.close()
 
+  /** Whether the popover opens beside the icon: always so drawn by JavaFX, which speaks X11 on Linux (through XWayland
+    * under Wayland). False on Wayland drawn by Qt, where no program has a say in where its window goes. */
+  def popoverPlaced: Boolean = true
+
   /** Whether the popover is open. */
   def popoverShown: Boolean = shown.showing
 

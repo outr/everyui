@@ -1,7 +1,7 @@
 package everyui.dialog
 
 import everyui.component.*
-import everyui.component.types.FontWeight
+import everyui.component.types.{FontWeight, Semantics}
 import everyui.event.Key
 import everyui.focus.Focus
 import everyui.i18n.Direction
@@ -18,6 +18,7 @@ import reactify.*
   * right), `wide` across or as wide as the screen allows. It holds the focus while it is up; Back closes it, and the
   * focus goes back where it was. Its default action (`DialogAction.default`) has the focus as it opens, and Return
   * presses it wherever the focus in the dialog is on nothing that takes Return itself (`DialogDefault`).
+  * A screen reader hears a dialog open, by its title (its `semantics`, until it is given its own).
   *
   * A body of words alone that is taller than its room takes the focus itself, and Up and Down read through it, since a
   * remote has no other way to reach its end. Down from the body goes to the buttons, onto the default one, and Up from
@@ -85,6 +86,9 @@ class DialogPanel(title: String, body: List[Component], actions: List[DialogActi
     layout @= Some(FlowLayout(panelLook.buttonGap, panelLook.buttonLineGap))
     children ++= buttons
   }
+
+  // a dialog, by its title, to whatever reads the screen, until it is given its own
+  semantics @= Semantics("dialog", label = title)
 
   size.width := across()
   backgroundColor := Theme.raised()

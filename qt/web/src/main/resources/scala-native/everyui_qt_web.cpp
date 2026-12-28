@@ -1114,6 +1114,17 @@ void focusPage(Guest *g) {
 // document then having none. The host says no once a press away or the focus leaving the view has told it (`unframed`),
 // and to a frame that was not the last pressed (a frame in the page, blurred by a press in the page round it).
 //
+// A field pressed lost its caret with that blur (one press in six on a starved machine): Chromium lets go of the frame's
+// focused element as the frame is blurred, in one go, and gives the frame alone its focus back. So the element let go of
+// with the frame is focused again with it, unless the page has focused another; one the page let go of itself, not in
+// the same turn as the frame's blur, is left so.
+//
+// Now and then the race left the two at odds with no blur at all: the frame, focused already as the press came, asked for
+// nothing, while Chromium's browser side had the top document's focus after it and sent every key there, so the page
+// looked focused and heard no typing, nor after a second press (6 of 288 presses on a starved machine, QtWebGuestSpec).
+// So the host, told of the press (Qt's focus of the top document is before it), focuses the frame pressed itself: no
+// change to one that has it.
+//
 // Frame and host speak by messages (postMessage), heard in the app's world before any of the page's own script, or the
 // host's bridge, and stopped there (the listeners the first, capturing), so neither sees them. So nothing is asked of
 // Qt's own frames (QWebEngineFrame, Qt 6.8; QML's `children`, 6.10), and the oldest Qt does as the newest: the JVM
@@ -1128,20 +1139,24 @@ const QString PressScript = QStringLiteral(
     "addEventListener('message', function (e) { "
     "if (e.data !== press && e.data !== back) return; "
     "e.stopImmediatePropagation(); "
-    "if (e.data === press) last = e.source; "
+    "if (e.data === press) { last = e.source; if (window.framed !== false && last) last.focus(); } "
     "else if (window.framed !== false && e.source && e.source === last) e.source.postMessage(back, '*'); }, true); "
     "return; } "
     "var o = location.ancestorOrigins; "
     "if (!o || !o.length || !host.test(o[o.length - 1])) return; "
-    "var pressed = false; "
-    "addEventListener('pointerdown', function () { pressed = true; top.postMessage(press, '*'); }, true); "
+    "var pressed = false, left = null, lost = null; "
+    "addEventListener('pointerdown', function () { pressed = true; lost = null; top.postMessage(press, '*'); }, true); "
     "addEventListener('blur', function (e) { "
-    "if (e.target !== window || !pressed) return; "
-    "pressed = false; top.postMessage(back, '*'); }, true); "
+    "if (!pressed) return; "
+    "if (e.target !== window) { left = e.composedPath()[0]; setTimeout(function () { left = null; }, 0); return; } "
+    "pressed = false; lost = left; top.postMessage(back, '*'); }, true); "
     "addEventListener('message', function (e) { "
     "if (e.source !== top || e.data !== back) return; "
     "e.stopImmediatePropagation(); "
-    "if (!document.hasFocus()) window.focus(); }, true); "
+    "if (!document.hasFocus()) window.focus(); "
+    "var field = lost, now = document.activeElement; lost = null; "
+    "if (field && field.isConnected && field.focus && (!now || now === document.body)) "
+    "field.focus({preventScroll: true}); }, true); "
     "})()");
 QWebEngineScript pressScript() {
   QWebEngineScript script;

@@ -167,6 +167,7 @@ void eui_window_facts(uint64_t win, double *out);
 // restored, or on another screen
 void eui_window_frame(uint64_t win, double *out);
 char *eui_window_screen(uint64_t win);
+char *eui_window_handle(uint64_t win);
 // a window put where a session kept it: its content `width` by `height` where above 0; with `placed`, its frame's corner
 // at x, y on the screen named `screen`, or, where that screen is gone, on the primary screen, and either way held on
 // the screen (never under Wayland, which places every window itself); and maximised, or not, as `maximized` says (as it

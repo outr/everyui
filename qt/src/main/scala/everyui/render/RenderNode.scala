@@ -772,6 +772,8 @@ class RenderNode(val sg: Long, val kind: Int) {
     sayHelp()
     sayState()
   }
+  /** Put up over everything as a dialog (`Modal`): what is under it is passed over by a reader (`setReaderHidden`). */
+  def setModal(on: Boolean): Unit = ()
   /** Passed over by a screen reader, with all it holds (under a dialog): out of AT-SPI's tree, its parent's children
     * without it, and not shown to one that holds it still. */
   def setReaderHidden(hidden: Boolean): Unit = flag(Ids.ReaderHidden, hidden)

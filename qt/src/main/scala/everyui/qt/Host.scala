@@ -85,7 +85,7 @@ object Host {
   /** The file chooser (the desktop portal's, `Portal.choose`, else Qt's own, `eui_file_dialog`): mode 0 a file, 1
     * files, 2 where to save `name`, 3 a folder; `done` told the paths chosen, none where it was cancelled. */
   def dialog(mode: Int, title: String, name: String, filters: String)(done: List[String] => Unit): Unit =
-    if (!Portal.choose(mode, title, name, filters)(paths => guard("dialog")(done(paths)))) {
+    if (!Portal.choose(mode, title, name, filters, Abi.eui_window_handle(QtWindow.current.root))(paths => guard("dialog")(done(paths)))) {
       val token = dialogs.synchronized {
         val t = nextToken
         nextToken += 1

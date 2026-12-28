@@ -1419,6 +1419,15 @@ class RenderNode(val el: html.Element) {
     attribute("role", role)
     attribute("aria-level", if (role == "heading" && level > 0) level.toString else "")
     attribute("aria-label", label)
+    attribute("aria-modal", if (modal && RenderNode.dialogRoles.contains(role)) "true" else "")
+  }
+  // whether it is up as a dialog over all else (`setModal`)
+  private var modal = false
+  /** Put up over everything, what is under it out of reach (`Modal`): `aria-modal`, where it is a dialog by its role. */
+  def setModal(on: Boolean): Unit = {
+    modal = on
+    if (on && RenderNode.dialogRoles.contains(el.getAttribute("role"))) el.setAttribute("aria-modal", "true")
+    else el.removeAttribute("aria-modal")
   }
 
   /** Whether what it holds is wrong (`aria-invalid`); why is said in its description (`Component.invalid`). */
@@ -1938,6 +1947,8 @@ class RenderNode(val el: html.Element) {
 }
 
 object RenderNode {
+  // the roles `aria-modal` is a word of
+  private val dialogRoles: Set[String] = Set("dialog", "alertdialog")
   // where an `img` draws its picture for none of it to be seen, what draws it instead being in or over its box
   private val outOfBox: String = "-100000px 0"
 

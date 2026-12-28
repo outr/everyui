@@ -2,7 +2,7 @@ package everyui.dialog
 
 import everyui.async.Task
 import everyui.component.*
-import everyui.component.types.WhiteSpace
+import everyui.component.types.{Semantics, WhiteSpace}
 import everyui.i18n.Words
 import everyui.theme.Theme
 import reactify.*
@@ -43,6 +43,8 @@ object Dialogs {
       }, default = i == at, danger = i == danger)
     }
     panel = new DialogPanel(title, words(message), actions)
+    // what it asks said as it opens, not its title alone; and one with something to lose as an alert
+    panel.semantics @= Semantics(if (danger >= 0) "alertdialog" else "dialog", label = title, description = message)
     panel.open(after = () => reply.finish(dismissed))
     reply.task
   }
