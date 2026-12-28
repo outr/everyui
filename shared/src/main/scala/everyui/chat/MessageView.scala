@@ -346,8 +346,8 @@ class MessageView(m: ChatEntry.Message, leads: Boolean, width: => Double, now: V
       footMeasured(f)
       footPlaced(f)
   }
-  // its mark in the header's row, after the time there: as wide as the widest where what is after it is laid out from
-  // it (the words on its line), and only as wide as it is drawn at the end edge
+  // its mark in the header's row, after the time there: keeping its width while it shows none where what is after it
+  // is laid out from it (the words on its line), and not at the end edge
   private def headerMarked(row: Container, time: Component): Unit = {
     val v = markMade(holds = spot.edge == Edge.Start)
     val all = row.children()

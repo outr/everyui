@@ -5,7 +5,7 @@ import everyui.list.ListRow
 import reactify.*
 
 /** What is at a message's foot where it has more than its time: the time its foot piece drew (`time`), where there is
-  * one, and its mark after it. It keeps the room of the widest mark from the first it has, both at its end edge
+  * one, and its mark after it. It keeps the room of a mark from the first it has, both at its end edge
   * (`ends`: in a bubble at the end edge) or its start, so the bubble it is in stays as it is while the mark moves on. A
   * mark alone is in the middle of a line as tall as a time's (`line`), where it would be beside one. */
 private[chat] class MessageFoot(time: Option[Component], gap: Double, line: Double, ends: Boolean) extends Container {
@@ -21,7 +21,7 @@ private[chat] class MessageFoot(time: Option[Component], gap: Double, line: Doub
 
   /** `mark` after the time, from now on. */
   def take(mark: MessageMarkView): Unit = {
-    size.width := time.map(_.size.width()).getOrElse(0.0) + between + mark.widest
+    size.width := time.map(_.size.width()).getOrElse(0.0) + between + mark.room
     size.height := math.max(time.map(_.size.height()).getOrElse(line), mark.size.height())
     mark.position.left := ListRow.along(
       if (ends) size.width() - mark.size.width() else time.map(_.size.width()).getOrElse(0.0) + between,

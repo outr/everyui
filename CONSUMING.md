@@ -3972,14 +3972,14 @@ with a reply to another session, a message from one, and one of Helper's own aft
 
 A message can carry a small mark beside its time saying how far it has come: `mark` (a `Var[Option[MessageMark]]`, None
 by default, made the first time it is read or set, so a message without one costs nothing), or `ChatEntry.message`'s
-`mark`. A `MessageMark` is its `stage` and its `words`, what it means whole, the app's own.
+`mark`. A `MessageMark` is its `stage` and its `words`, what it means whole, the app's own, and whether it is `moving`.
 
 | `MessageStage` | Drawn as |
 | --- | --- |
 | `Sending` | a clock |
-| `Sent` | one check in a circle |
-| `Delivered` | two of them, side by side |
-| `Read` | two of them, filled, in the theme's accent |
+| `Sent` | a check |
+| `Delivered` | a check in a circle |
+| `Read` | a check in a filled circle, in the theme's accent |
 
 - **Where.** After the time: in the header of a group's first message, at the bubble's foot in the rest. Where no time
   shows (`footTimes` off, plain rows, a message with no time) the mark is there alone. Not while the message's words are
@@ -3989,14 +3989,21 @@ by default, made the first time it is read or set, so a message without one cost
   comes to the mark first, then to what is under the bubble. A finger reaches it 48 across; it takes only the room it is
   drawn in.
 - **Moving on.** Set, changed or cleared at any time, only the mark is drawn again: the row and its view are kept, and
-  its height, the room for two checks being there from the first mark on.
+  its height. It is one glyph as wide at every stage, so the time beside it stays where it is too (0.1.132; until then
+  `Delivered` and `Read` were two checks).
+- **Still on its way.** With `moving = true` (0.1.132) the glyph moves in its place: the clock turns, a check breathes
+  quietly. It is still by default and once read. Only the app knows where a mark will stay (`Sent`, in a large channel),
+  and when to give up waiting, so it sets the mark again without `moving` then. As the stage changes on the screen the
+  next glyph grows over the last in under a third of a second, moving or not; one drawn at its stage already has no change.
+  With less motion asked for (`ReduceMotion`) the glyph only changes.
 - **An app's own pieces.** A header piece says where the mark goes in it with `PieceCtx.markAfter(row, time)`, as
   `MessagePieces.header` does; one that says nothing has the mark at the message's foot. A bubble piece that takes the
   foot (`BoxCtx.foot`) gets the time and the mark together. `MessageViewLook.markGlyph` is its size (13).
 
 ```scala
 val mine = ChatEntry.message("m-9", me, self = true, text, time = Some(now),
-  mark = Some(MessageMark(MessageStage.Sending, "Sending")))
+  mark = Some(MessageMark(MessageStage.Sending, "Sending", moving = true)))
+mine.mark @= Some(MessageMark(MessageStage.Delivered, "Delivered, 2:13 PM", moving = true))
 mine.mark @= Some(MessageMark(MessageStage.Read, "Read, 2:14 PM"))
 ```
 

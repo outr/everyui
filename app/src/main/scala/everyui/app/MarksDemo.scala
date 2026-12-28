@@ -2,6 +2,7 @@ package everyui.app
 
 import everyui.chat.*
 import everyui.render.Platform
+import everyui.task.Frames
 import everyui.theme.{Palette, Theme}
 import everyui.ui
 import everyui.util.Clock
@@ -9,7 +10,7 @@ import reactify.*
 
 /** Marks beside messages' times (`ChatEntry.Message.mark`): one at each stage over a group's first message and at the
   * foot of the rest, one alone on a message with no time, one under words that wrap, and the last message's mark moving
-  * on a stage every second and a half (`still=1` leaves it). `look=rows` or `look=compact` draws them in that look,
+  * on a stage every `step` seconds (1.5), moving until it is read (`still=1` leaves it). `look=rows` or `look=compact` draws them in that look,
   * `times=0` with no times at the foot, `rtl=1`, `theme=light`. Logs `marks ok`, and `marks read` once the last is read. */
 object MarksDemo {
   private val stages: List[(MessageStage, String)] = List((MessageStage.Sending, "Sending"),
@@ -27,6 +28,7 @@ object MarksDemo {
     def mine(id: String, text: String, minutes: Int, stage: Int, timed: Boolean = true): ChatEntry.Message =
       ChatEntry.message(id, you, self = true, text, if (timed) Some(at + minutes * 60000L) else None, mark = mark(stage))
     val last = mine("last", "On my way", 34, 0)
+    last.mark @= Some(MessageMark(stages(0)._1, stages(0)._2, moving = Platform.launchArg("still") != "1"))
     val entries: Var[Vector[ChatEntry]] = Var(Vector(
       ChatEntry.message("a1", ann, self = false, "Where shall we meet?", Some(at)),
       mine("m1", "By the fountain", 1, 3),
@@ -48,12 +50,19 @@ object MarksDemo {
     chat.size.width := ui.size.width()
     chat.size.height := ui.size.height()
     ui.children += chat
+    // the frames a change of glyph is stepped by, which an app's screens run (`ScreenManager`)
+    var before = Platform.ticks()
+    Frames.run(_ => {
+      val now = Platform.ticks()
+      ui.update(math.min((now - before) / 1000.0, 0.05))
+      before = now
+    }, () => ui.needsFrames, () => ())
     if (Platform.launchArg("still") != "1") on(last, 1)
     Platform.log("marks ok")
   }
 
-  private def on(m: ChatEntry.Message, stage: Int): Unit = Platform.after(1.5, () => {
-    m.mark @= Some(MessageMark(stages(stage)._1, stages(stage)._2))
+  private def on(m: ChatEntry.Message, stage: Int): Unit = Platform.after(Platform.launchArg("step").toDoubleOption.getOrElse(1.5), () => {
+    m.mark @= Some(MessageMark(stages(stage)._1, stages(stage)._2, moving = stage + 1 < stages.length))
     if (stage + 1 < stages.length) on(m, stage + 1) else Platform.log("marks read")
   })
 }

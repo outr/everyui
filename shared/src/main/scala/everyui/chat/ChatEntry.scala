@@ -96,8 +96,8 @@ object ChatEntry {
       made.foreach(_())
       v
     }
-    /** How far it has come (`MessageMark`), as a small mark beside its time: a clock while it is sending, one check once
-      * sent, two once delivered, two filled once read, its words in a tip on it and heard with the time. None by
+    /** How far it has come (`MessageMark`), as a small mark beside its time: a clock while it is sending, a check
+      * once sent, in a circle once delivered, in a filled one once read, its words in a tip on it and heard with the time. None by
       * default, which makes nothing. After the time over a group's first message and after the time at the foot of the
       * rest; alone there where no time shows. Set, changed or cleared at any time, only the mark is drawn again: the
       * row is kept, and its height as the mark moves on. */

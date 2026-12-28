@@ -1,7 +1,10 @@
 package everyui.chat
 
-import everyui.component.Component
+import everyui.component.{Component, MaterialIconView}
 import everyui.focus.Focus
+import everyui.font.MaterialIcon
+import everyui.motion.{ReduceMotion, Track}
+import everyui.task.Frames
 import everyui.tooltip.Tooltip
 import everyui.{FxSpec, ui}
 import javafx.scene.input.{KeyCode, KeyEvent}
@@ -51,6 +54,20 @@ class MessageMarkSpec extends FxSpec {
     javafx.event.Event.fireEvent(window, new KeyEvent(KeyEvent.KEY_RELEASED, "", "", code, false, false, false, false))
   }
 
+  /** `test` with a frame loop of its own, run on by as many frames as `test` asks for, a sixtieth of a second each. */
+  private def framed[T](test: (Int => Unit) => T): T = {
+    var asked = List.empty[() => Unit]
+    fx(Frames.drive(_ => ui.update(1.0 / 60.0), () => ui.needsFrames, () => (), f => asked = asked :+ f))
+    try test(n => (1 to n).foreach { _ =>
+      fx {
+        val now = asked
+        asked = Nil
+        now.foreach(_())
+      }
+    })
+    finally fx(Frames.drive(_ => (), () => false, () => (), _ => ()))
+  }
+
   private def settle(t: Transcript): Unit = (1 to 5).foreach(_ => fx(t.list.refresh()))
   private def row(t: Transcript, id: String): ChatRow = t.list.rowAt(t.list.indexOf(id)).get.asInstanceOf[ChatRow]
   private def view(t: Transcript, id: String): MessageView = fx(row(t, id).message.get)
@@ -71,8 +88,8 @@ class MessageMarkSpec extends FxSpec {
         val stamp = fx(view(t, "a2").footStamp).get
         fx(Focus.within(foot, view(t, "a2").bubble)) shouldBe true
         eventually(foot.absoluteLeft >= stamp.absoluteLeft + stamp.size.width()) shouldBe true
-        // two checks wider than one, inside the bubble's end
-        fx(foot.size.width()) should be > fx(first.size.width())
+        // as wide at one stage as at another, inside the bubble's end
+        fx(foot.size.width()) shouldBe fx(first.size.width())
         left(foot) + fx(foot.size.width()) should be <= left(view(t, "a2").bubble) + fx(view(t, "a2").bubble.size.width())
         name(t, "a1") should endWith(", " + ChatTime.said(t0, Transcript.clock()) + ", Sent, 2:12 PM")
         name(t, "a2") should endWith(", Delivered, 2:13 PM")
@@ -100,6 +117,87 @@ class MessageMarkSpec extends FxSpec {
           messages.map(m => view(t, m.id)).zip(views).forall((a, b) => a eq b) shouldBe true
           messages.map(m => mark(t, m.id)).zip(marks).forall((a, b) => a eq b) shouldBe true
         }
+      }
+    }
+
+    "be one glyph of one width, its shape its stage's, the time beside it where it was" in framed { frames =>
+      val m = said("a2", "Short", Some(t0 + minute), sending)
+      val t = transcript(said("a1", "Hello", Some(t0)), m)
+      onScreen(t) {
+        settle(t)
+        val v = mark(t, "a2")
+        val stamp = fx(view(t, "a2").footStamp).get
+        def at: List[Double] = List(left(v), fx(v.size.width()), left(stamp), fx(stamp.size.width()))
+        val before = at
+        val shapes = List(sending, sent, delivered, read).map { to =>
+          fx(m.mark @= to)
+          settle(t)
+          at shouldBe before
+          // (the glyph before it gone once the change is done)
+          frames(24)
+          fx((v.childComponents.size, v.drawn.scale())) shouldBe (1, 1.0)
+          at shouldBe before
+          // round the middle of the mark
+          fx(v.drawn.position.left() + v.drawn.font.size() / 2.0) shouldBe fx(v.size.width() / 2.0) +- 0.01
+          fx(v.drawn.icon())
+        }
+        shapes shouldBe List(MaterialIcon.Schedule, MaterialIcon.Check, MaterialIcon.CheckCircleOutline,
+          MaterialIcon.CheckCircle)
+      }
+    }
+
+    "grow the next stage's glyph over the last as it changes, and leave it alone at its own size" in framed { frames =>
+      val m = said("a2", "Short", Some(t0 + minute), delivered)
+      val t = transcript(said("a1", "Hello", Some(t0)), m)
+      onScreen(t) {
+        settle(t)
+        val v = mark(t, "a2")
+        fx(v.childComponents.size) shouldBe 1
+        val under = fx {
+          m.mark @= read
+          (v.childComponents.toList.map { case g: MaterialIconView => g.icon() }, v.drawn.scale() < 1.0)
+        }
+        under shouldBe (List(MaterialIcon.CheckCircleOutline, MaterialIcon.CheckCircle), true)
+        frames(6)
+        fx((v.childComponents.size, v.drawn.scale() > 0.5 && v.drawn.scale() < 1.0)) shouldBe (2, true)
+        // under a third of a second
+        frames(18)
+        fx((v.childComponents.size, v.drawn.scale())) shouldBe (1, 1.0)
+        // words alone changed: no change of glyph
+        fx {
+          m.mark @= Some(MessageMark(MessageStage.Read, "Read by Ann"))
+          v.childComponents.size
+        } shouldBe 1
+      }
+    }
+
+    "move while it is on its way, and only then, and not where less motion is asked for" in {
+      val m = said("a2", "Short", Some(t0 + minute), sending)
+      val t = transcript(said("a1", "Hello", Some(t0)), m)
+      onScreen(t) {
+        settle(t)
+        val v = mark(t, "a2")
+        def moves: List[String] = fx(v.drawn.motion().map(_.property))
+        def set(to: Option[MessageMark], moving: Boolean): Unit = fx(m.mark @= to.map(_.copy(moving = moving)))
+        moves shouldBe Nil
+        set(sending, moving = true)
+        moves shouldBe List(Track.Rotation)
+        List(sent, delivered).foreach { to =>
+          set(to, moving = true)
+          moves shouldBe List(Track.Opacity)
+          set(to, moving = false)
+          moves shouldBe Nil
+        }
+        set(read, moving = true)
+        moves shouldBe Nil
+        try {
+          fx(ReduceMotion.on @= true)
+          set(sent, moving = true)
+          moves shouldBe Nil
+          // changed at once
+          fx((v.childComponents.size, v.drawn.scale(), v.drawn.icon())) shouldBe (1, 1.0, MaterialIcon.Check)
+        } finally fx(ReduceMotion.on @= false)
+        moves shouldBe List(Track.Opacity)
       }
     }
 

@@ -4,10 +4,10 @@ package everyui.chat
 enum MessageStage {
   /** On its way: a clock. */
   case Sending
-  /** Sent: one check. */
+  /** Sent: a check. */
   case Sent
-  /** On the other's device: two checks. */
+  /** On the other's device: a check in a circle. */
   case Delivered
-  /** Read: two checks, filled, in the accent. */
+  /** Read: a check in a filled circle, in the accent. */
   case Read
 }
