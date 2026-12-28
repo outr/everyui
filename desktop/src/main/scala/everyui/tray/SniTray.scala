@@ -47,7 +47,10 @@ private[tray] class SniTray(bus: DBusConnection, name: String, icon: TrayIcon, a
     case (TrayIcon.Interface, "Activate") =>
       icon.clicked(m.body.head.asInstanceOf[Int], m.body(1).asInstanceOf[Int], panelPoint = true)
       Some(("", Nil))
-    case (TrayIcon.Interface, "SecondaryActivate" | "ContextMenu" | "Scroll" | "ProvideXdgActivationToken") =>
+    case (TrayIcon.Interface, "ProvideXdgActivationToken") =>
+      TrayToken.offer(m.body.headOption.fold("")(_.toString))
+      Some(("", Nil))
+    case (TrayIcon.Interface, "SecondaryActivate" | "ContextMenu" | "Scroll") =>
       Some(("", Nil))
     case (TrayMenu.Properties, "Get") => property(m.body(1).toString).map(v => ("v", List(v)))
     case (TrayMenu.Properties, "GetAll") =>

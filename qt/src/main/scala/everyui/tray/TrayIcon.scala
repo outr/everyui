@@ -53,6 +53,12 @@ class TrayIcon private[tray] (val name: String, first: TrayImage, firstTip: Stri
     popover().foreach(make => shown.toggle(make, x, y, plasma))
   }
 
+  /** The compositor's leave to bring a window forward, given with the choice being acted on (an entry of the menu, a
+    * click on the icon, a button of `Tray.notify`'s), for a program the app starts: its `XDG_ACTIVATION_TOKEN` (Linux
+    * on Wayland). Taken as it is read, and good for ten seconds from the press; None where the panel gave none. A window
+    * of the app's own needs nothing of it: `Window.raise` uses it, where it was not read first. */
+  def activation(): Option[String] = Tray.activation()
+
   /** The icon taken out of the tray, for good. */
   def hide(): Unit = if (!gone) {
     gone = true
@@ -127,6 +133,7 @@ object TrayIcon {
       |  <method name="Scroll"><arg name="delta" type="i" direction="in"/>
       |   <arg name="orientation" type="s" direction="in"/>
       |  </method>
+      |  <method name="ProvideXdgActivationToken"><arg name="token" type="s" direction="in"/></method>
       |  <signal name="NewTitle"/>
       |  <signal name="NewIcon"/>
       |  <signal name="NewAttentionIcon"/>

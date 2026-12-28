@@ -17,7 +17,13 @@ class QtMonacoInputSpec extends AnyWordSpec with Matchers with OnQtThread {
 
   // the editor's words as it starts: two hundred lines
   private val startLength = (1 to 200).map(i => "line " + i.toString).mkString("\n").length
-  private val walk = List("until:monaco ready:120", "wait:2", "log:clicking", "click:300:200", "until:monaco caret:15",
+  // (lines 20 pixels high, the glyph margin at the window's left: the mark on line 3 at 10, 50; the code lens above line 6
+  // from 100 down, its words where line 6's begin)
+  private val walk = List("until:monaco ready:120", "until:monaco marked:30", "activate", "wait:2",
+    "log:pressing", "hover:300:300", "wait:0.5", "hover:10:50", "wait:0.5", "cursor", "wclick:10:50", "until:monaco margin GlyphMargin 3:15",
+    "log:righting", "wclick:10:50:2", "until:true 1:15", "wait:0.5", "popup",
+    "log:numbering", "wclick:40:30", "until:monaco margin LineNumbers 2:15",
+    "log:lensing", "wclick:100:109", "until:monaco lens:15", "wait:0.5", "log:clicking", "click:300:200", "until:monaco caret:15",
     "wait:0.5", "log:typing", "typein:abc", "until:monaco value:15", "wait:0.5", "log:composing", "ime:ka:", "wait:0.5",
     "ime::KA", "wait:1", "log:wheeling", "wheelat:300:300:600",
     "until:monaco scroll:15", "wait:0.5", "log:alting", "keyin:ArrowLeft:4", "until:monaco alt-left:15", "wait:1",
@@ -35,6 +41,20 @@ class QtMonacoInputSpec extends AnyWordSpec with Matchers with OnQtThread {
           ran.code shouldBe 0
           ran.lines.exists(_.contains("[walk] until ran out")) shouldBe false
         }
+      }
+      "tell of a press in its margin, with the mark there, the hand over it and the place in the window" in {
+        def margin(from: String): List[List[String]] = said(from, "margin").map(_.split(' ').toList)
+        withClue(ran.lines.takeRight(60).mkString("\n")) {
+          margin("pressing").head shouldBe List("GlyphMargin", "3", "10", "50", "false", "1")
+          ran.after("[walk] log:pressing").exists(_.contains("[walk] cursor 13")) shouldBe true
+          margin("righting").head shouldBe List("GlyphMargin", "3", "10", "50", "true", "1")
+          margin("numbering").head shouldBe List("LineNumbers", "2", "40", "30", "false", "0")
+          // each told once, and a press on the text or a lens not at all
+          margin("pressing").size shouldBe 3
+        }
+      }
+      "tell of a code lens pressed, and where" in {
+        withClue(ran.lines.takeRight(60).mkString("\n")) { said("lensing", "lens") shouldBe List("Run-this-line 100 109") }
       }
       "put its caret where a click lands" in {
         val carets = said("clicking", "caret").map(_.split(' ').map(_.toInt))

@@ -54,6 +54,10 @@ object MonacoThemes {
     everywhere(_.call("bridge.addStyles", obj("id" -> str(id), "css" -> str(css))))
   }
 
+  /** `glyph`'s style in every editor's page, where it is not there already. */
+  private[monaco] def draw(glyph: MonacoGlyph): Unit =
+    if (!styles.get(glyph.className).contains(glyph.css)) addStyles(glyph.className, glyph.css)
+
   /** What a copy of Monaco that has just loaded is given first. */
   private[monaco] def replay(bridge: MonacoBridge): List[Future[Json]] =
     styles.toList.map { case (id, css) =>

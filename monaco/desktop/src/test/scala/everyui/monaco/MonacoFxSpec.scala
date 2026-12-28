@@ -12,8 +12,8 @@ import java.util.concurrent.{CountDownLatch, TimeUnit}
 
 /** A spec on the desktop backend's real nodes, on the JavaFX thread, in the one window every spec here shares. */
 trait MonacoFxSpec extends AnyWordSpec with Matchers with BeforeAndAfterAll {
-  /** `f` on the FX thread, waited for. */
-  protected def fx[T](f: => T): T = {
+  /** `f` on the FX thread, waited for: at once where this is that thread already (one `fx` inside another). */
+  protected def fx[T](f: => T): T = if (javafx.application.Platform.isFxApplicationThread) f else {
     var result: Option[Either[Throwable, T]] = None
     val done = new CountDownLatch(1)
     javafx.application.Platform.runLater(() => {

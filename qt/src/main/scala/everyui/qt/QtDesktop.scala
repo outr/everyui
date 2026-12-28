@@ -291,6 +291,9 @@ object QtDesktop {
       None
     }
     catch { case scala.util.control.NonFatal(t) => Some(t) }
+    // (opened from a choice in the tray: its token, which Qt hands over as the window shows)
+    val leave = Window.offered()
+    if (leave.nonEmpty) Window.activation(leave)
     Abi.eui_window(w.root, 0, 0, 1)
     failed.foreach(t => Window.runFailed(w.window, t))
     placed(w)

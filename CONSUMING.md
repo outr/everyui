@@ -2915,7 +2915,23 @@ and the app then goes on with its windows closed. Each of its parts is a Var, an
 
 `Tray.notify(title, body, actions, clicked)` shows a notification through the desktop's notification server, with a
 button for each action. It works where there is no tray too, so an app with none says there what it would have shown.
-Launched with `--headless=1`, the app opens no window, and the tray is all of it.
+`Tray.desktopEntry` is the desktop entry they are filed under on Linux, without its `.desktop` (0.1.130; the app's own
+id unless set). Launched with `--headless=1`, the app opens no window, and the tray is all of it.
+
+**Bringing a window forward from the tray (Wayland, 0.1.130).** A compositor lets a window come forward only with a token
+of the press behind it (GNOME says "... is ready" without one). The panel gives one with each choice, and
+`Window.raise()` in a menu entry's action, in `activated` or in a notification's button uses it by itself. A tray that
+starts another program hands it on: `icon.activation()` (or `Tray.activation()`) is the token, taken as it is read and
+good for ten seconds, None where there is none:
+
+```scala
+MenuItem("Open", () => {
+  val open = new ProcessBuilder("client", "--raise")
+  icon.activation().foreach(open.environment().put("XDG_ACTIVATION_TOKEN", _))
+  open.start()
+})
+```
+
 An app with several windows on the desktop shows one icon: the primary window's. In the other windows `Tray.show` answers
 an icon that stays out of the tray until that window takes over, and `Tray.notify` does nothing (Windows on the
 desktop, `everyui.window`).
@@ -14165,6 +14181,47 @@ Monaco a file's text and language when it needs its model (the peek's lines), an
 the app's way (its tab, `switchToModel`, the range revealed); with neither, Monaco stays where it is. A jump within
 the file the editor shows is made by the bridge itself, and neither is asked (unless that jump fails). Every call answers as a `Future`; themes and
 providers are global and reach every editor, including ones made later.
+
+**Marks in the margin, and presses there (0.1.130).** `MonacoController.onGutterPress` tells of a press in the margin, by
+mouse, pen or finger, as it is let go: `part` (`GlyphMargin`, `LineNumbers`, `LineDecorations`), `line`, `x` and `y` in the
+app's window as `Menu.at` takes them, `secondary` (a right click, or a finger held half a second) and `marks`, the ids
+`deltaDecorations` gave for the glyph marks on that line. `MonacoDecoration.mark` puts a drawing of the app's own there:
+
+```scala
+val run     = MonacoGlyph("run", "M8 5v14l11-7z", "#3fb950")              // an SVG path in a 24 by 24 box, and its colour
+val running = MonacoGlyph("running", spinnerPath, "#d29922", spins = true)
+code.updateOptions(MonacoEditorOptions(glyphMargin = Some(true)))          // the glyph margin is off unless asked for
+code.deltaDecorations(shown, List(MonacoDecoration.mark(12, run, Some("Run this test")))).foreach(ids => shown = ids)
+code.onGutterPress.attach { p =>
+  if (p.marks.nonEmpty && p.secondary) Menu.at(p.x, p.y, menuFor(p.line))
+  else if (p.marks.nonEmpty && p.part == MonacoGutterPart.GlyphMargin) runTest(p.line)
+}
+```
+
+- A mark has the hand over it (`pressable = false`: none). A glyph's name is its identity: another path or colour wants
+  another name, or replaces the first wherever it shows. One that `spins` stands still where the system asks for less motion.
+- The glyph is given to the editor as a style with the path in a `data:` picture, so a page's Content-Security-Policy needs
+  `data:` in its `img-src`.
+- A press on a folding arrow only folds, and is not told. Monaco still selects the line on a press on its number. A right
+  click anywhere in the margin is the app's: neither Monaco's menu nor the browser's opens there.
+- `MonacoDecorationOptions(glyph, pressable)` are the same for a decoration made by hand. A `MonacoDiffEditor` has its own
+  `onGutterClick`.
+
+**Code lenses (0.1.130).** Lines of the app's own above the text, a test's "Run | Debug" or a definition's usages:
+
+```scala
+val lenses = MonacoCodeLensProvider(p => testsIn(p.uri, p.value).map(_.flatMap(t => List(
+  MonacoCodeLens(MonacoRange(t.line, 1, t.line, 1), "$(play) Run", Some("Run this test"), data = Some("run " + t.name)),
+  MonacoCodeLens(MonacoRange(t.line, 1, t.line, 1), "Debug", data = Some("debug " + t.name))))))(press =>
+  press.lens.data.foreach(start))
+MonacoLanguages.registerCodeLensProvider("scala", lenses)    // a MonacoDisposable, as every provider's
+lenses.changed @= ()                                         // out of date: every editor showing them asks again
+```
+
+`data` is the app's own and comes back with the press, beside the file's uri, the editor's controller and where it was
+pressed in the window (`place`; None from the keyboard). A title may hold Monaco's icons (`$(loading~spin) Running`). For
+titles that take work, answer lenses with an empty title and override `resolveCodeLens`: it is asked for each as it comes
+into view. A lens with no title and no resolver is left out.
 
 **Over a picture.** `MonacoThemes.followPalette(clear = true)` (or `MonacoTheme.transparent()`, with
 `new MonacoEditor(controller, transparent = true)`) clears the editor's own ground: its background, the gutter, the

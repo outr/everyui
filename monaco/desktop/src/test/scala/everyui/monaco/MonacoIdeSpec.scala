@@ -11,7 +11,8 @@ import scala.concurrent.{Future, Promise}
   * definitions and declarations, and edits across files (MonacoWorkspace); against a guest the spec plays, and then in
   * Monaco itself. */
 class MonacoIdeSpec extends MonacoFxSpec {
-  // the guest: `applies` says, by uri, whether a file is held there and whether its edits take
+  // the guest: a model open there takes its edits as Monaco does, saying what it holds after; of any other file,
+  // `applies` says, by uri, whether it is held there and whether its edits take
   private def answering(applies: String => Option[Boolean])(method: String, args: Json): Option[Json] = method match {
     case "bridge.init" => Some(obj("version" -> str(Monaco.version)))
     case "models.open" => Some(obj("uri" -> args("uri"), "versionId" -> num(1), "value" -> args("value")))
@@ -23,7 +24,21 @@ class MonacoIdeSpec extends MonacoFxSpec {
   }
 
   private def ready(name: String, applies: String => Option[Boolean] = _ => None): (FakeGuest, MonacoBridge) = {
-    val guest = fx(new FakeGuest(name, answering(applies)))
+    var texts = Map.empty[String, String]
+    lazy val guest: FakeGuest = new FakeGuest(name, (method, args) => {
+      val uri = Wire.string(args, "uri")
+      if (method == "models.open") texts += uri -> Wire.string(args, "value")
+      if (method == "models.applyTextEdits" && texts.contains(uri))
+        Some(MonacoTextEdit.applyTo(texts(uri), MonacoTextEdit.list(args.get("edits"))) match {
+          case Some(value) =>
+            texts += uri -> value
+            guest.say("model.contentChange", obj("uri" -> str(uri), "versionId" -> num(2), "changes" -> arr(), "value" -> str(value)))
+            obj("found" -> bool(true), "applied" -> bool(true))
+          case None => obj("found" -> bool(true), "applied" -> bool(false))
+        })
+      else answering(applies)(method, args)
+    })
+    fx(guest)
     val bridge = fx(Monaco.bridge(guest))
     fx(bridge.attach(guest))
     eventually()(bridge.isReady) shouldBe true
@@ -48,6 +63,61 @@ class MonacoIdeSpec extends MonacoFxSpec {
   private def done[T](f: Future[T]): T = {
     eventually(10.0)(f.isCompleted) shouldBe true
     f.value.get.get
+  }
+
+  "A code lens provider" should {
+    "answer its lenses, resolve one, say they changed, and hear one pressed" in {
+      val (guest, bridge) = ready("ide-lens")
+      val at = MonacoRange(3, 1, 3, 1)
+      var pressed: List[MonacoCodeLensPress] = Nil
+      val offered = List(MonacoCodeLens(at, "Run", Some("Run it"), Some("run")), MonacoCodeLens(at))
+      val plain = MonacoCodeLensProvider(_ => Future.successful(offered))(p => pressed = pressed :+ p)
+      val first = fx(MonacoLanguages.registerCodeLensProvider("scala", plain))
+      val id = providerId(guest, "languages.registerCodeLensProvider")
+      fx(guest.say("language.codeLens.request", asking("codeLens", id, "l1", 1, 1)))
+      // (one with no title and nothing to give it one is left out)
+      result(guest, "l1").asVector.map(MonacoCodeLens.fromJson) shouldBe Vector(offered.head)
+      fx(plain.changed @= ())
+      fx(guest.calls.filter(_._1 == "languages.codeLensesChanged").map(_._2("providerId").asInt)) shouldBe List(id)
+      fx(guest.say("codeLens.pressed", obj("providerId" -> num(id), "uri" -> str("inmemory://model/ide"),
+        "editorId" -> str("gone"), "lens" -> offered.head.toJson)))
+      pressed shouldBe List(MonacoCodeLensPress(offered.head, "inmemory://model/ide", None, None))
+      val registered = done(first)
+      fx(registered.dispose())
+      fx(plain.changed @= ())
+      fx(guest.calls.count(_._1 == "languages.codeLensesChanged")) shouldBe 1
+
+      val lazily = new MonacoCodeLensProvider {
+        override def provideCodeLenses(params: MonacoCodeLensParams): Future[List[MonacoCodeLens]] = Future.successful(offered)
+        override def pressed(press: MonacoCodeLensPress): Unit = ()
+        override def resolveCodeLens: Option[(MonacoCodeLens, MonacoCancellationToken) => Future[MonacoCodeLens]] =
+          Some((lens, _) => Future.successful(lens.copy(title = "3 usages")))
+      }
+      val second = fx(MonacoLanguages.registerCodeLensProvider("scala", lazily))
+      val other = providerId(guest, "languages.registerCodeLensProvider")
+      fx(guest.say("language.codeLens.request", asking("codeLens", other, "l2", 1, 1)))
+      result(guest, "l2").asVector.size shouldBe 2
+      fx(guest.say("language.codeLens.resolve.request", obj("providerId" -> num(other), "requestId" -> str("l3"),
+        "lens" -> offered(1).toJson)))
+      MonacoCodeLens.fromJson(result(guest, "l3")) shouldBe MonacoCodeLens(at, "3 usages")
+      val again = done(second)
+      fx(again.dispose())
+      fx(bridge.close())
+    }
+  }
+
+  "A mark in the margin" should {
+    "have the app's glyph for its class, with the hand where it is pressable" in {
+      val glyph = MonacoGlyph("run", "M8 5v14l11-7z", "#3fb950")
+      val options = MonacoDecoration.mark(3, glyph).options.toJson
+      Wire.string(options, "glyphMarginClassName").split(' ').toSet shouldBe
+        Set("everyui-monaco-glyph", glyph.className, "everyui-monaco-pressable")
+      Wire.string(MonacoDecoration.mark(3, glyph, pressable = false).options.toJson, "glyphMarginClassName") should
+        not include "pressable"
+      glyph.css should include("M8 5v14l11-7z")
+      glyph.css should not include "everyui-monaco-turn"
+      glyph.copy(spins = true).css should include("everyui-monaco-turn")
+    }
   }
 
   "A code action provider" should {
@@ -109,10 +179,11 @@ class MonacoIdeSpec extends MonacoFxSpec {
       }
       val first = apply("p1", chosen)
       resolvedWith shouldBe List(Some("fix-1"))
-      // the open model no Monaco holds yet is edited here; the model only the guest holds, there
+      // the open model edited in the Monaco that has a copy of it; the model only the guest holds, there; the file it is
+      // asked for and has not, by the app
       fx(open.value()) shouldBe "import x\nobject Open\n"
-      fx(guest.calls.filter(_._1 == "models.applyTextEdits").map(c => Wire.string(c._2, "uri"))) shouldBe
-        List("inmemory://model/own")
+      fx(guest.calls.filter(_._1 == "models.applyTextEdits").map(c => Wire.string(c._2, "uri"))) should
+        contain theSameElementsAs List(open.uri, "inmemory://model/own", "file:///ide2/Closed.scala")
       written shouldBe List("file:///ide2/Closed.scala" -> List(MonacoTextEdit.insert(MonacoPosition(2, 1), "// closed\n")))
       ran shouldBe List(List(str("done")))
       first.get("command") shouldBe None

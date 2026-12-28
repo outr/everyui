@@ -210,14 +210,58 @@ class TraySpec extends FxSpec {
         }
         own(server, Tray.Notifications)
         val ran = new CompletableFuture[String]()
-        fx(Tray.notify("Client stopped", "Start it again?", List("Start" -> (() => ran.complete("start")))))
+        val leave = new CompletableFuture[Option[String]]()
+        Tray.desktopEntry @= "client"
+        fx(Tray.notify("Client stopped", "Start it again?", List("Start" -> { () =>
+          leave.complete(Tray.activation())
+          ran.complete("start")
+        })))
         val m = shown.get(5, TimeUnit.SECONDS)
         (m.body(3), m.body(4), m.body(5)) shouldBe ("Client stopped", "Start it again?", Vector("a0", "Start"))
         // the action comes once the reply with its id has been heard
         eventually(Tray.knows(7)) shouldBe true
+        m.body(6).asInstanceOf[Vector[(String, DBusVariant)]].toMap.get("desktop-entry").map(_.value) shouldBe Some("client")
+        server.signal("/org/freedesktop/Notifications", Tray.Notifications, "ActivationToken", "us", List(7, "button-token"))
         server.signal("/org/freedesktop/Notifications", Tray.Notifications, "ActionInvoked", "us", List(7, "a0"))
         ran.get(5, TimeUnit.SECONDS) shouldBe "start"
-      } finally server.close()
+        leave.get(5, TimeUnit.SECONDS) shouldBe Some("button-token")
+      } finally {
+        Tray.desktopEntry @= ""
+        server.close()
+      }
+    }
+    "hand on the token a panel gives with a choice: once, to the app or to its window as it is raised" in {
+      val w = watcher()
+      val was = (everyui.Window.activation, everyui.Window.offered)
+      try {
+        val told = new ConcurrentLinkedQueue[String]()
+        val read = new ConcurrentLinkedQueue[Option[String]]()
+        everyui.Window.activation = t => told.add(t)
+        val t = fx(Tray.show(TrayImage.disc(Color.Red, 16), "token")).get
+        try {
+          eventually(registered.contains(t.name)) shouldBe true
+          fx(t.activated.attach(_ => read.add(t.activation())))
+          def token(s: String) = ask(t.name, TrayIcon.Path, TrayIcon.Interface, "ProvideXdgActivationToken", "s", List(s))
+          def click() = ask(t.name, TrayIcon.Path, TrayIcon.Interface, "Activate", "ii", List(1, 1))
+          token("first")
+          click()
+          click()
+          token("not a token")
+          click()
+          read.toArray.toList shouldBe List(Some("first"), None, None)
+          // not read by the app: its window's as it is raised, once
+          token("second")
+          fx {
+            everyui.Window.current.raise()
+            everyui.Window.current.raise()
+          }
+          told.toArray.toList shouldBe List("second")
+        } finally fx(t.hide())
+      } finally {
+        everyui.Window.activation = was._1
+        everyui.Window.offered = was._2
+        w.close()
+      }
     }
   }
 }

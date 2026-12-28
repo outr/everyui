@@ -3641,7 +3641,7 @@ object Host {
     case _ => ()
   }
 
-  /** A page's web view (Nodes.web) shrunk back from its top left by as much as it is laid out larger (EmbedView.scaleOf),
+  /** A page's web view (Nodes.web), or an embed's, shrunk back from its top left by as much as it is laid out larger (EmbedView.scaleOf),
     * so it is drawn as large as its box. */
   private[render] def shrinkPage(page: android.webkit.WebView): Unit = {
     val by = (1.0 / EmbedView.scaleOf(page)).toFloat
@@ -3652,9 +3652,6 @@ object Host {
   }
 
   private def unscale(view: View): Unit = view match {
-    case embed: EmbedView =>
-      embed.setScaleX((1.0 / scale).toFloat)
-      embed.setScaleY((1.0 / scale).toFloat)
     case page: android.webkit.WebView => shrinkPage(page)
     case surface: android.view.SurfaceView if surface.getParent.isInstanceOf[VideoFrame] =>
       surface.setScaleX((1.0 / scale).toFloat)

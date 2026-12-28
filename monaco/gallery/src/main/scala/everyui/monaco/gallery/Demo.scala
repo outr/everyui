@@ -27,5 +27,7 @@ object Demo {
     Demo("Files & Navigation", "A model per open file, Save, definitions and usages across files, symbols, blame, quick fixes, rename, format.",
       MaterialIcon.FolderOpen, NavigationDemo(_)),
     Demo("Shared Models", "Two editors on one file, typing and undoing together with a cursor each, and one on another.",
-      MaterialIcon.ViewColumn, SharedModelsDemo(_)))
+      MaterialIcon.ViewColumn, SharedModelsDemo(_)),
+    Demo("Run Marks", "Tests run from the margin and from the lines above them, with a menu on each mark.",
+      MaterialIcon.PlayArrow, RunMarksDemo(_)))
 }

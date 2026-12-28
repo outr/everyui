@@ -760,7 +760,7 @@ def qtNative(web: Boolean, media: Boolean, own: Boolean): Seq[Setting[?]] = {
     // the JavaFX desktop's tray on Linux, compiled here unchanged: its D-Bus client (over qt's own DBusSocket, a POSIX
     // socket), its StatusNotifierItem and DBusMenu
     Compile / unmanagedSources ++= Seq("DBusConnection", "DBusMessage", "DBusPath", "DBusReader", "DBusSignature",
-      "DBusStruct", "DBusVariant", "DBusWire", "DBusWriter", "SniTray", "TrayMenu", "TrayHost", "TrayScreen", "WaitingTray",
+      "DBusStruct", "DBusVariant", "DBusWire", "DBusWriter", "SniTray", "TrayMenu", "TrayToken", "TrayHost", "TrayScreen", "WaitingTray",
       // and its notices (`Platform.showNotice`), over the same client
       "DesktopNotices", "NoticeShown", "NoticePicture")
       .map(n => (file("desktop") / "src" / "main" / "scala" / "everyui" / "tray" / (n + ".scala")).getAbsoluteFile),
@@ -2035,7 +2035,7 @@ def qtJvmSources(web: Boolean, media: Boolean): Seq[Setting[?]] = {
       networkBackend("files"), networkBackend("spice"), networkBackend("fabric"), root / "src" / "main" / "scala"),
     Compile / unmanagedResourceDirectories += root / "src" / "main" / "resources",
     Compile / unmanagedSources ++= Seq("DBusConnection", "DBusMessage", "DBusPath", "DBusReader", "DBusSignature",
-      "DBusSocket", "DBusStruct", "DBusVariant", "DBusWire", "DBusWriter", "SniTray", "TrayMenu", "TrayHost", "TrayScreen",
+      "DBusSocket", "DBusStruct", "DBusVariant", "DBusWire", "DBusWriter", "SniTray", "TrayMenu", "TrayToken", "TrayHost", "TrayScreen",
       "WaitingTray", "DesktopNotices", "NoticeShown", "NoticePicture").map(n => (file("desktop") / "src" / "main" / "scala" / "everyui" / "tray" / (n + ".scala")).getAbsoluteFile),
     Compile / unmanagedSources ++= Seq("Windows", "WindowBus", "WindowLock", "Handed", "Relaunch", "LocalLock", "WindowFacts")
       .map(n => (file("desktop") / "src" / "main" / "scala" / "everyui" / "window" / (n + ".scala")).getAbsoluteFile),

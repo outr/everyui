@@ -9,9 +9,11 @@ import everyui.component.{EmbedGuest, EmbedSite}
   * origin (EmbedClient), with no server and no network permission. The guest talks through `EveryUIEmbed`, a
   * JavaScript interface (EmbedBridge); the app talks back by script, once the page has loaded.
   *
-  * The render root is scaled by the screen's density, and a web view in it would be scaled a second time by its own
-  * CSS pixels: so it is laid out that much larger and shrunk back by the same factor (`scaleOf`), which leaves one
-  * CSS pixel for one layout unit, drawn sharp.
+  * The render root is scaled by the screen's density (and the size the app is drawn at, everyui.theme.UiScale), and a web
+  * view in it would be scaled by the density a second time by its own CSS pixels: so it is laid out that much larger and
+  * shrunk back by the same factor (`scaleOf`), which leaves one CSS pixel for one layout unit, whatever size the app is
+  * drawn at. The system's own text size is the app's to follow (UiScale does): a web view would enlarge the guest's words
+  * by it alone, over lines and boxes measured for their own size, so it is told not to.
   *
   * It takes the platform's focus only while the app's focus is on its embed (`focus`): a focusable web view would
   * otherwise take the first focus Android hands out, and the remote with it. A touch in it asks for the app's focus
@@ -35,13 +37,11 @@ class EmbedView(context: Context, val name: String, site: EmbedSite) extends Web
     settings.setDomStorageEnabled(true)
     settings.setAllowFileAccess(false)
     settings.setAllowContentAccess(false)
+    settings.setTextZoom(100)
     setBackgroundColor(android.graphics.Color.TRANSPARENT)
     setFocusable(false)
     setFocusableInTouchMode(false)
-    setPivotX(0f)
-    setPivotY(0f)
-    setScaleX((1.0 / Host.scale).toFloat)
-    setScaleY((1.0 / Host.scale).toFloat)
+    Host.shrinkPage(this)
     addJavascriptInterface(bridge, "EveryUIEmbed")
     setWebViewClient(new EmbedClient(site, () => {
       loaded = true
@@ -115,11 +115,10 @@ object EmbedView {
   }
 
   /** How much larger than its layout units `view` is laid out, and so how much it is shrunk back by (Host.unscale):
-    * the root's scale for an embed's web view (see above); the display's density for a page's web view (Nodes.web),
-    * which is its CSS pixel's size in its own pixels, so the page is as many CSS pixels wide as its box is units and
-    * drawn at the size the app is (everyui.theme.UiScale) with the rest; 1 for anything else. */
+    * the display's density for a web view, an embed's or a page's (Nodes.web), which is its CSS pixel's size in its own
+    * pixels, so the page is as many CSS pixels wide as its box is units and drawn at the size the app is
+    * (everyui.theme.UiScale) with the rest; 1 for anything else. */
   def scaleOf(view: View): Double = view match {
-    case _: EmbedView => Host.scale
     case page: WebView => page.getResources.getDisplayMetrics.density.toDouble
     case _ => 1.0
   }

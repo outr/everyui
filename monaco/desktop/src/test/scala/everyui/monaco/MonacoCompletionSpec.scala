@@ -165,6 +165,14 @@ class MonacoCompletionSpec extends MonacoFxSpec {
       val text = "object A {\n  Fut\n}\n"
       val controller = fx(MonacoController(initialValue = text, language = "scala",
         options = MonacoEditorOptions(wordBasedSuggestions = Some(MonacoWordBasedSuggestions.Off))))
+      // (in a window: the list is placed by the page's size, which a web view in none has not)
+      val stage = fx {
+        javafx.application.Platform.setImplicitExit(false)
+        val s = new javafx.stage.Stage()
+        s.setScene(everyui.render.Host.scene)
+        s.show()
+        s
+      }
       val editor = fx {
         val e = new MonacoEditor(controller)
         e.size.width @= 800.0
@@ -194,6 +202,10 @@ class MonacoCompletionSpec extends MonacoFxSpec {
         eventually(10.0)(controller.value() == text) shouldBe true
       } finally {
         fx(editor.dispose())
+        fx {
+          stage.setScene(null)
+          stage.close()
+        }
         fx(controller.dispose())
         fx(registrations.value.foreach(_.foreach(_.foreach(_.dispose()))))
       }

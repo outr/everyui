@@ -1,5 +1,6 @@
 package everyui.tray
 
+import reactify.*
 import java.util.concurrent.atomic.AtomicInteger
 
 /** The desktop's tray (the status icons at a panel's edge, the menu bar's on macOS, the notification area on
@@ -95,7 +96,11 @@ object Tray {
   private def listen(b: DBusConnection): Unit = {
     b.addMatch("type='signal',interface='" + Tray.Notifications + "'")
     b.onSignal { m =>
-      if (m.interface == Tray.Notifications && m.member == "ActionInvoked") {
+      // (a button's token comes just before its choice)
+      if (m.interface == Tray.Notifications && m.member == "ActivationToken") {
+        if (actions.contains(m.body.head.asInstanceOf[Int])) TrayToken.offer(m.body.lift(1).fold("")(_.toString))
+      }
+      else if (m.interface == Tray.Notifications && m.member == "ActionInvoked") {
         val id = m.body.head.asInstanceOf[Int]
         actions.get(id).flatMap(_.get(m.body(1).toString)).foreach(_())
       }
@@ -103,6 +108,14 @@ object Tray {
         actions = actions - m.body.head.asInstanceOf[Int]
     }
   }
+
+  /** The desktop entry `notify` names the app by on Linux, without its `.desktop`: whose icon, name and settings the
+    * desktop gives its notifications. "", the app's own id (the launcher's `id`): for a tray whose program has no entry
+    * of its own, the app's it stands for. */
+  val desktopEntry: Var[String] = Var("")
+
+  /** The compositor's leave to bring a window forward that came with the choice being acted on (`TrayIcon.activation`). */
+  def activation(): Option[String] = TrayToken.take()
 
   /** A notification from the app: `title` over `body`, with a button for each of `actions` (its words, and what
     * choosing it does), and `clicked` run where the notification itself is clicked. On Linux, through the desktop's
@@ -123,8 +136,10 @@ object Tray {
     val keyed = actions.zipWithIndex.map { case ((label, run), i) => ("a" + i, label, run) }
     val pairs = (clicked.map(_ => List("default", "")).getOrElse(Nil) ++ keyed.flatMap(k => List(k._1, k._2))).toVector
     val runs = keyed.map(k => k._1 -> k._3).toMap ++ clicked.map(c => "default" -> c).toMap
+    val entry = if (desktopEntry().trim.nonEmpty) desktopEntry().trim else everyui.window.Windows.id
+    val hints = if (entry.nonEmpty) Vector("desktop-entry" -> DBusVariant("s", entry)) else Vector.empty[(String, DBusVariant)]
     b.call(Tray.Notifications, "/org/freedesktop/Notifications", Tray.Notifications, "Notify", "susssasa{sv}i",
-      List(everyui.render.Host.app, 0, "", title, body, pairs, Vector.empty[(String, DBusVariant)], -1)) { reply =>
+      List(everyui.render.Host.app, 0, "", title, body, pairs, hints, -1)) { reply =>
       reply.body.headOption.foreach(id => if (runs.nonEmpty) Tray.this.actions =
         Tray.this.actions + (id.asInstanceOf[Int] -> runs))
     }

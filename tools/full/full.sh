@@ -65,7 +65,8 @@ declare -A lanes=(
     healthAndroidPublished/androidApiCheck"
   [emitted]="roku/demoCheck tvos/emitSwift compiler/testFull networkJvm/testFull"
   [web]="web/fastLinkJS memory/memoryCheck switchPage/switchCheck callPage/callCheck voicePage/microphoneCheck
-    richPage/richCheck workerPage/workerCheck webcheck/strictCheck seo/testFull terminalDemo/groundCheck"
+    richPage/richCheck workerPage/workerCheck webcheck/strictCheck seo/testFull terminalDemo/groundCheck
+    monacoDesktop/testFull"
 )
 # those a Mac runs as well as this machine: nothing in them is of Linux's
 macLanes="android emitted"; mac=${FULL_MAC-mbp}

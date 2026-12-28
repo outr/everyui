@@ -60,7 +60,7 @@ const monaco = {
     registerRenameProvider: register('rename'), registerDocumentFormattingEditProvider: register('formatting'),
     registerDocumentRangeFormattingEditProvider: register('rangeFormatting'),
     registerImplementationProvider: register('implementation'), registerTypeDefinitionProvider: register('typeDefinition'),
-    registerDeclarationProvider: register('declaration')
+    registerDeclarationProvider: register('declaration'), registerCodeLensProvider: register('codeLens')
   }
 };
 const window = {
@@ -301,6 +301,37 @@ const check = (what, ok) => { if (!ok) failures.push(what); };
           found[0].range.startLineNumber === 4);
   }
 
+  // ---- code lenses ----
+  const above = { startLine: 3, startColumn: 1, endLine: 3, endColumn: 1 };
+  bridge.invoke('languages.registerCodeLensProvider', { providerId: 21, languageId: 'scala', resolves: false });
+  check('a provider that does not resolve has no resolveCodeLens', !providers.codeLens.resolveCodeLens);
+  bridge.invoke('languages.registerCodeLensProvider', { providerId: 22, languageId: 'scala', resolves: true });
+  const lenses = providers.codeLens;
+  let changes = 0;
+  const watching = lenses.onDidChange(() => changes++);
+  bridge.invoke('languages.codeLensesChanged', { providerId: 22 });
+  bridge.invoke('languages.codeLensesChanged', { providerId: 21 });
+  watching.dispose();
+  bridge.invoke('languages.codeLensesChanged', { providerId: 22 });
+  check('told of a change once, and not once let go (' + changes + ')', changes === 1);
+  const lensing = lenses.provideCodeLenses(model, null);
+  check('code lenses asked', last().type === 'language.codeLens.request' && last().payload.providerId === 22);
+  bridge.invoke('languages.respond', { requestId: last().payload.requestId,
+                                       result: [{ range: above, title: 'Run', tooltip: 'Run it', data: 'r' }, { range: above, title: '', data: 'u' }] });
+  const listed = (await lensing).lenses;
+  check('one with a title has its command, one without is left to resolve', listed.length === 2 &&
+        listed[0].command.title === 'Run' && listed[0].command.tooltip === 'Run it' && listed[0].range.startLineNumber === 3 &&
+        !listed[1].command);
+  const resolvingLens = lenses.resolveCodeLens(model, listed[1], null);
+  check('a lens resolved by the app', last().type === 'language.codeLens.resolve.request' && last().payload.lens.data === 'u');
+  bridge.invoke('languages.respond', { requestId: last().payload.requestId, result: { range: above, title: '3 usages', data: 'u' } });
+  check('and shown as it says', (await resolvingLens).command.title === '3 usages');
+  commands[listed[0].command.id]({}, ...listed[0].command.arguments);
+  check('a press told to the app', last().type === 'codeLens.pressed' && last().payload.providerId === 22 &&
+        last().payload.lens.data === 'r' && last().payload.uri === 'file:///a.scala' && last().payload.across === undefined);
+  const unanswered = lenses.provideCodeLenses(model, null);
+  check('code lenses never answered are none', (await unanswered).lenses.length === 0);
+
   // ---- a file's part of a workspace edit ----
   const lines = ['object A {', '  val x = 1', '}'];
   const pushed = [];
@@ -334,5 +365,5 @@ const check = (what, ok) => { if (!ok) failures.push(what); };
   }
   console.log('monaco bridge: ' + Object.keys(kinds).length + ' providers answer a timeout and an error as nothing, ' +
               'an answer as it was; suggestions, cancellation, commands, word suggestions, code actions, rename, formatting, ' +
-              'jumps and file edits as Monaco and the app take them');
+              'jumps, code lenses and file edits as Monaco and the app take them');
 })();

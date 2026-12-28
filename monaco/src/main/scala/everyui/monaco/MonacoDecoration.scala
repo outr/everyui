@@ -37,4 +37,12 @@ object MonacoDecoration {
   def glyph(line: Int, kind: String, hover: Option[String] = None): MonacoDecoration =
     MonacoDecoration(MonacoRange(line, 1, line, 1), MonacoDecorationOptions(isWholeLine = Some(true),
       glyphMarginClassName = Some("everyui-monaco-" + kind + "-glyph"), glyphMarginHoverMessage = hover))
+
+  /** `glyph`, a drawing of the app's own, in the glyph margin (`glyphMargin` on) beside `line`, with a hover in Markdown:
+    * a test to run, one that passed, one running. A `pressable` one has the hand over it, and a press comes to
+    * `MonacoController.onGutterPress`. */
+  def mark(line: Int, glyph: MonacoGlyph, hover: Option[String] = None, pressable: Boolean = true): MonacoDecoration =
+    MonacoDecoration(MonacoRange(line, 1, line, 1), MonacoDecorationOptions(isWholeLine = Some(true),
+      glyph = Some(glyph), glyphMarginHoverMessage = hover, pressable = Some(pressable),
+      stickiness = Some(MonacoDecorationStickiness.NeverGrowsWhenTypingAtEdges)))
 }

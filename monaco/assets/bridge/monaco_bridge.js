@@ -312,6 +312,7 @@
       editor.trigger('touch', 'editor.action.quickFix', null);
     };
     var root = editor.getContainerDomNode();
+    if (root && root.addEventListener) d.push(hearPresses(editor, root, ids, function (p) { emit('gutterPress', p); }));
     if (root && root.addEventListener) {
       root.addEventListener('touchend', bulb, true);
       d.push({ dispose: function () { root.removeEventListener('touchend', bulb, true); } });
@@ -333,6 +334,123 @@
       editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyX, function () { copy(true); }, 'editorTextFocus');
     }
     entry.eol = editor.getModel() ? editor.getModel().getEOL() : null;
+  }
+
+  // Where a pointer is, as parts of the editor's box: the app knows the box in its own window, and the box's pixels here
+  // may be of another size (UiScale).
+  function placed(root, e) {
+    var r = root.getBoundingClientRect();
+    return { across: r.width > 0 ? (e.clientX - r.left) / r.width : 0, down: r.height > 0 ? (e.clientY - r.top) / r.height : 0 };
+  }
+
+  // The part of the margin at a pointer and the line beside it, null anywhere else: over the text, past the last line, on
+  // a folding arrow (which folds), or on something of Monaco's in the margin that hears a press itself (the lightbulb).
+  function marginAt(editor, e) {
+    var at = e.target;
+    if (at && at.closest && at.closest('[class*="codicon-folding"], [class*="codicon-gutter-lightbulb"], .lightBulbWidget')) return null;
+    var t = editor.getTargetAtClientPoint(e.clientX, e.clientY);
+    var types = monaco.editor.MouseTargetType;
+    if (!t || !t.position || (t.detail && t.detail.isAfterLines)) return null;
+    var part = t.type === types.GUTTER_GLYPH_MARGIN ? 'glyph' : t.type === types.GUTTER_LINE_NUMBERS ? 'numbers' :
+      t.type === types.GUTTER_LINE_DECORATIONS ? 'decorations' : null;
+    return part && { part: part, line: t.position.lineNumber };
+  }
+
+  // Presses in the margin told to the app (`tell`), of a mouse, a pen and a finger alike: Monaco's own onMouseDown is
+  // never told of a finger's. One is a pointer down and up again at the same line and part; a right click, or a finger
+  // held, is a secondary one, and neither Monaco's menu nor the browser's opens for it.
+  var heldFor = 500;
+  var pressedAt = null;    // the last pointer down, for as long as what it does runs: where a code lens was pressed
+  var lensesPressed = 0;
+  function hearPresses(editor, root, ids, tell) {
+    var down = null;
+    var onLens = null;     // the code lens a finger or a pen went down on, and where
+    var lifting = false;   // a finger held was told of, and is still down
+    function told(e, secondary) {
+      var at = marginAt(editor, e);
+      if (!at) return false;
+      var marks = (editor.getLineDecorations(at.line) || []).filter(function (d) { return d.options.glyphMarginClassName; })
+        .map(function (d) { return d.id; });
+      tell(Object.assign(at, placed(root, e), { secondary: secondary, marks: marks }));
+      return true;
+    }
+    function drop() {
+      if (down && down.timer) clearTimeout(down.timer);
+      down = null;
+    }
+    // the pointer remembered while what follows from it runs (its mouse events come before any timer)
+    function during(at) {
+      pressedAt = at;
+      setTimeout(function () { if (pressedAt === at) pressedAt = null; }, 0);
+    }
+    function lensAt(e) {
+      return e.pointerType && e.pointerType !== 'mouse' && e.target && e.target.closest && e.target.closest('.codelens-decoration a');
+    }
+    function pressed(e) {
+      drop();
+      lifting = false;
+      during(Object.assign({ editorId: ids.editorId }, placed(root, e)));
+      onLens = lensAt(e) ? { lens: lensAt(e), x: e.clientX, y: e.clientY, pressed: lensesPressed } : null;
+      if (e.isPrimary === false || (e.button || 0) !== 0) return;
+      var at = marginAt(editor, e);
+      if (!at) return;
+      var mine = down = { part: at.part, line: at.line, x: e.clientX, y: e.clientY, timer: null };
+      if (e.pointerType === 'touch') {
+        var where = { target: e.target, clientX: e.clientX, clientY: e.clientY };
+        mine.timer = setTimeout(function () { if (down === mine) { down = null; lifting = told(where, true); } }, heldFor);
+      }
+    }
+    function moved(e) {
+      if (down && Math.abs(e.clientX - down.x) + Math.abs(e.clientY - down.y) > 12) drop();
+    }
+    function released(e) {
+      var on = onLens;
+      onLens = null;
+      // Monaco presses a lens as a mouse's button goes down, which it does not hear of a finger: said here once a finger
+      // that stayed on one is lifted (one that scrolls from there presses nothing)
+      if (on && on.pressed === lensesPressed && lensAt(e) === on.lens && Math.abs(e.clientX - on.x) + Math.abs(e.clientY - on.y) <= 12) {
+        setTimeout(function () {
+          if (!on.lens.isConnected || on.pressed !== lensesPressed) return;
+          during(Object.assign({ editorId: ids.editorId }, placed(root, e)));
+          on.lens.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, view: window, button: 0, buttons: 1,
+                                                              detail: 1, clientX: e.clientX, clientY: e.clientY }));
+        }, 0);
+      }
+      var was = down;
+      drop();
+      if (!was || (e.button || 0) !== 0) return;
+      var at = marginAt(editor, e);
+      if (at && at.line === was.line && at.part === was.part) told(e, false);
+    }
+    var heldAt = 0;
+    function menu(e) {
+      // (an engine that opens its menu for a finger held says so as well: the one press, told once)
+      var finger = down && down.timer;
+      drop();
+      if (!marginAt(editor, e)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      var now = Date.now();
+      if (e.pointerType === 'touch' || finger) { if (now - heldAt < 1000) return; heldAt = now; }
+      told(e, true);
+    }
+    // the finger lifted after its press was told: no click of it, which would land on the menu the app opened there, or
+    // beside it and close it
+    function lifted(e) {
+      if (!lifting) return;
+      lifting = false;
+      if (e.cancelable) e.preventDefault();
+      e.stopPropagation();
+    }
+    var pointers = !!window.PointerEvent;
+    var heard = [[pointers ? 'pointerdown' : 'mousedown', pressed], [pointers ? 'pointermove' : 'mousemove', moved],
+      [pointers ? 'pointerup' : 'mouseup', released], ['pointercancel', drop], ['touchend', lifted],
+      ['contextmenu', menu]];
+    heard.forEach(function (h) { root.addEventListener(h[0], h[1], { capture: true, passive: false }); });
+    return { dispose: function () {
+      drop();
+      heard.forEach(function (h) { root.removeEventListener(h[0], h[1], true); });
+    } };
   }
 
   function editorEntry(id) {
@@ -919,6 +1037,70 @@
       if (e.hasWidgetFocus && e.hasWidgetFocus()) return e;
     }
     return bridge._lastEditor || null;
+  }
+
+  // Code lenses. A lens with a title has the command that tells the app it was pressed; one without is left for
+  // resolveCodeLens, which Monaco asks as it comes into view. The app says when they are out of date
+  // (languages.codeLensesChanged), and every editor showing them asks again.
+  var lensProviders = Object.create(null);    // providerId -> {changed: () -> ()}
+  handlers['languages.registerCodeLensProvider'] = function (a) {
+    installCodeLenses();
+    var listeners = [];
+    var lenses = {
+      onDidChange: function (listener, self) {
+        var f = function () { listener.call(self, lenses); };
+        listeners.push(f);
+        return { dispose: function () { listeners = listeners.filter(function (l) { return l !== f; }); } };
+      },
+      provideCodeLenses: function (model, token) {
+        return ask('language.codeLens.request', a.providerId, model, { lineNumber: 1, column: 1 }, {}, token).then(function (list) {
+          return { lenses: (list || []).map(function (lens) { return codeLens(a.providerId, model, lens); }), dispose: function () {} };
+        });
+      }
+    };
+    if (a.resolves) lenses.resolveCodeLens = function (model, lens, token) {
+      if (!lens.__everyui) return lens;
+      return askApp('language.codeLens.resolve.request', { providerId: a.providerId, lens: lens.__everyui }, token)
+        .then(function (resolved) { return resolved && resolved.title ? codeLens(a.providerId, model, resolved) : null; }, function (err) {
+          console.warn('[monacoBridge] ' + String(err && err.message || err) + '; the code lens left out');
+          return null;
+        });
+    };
+    var registered = monaco.languages.registerCodeLensProvider(a.languageId, lenses);
+    var mine = lensProviders[a.providerId] = { changed: function () { listeners.slice().forEach(function (l) { l(); }); } };
+    return provider(a, { dispose: function () {
+      if (lensProviders[a.providerId] === mine) delete lensProviders[a.providerId];
+      registered.dispose();
+    } });
+  };
+  handlers['languages.codeLensesChanged'] = function (a) {
+    if (lensProviders[a.providerId]) lensProviders[a.providerId].changed();
+    return null;
+  };
+
+  function codeLens(providerId, model, lens) {
+    var out = { range: range(lens.range), __everyui: lens };
+    if (lens.title) out.command = { id: 'everyui.codeLens.press', title: lens.title, tooltip: lens.tooltip || undefined,
+                                    arguments: [{ providerId: providerId, uri: uriOf(model), lens: lens }] };
+    return out;
+  }
+
+  var codeLensesInstalled = false;
+  function installCodeLenses() {
+    if (codeLensesInstalled) return;
+    codeLensesInstalled = true;
+    monaco.editor.registerCommand('everyui.codeLens.press', function (accessor, pressed) {
+      if (!pressed) return;
+      lensesPressed += 1;
+      // where the pointer is that pressed it; from the keyboard, the editor the user is in
+      var at = pressedAt || { editorId: idOf(focusedEditor()) };
+      bridge.emit('codeLens.pressed', Object.assign({}, at, pressed));
+    });
+  }
+
+  function idOf(editor) {
+    for (var id in bridge._editors) if (bridge._editors[id].editor === editor) return id;
+    return '';
   }
 
   // Rename. The edits the app answers are applied by the app across their files (MonacoWorkspace), as a code action's

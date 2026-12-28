@@ -101,7 +101,7 @@ class MonacoEditor(val controller: MonacoController = MonacoController(), transp
           if (disposed) to.call("editor.dispose", obj("editorId" -> str(editorId)))
           else {
             loadError.visible @= false
-            controller.attach(to, created)
+            controller.attach(to, created, () => (absoluteLeft, absoluteTop, size.width(), size.height()))
             layout(size.width(), size.height())
             if (focused()) controller.focus()
           }

@@ -93,6 +93,12 @@ class MonacoController(initialValue: String = "", initialLanguage: String = "pla
     * range. Listened to, it counts as handled; with nobody listening, Monaco does what it does by itself. */
   val onOpenLocation: Channel[MonacoLocation] = Channel[MonacoLocation]
 
+  /** A press in the margin: on a glyph, a line's number or beside it (MonacoGutterPress), as it is let go. One on a
+    * folding arrow only folds. Monaco goes on doing its own on a line's number (the line selected). */
+  val onGutterPress: Channel[MonacoGutterPress] = Channel[MonacoGutterPress]
+
+  // where its editor's box is and how big, in the window: what places a press
+  private var box: () => (Double, Double, Double, Double) = () => (0.0, 0.0, 0.0, 0.0)
   private var bridge: Option[MonacoBridge] = None
   private var editorId: String = ""
   private var mirror = new TextMirror(startText, 0)
@@ -204,9 +210,11 @@ class MonacoController(initialValue: String = "", initialLanguage: String = "pla
   // ---- decorations and markers ----
 
   /** The decorations `oldIds` replaced by `decorations`: the new ones' ids. */
-  def deltaDecorations(oldIds: List[String], decorations: List[MonacoDecoration]): Future[List[String]] =
+  def deltaDecorations(oldIds: List[String], decorations: List[MonacoDecoration]): Future[List[String]] = {
+    decorations.foreach(_.options.glyph.foreach(MonacoThemes.draw))
     whenReady("editor.deltaDecorations", obj("oldIds" -> arr(oldIds.map(i => str(i))*),
       "newDecorations" -> arr(decorations.map(_.toJson)*))).map(j => if (j.isArr) j.asVector.toList.map(_.asString) else Nil)
+  }
 
   private var lit: List[String] = Nil
 
@@ -348,10 +356,12 @@ class MonacoController(initialValue: String = "", initialLanguage: String = "pla
   }
 
   /** Its editor made (`editor.create`'s answer): the actions and commands given it before are given again. */
-  private[monaco] def attach(to: MonacoBridge, created: Json): Unit = {
+  private[monaco] def attach(to: MonacoBridge, created: Json,
+                             at: () => (Double, Double, Double, Double) = () => (0.0, 0.0, 0.0, 0.0)): Unit = {
     if (disposed) throw new IllegalStateException("MonacoController.attach on a disposed controller")
     if (isAttached) throw new IllegalStateException("MonacoController is already attached (editor " + editorId + ")")
     bridge = Some(to)
+    box = at
     editorId = Wire.string(created, "editorId")
     mirror = new TextMirror(Wire.string(created, "value"), Wire.int(created, "versionId"))
     showing(Wire.string(created, "uri"))
@@ -413,6 +423,10 @@ class MonacoController(initialValue: String = "", initialLanguage: String = "pla
       case "editor.keyDown" => onKeyDown @= p.as[MonacoKeyEvent]
       case "editor.keyUp" => onKeyUp @= p.as[MonacoKeyEvent]
       case "editor.handBack" => onHandBack @= (Wire.string(p, "key") -> Wire.bool(p, "shift"))
+      case "editor.gutterPress" => place(p).foreach { case (x, y) =>
+        onGutterPress @= MonacoGutterPress(MonacoGutterPart.fromWire(Wire.string(p, "part")), Wire.int(p, "line"), x, y,
+          Wire.bool(p, "secondary"), p.get("marks").filter(_.isArr).map(_.asVector.toList.map(_.asString)).getOrElse(Nil))
+      }
       case "editor.actionInvoked" =>
         val id = Wire.string(p, "actionId")
         actions.get(id).foreach(a => a.run(id))
@@ -420,6 +434,15 @@ class MonacoController(initialValue: String = "", initialLanguage: String = "pla
       case _ => ()
     }
   }
+
+  /** Where in the window the guest means by `across` and `down`, each a part (0 to 1) of its editor's box: the box's own
+    * pixels may be of another size than the app's (UiScale). None where it does not say. */
+  private[monaco] def place(p: Json): Option[(Double, Double)] =
+    if (!p.get("across").exists(_.isNum) || !p.get("down").exists(_.isNum)) None
+    else {
+      val (left, top, width, height) = box()
+      Some((left + Wire.double(p, "across") * width, top + Wire.double(p, "down") * height))
+    }
 
   /** A location to open: to whoever listens (onOpenLocation), and whether anyone did. */
   private[monaco] def opened(location: MonacoLocation): Boolean = {

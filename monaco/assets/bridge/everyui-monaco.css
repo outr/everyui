@@ -7,6 +7,12 @@
 .everyui-monaco-blame::after, .everyui-monaco-blame::before { color: rgba(128, 128, 128, 0.75); font-style: italic; padding-left: 2em; }
 .everyui-monaco-info-glyph::before { content: ''; display: block; width: 10px; height: 10px; margin: 4px 0 0 4px; border-radius: 50%; background: #58a6ff; }
 .everyui-monaco-error-glyph::before { content: ''; display: block; width: 10px; height: 10px; margin: 4px 0 0 4px; border-radius: 50%; background: #f85149; }
+/* the app's own glyphs (MonacoGlyph): each has its mask, its colour and whether it turns in a sheet of its own; and what the
+   app hears pressed (MonacoDecoration.mark), under the hand */
+.everyui-monaco-glyph::before { content: ''; display: block; width: 100%; height: 100%; }
+.everyui-monaco-pressable { cursor: pointer !important; }
+@keyframes everyui-monaco-turn { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .everyui-monaco-glyph::before { animation: none !important; } }
 /* the layer Monaco's tooltips and menus float in, over the page (monaco_bridge.js, floatOut) */
 .everyui-monaco-floating { position: fixed; left: 0; top: 0; right: 0; height: 0; z-index: 2147483000; }
 /* drawn at the app's size, UiScale, which the web backend gives the page as --everyui-ui-scale: zoomed below every box

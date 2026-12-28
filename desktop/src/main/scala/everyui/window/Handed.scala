@@ -18,7 +18,7 @@ private[window] case class Handed(what: String, path: String = "", token: String
   def encoded: String = Handed.encode(params)
 }
 
-private[window] object Handed {
+private[everyui] object Handed {
   // the longest token taken: a compositor's is a few dozen characters
   private val TokenMost = 512
 

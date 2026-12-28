@@ -161,6 +161,46 @@ object MonacoLanguages {
         }
       })
 
+  /** Lines of the app's own above the text (MonacoCodeLensProvider): a test's "Run | Debug", a definition's usages. Shown
+    * where the editor's `codeLens` option is on, as it is unless turned off. */
+  def registerCodeLensProvider(languageId: String, provider: MonacoCodeLensProvider): Future[MonacoDisposable] = {
+    import Monaco.uiThread
+    val resolves = provider.resolveCodeLens.nonEmpty
+    val registered = register(languageId, "languages.registerCodeLensProvider", obj("resolves" -> bool(resolves)),
+      (_, _, _, p) => provider.provideCodeLenses(MonacoCodeLensParams(p.uri, p.languageId, p.value, p.token)).map(list =>
+        // one with nothing to say, now or later, is none
+        arr(list.filter(l => resolves || l.title.nonEmpty).map(_.toJson)*)),
+      (_, _, payload, token) => {
+        val lens = MonacoCodeLens.fromJson(payload.get("lens").getOrElse(obj()))
+        provider.resolveCodeLens match {
+          case Some(resolve) => resolve(lens, token).map(_.toJson)
+          case None => Future.successful(lens.toJson)
+        }
+      })
+    val id = next
+    lenses(id) = provider
+    val again = provider.changed.attach(_ =>
+      Monaco.live.foreach(_.call("languages.codeLensesChanged", obj("providerId" -> num(id)))))
+    registered.map(d => new MonacoDisposable(() => {
+      lenses.remove(id)
+      provider.changed.reactions -= again
+      d.dispose()
+    }))
+  }
+
+  // the code lens providers, by the id each is registered under
+  private val lenses = scala.collection.mutable.Map.empty[Int, MonacoCodeLensProvider]
+
+  /** The guest saying a code lens was pressed (`codeLens.pressed`): its provider told. */
+  private[monaco] def lensPressed(bridge: MonacoBridge, payload: Json): Unit =
+    lenses.get(Wire.int(payload, "providerId")).foreach { provider =>
+      val controller = bridge.controllers.get(Wire.string(payload, "editorId"))
+      try provider.pressed(MonacoCodeLensPress(MonacoCodeLens.fromJson(payload.get("lens").getOrElse(obj())),
+        Wire.string(payload, "uri"), controller, controller.flatMap(_.place(payload)))) catch {
+        case t: Throwable => Platform.log("[monaco] a code lens failed: " + t.getMessage)
+      }
+    }
+
   /** Rename symbol (MonacoRenameProvider): the edits it answers applied across their files (MonacoWorkspace), open
     * files as one undo step each; a file that could not take its edits is named in the message Monaco shows. */
   def registerRenameProvider(languageId: String, provider: MonacoRenameProvider): Future[MonacoDisposable] =
