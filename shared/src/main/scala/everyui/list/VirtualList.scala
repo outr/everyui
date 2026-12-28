@@ -416,6 +416,7 @@ class VirtualList[T](val items: Var[Vector[T]], val keyOf: T => String, val labe
   // ---- scrolling ----
 
   private def furthest: Double = math.max(0.0, total - size.height())
+  override private[everyui] def barDown: Boolean = thumb.visible()
 
   // the rows following a finger, and gliding on once it lifts; and whether the press last put down caught a glide
   private val flick = new Flick((d: Double) => {

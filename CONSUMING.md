@@ -3176,8 +3176,9 @@ wheel. A box of lines (`TextArea`) scrolls its words at the platform's own pace 
 
 ### A scroll bar for a component that scrolls itself (`ScrollBar`)
 
-`everyui.component.ScrollBar` is the thin bar a rail (`ScrollContainer(horizontal = true)`) draws along its foot on Qt
-and JavaFX, for a component that moves what it holds itself rather than in a ScrollContainer (a `PdfView`'s pages): a
+`everyui.component.ScrollBar` is the thin bar a ScrollContainer draws on Qt and JavaFX, a rail's
+(`ScrollContainer(horizontal = true)`) along its foot and, since 0.1.133, one that scrolls down's along its side, for a
+component that moves what it holds itself rather than in a ScrollContainer (a `PdfView`'s pages): a
 rounded handle 6 thick in the theme's muted colour, 2 in from the edge (along the foot, or down the right side, the left
 in a right-to-left language), as long against the edge as what shows is against the whole (at least 24). It shows
 while there is more than shows, as long as the pointer is over the component it is put in, a moment after the scroll
@@ -3192,8 +3193,22 @@ bar.inset = 8.0                                                // stop short of 
 ```
 
 `ScrollBar.drawn` says whether a scroll shows a bar here: where a ScrollContainer shows one, which is the desktop and
-the web but for a touch screen alone; not Android, an Apple device or a television. A ScrollContainer's own rail bar is
-this one, looking and behaving as before.
+the web but for a touch screen alone; not Android, an Apple device or a television. A ScrollContainer's own bar is
+this one.
+
+**A bar down every scroll on the desktop (0.1.133).** A `ScrollContainer` that scrolls down showed no bar at all on Qt
+and JavaFX. It now has the thin one, down its right side (its left in a right-to-left language), by the rule a rail's
+follows: while there is more than shows and `bar` is on, as long as the pointer is over it, a moment after it scrolls,
+and while its handle is dragged; a press on the track beside the handle goes a view's height that way. It lies over the
+content, takes no room and is no part of it, and is made only once first wanted. `bar @= false` turns it off. What to
+know:
+
+- While it shows, the 10 pixels along that edge are the bar's: a press there is not heard by what lies under it. Content
+  whose own controls run to the very edge wants a little padding there, or `bar @= false`.
+- One that holds something with a bar of its own along the same edge (a scroll down, a list, a `PdfView` or a box of
+  lines as wide as it) has its bar 10 further in, clear of that one. A list that fills it leaves it nothing to scroll,
+  and so no bar. A rail as wide as the page it is in stops its bar short of the page's.
+- The web keeps the browser's own; Android, Apple devices and televisions draw none, as before.
 
 ### A TextArea in a page that scrolls (`scrollChain`, `ScrollChain`)
 

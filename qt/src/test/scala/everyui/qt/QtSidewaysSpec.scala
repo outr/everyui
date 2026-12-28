@@ -14,7 +14,9 @@ import java.io.File
   * and dragged scrolls it; a sideways notch (buttons 6 and 7) and Shift with a notch down scroll the rail and leave the
   * page; the bar goes once the pointer has left; a notch down over the table scrolls the page; a sideways notch, Shift
   * with a notch down, a touchpad's pixels across and a sideways notch as Wayland gives it scroll the table, its bar
-  * showing, and a touchpad's pixels down over it the page; and a sideways notch beside the table moves nothing. */
+  * showing, and a touchpad's pixels down over it the page; and a sideways notch beside the table moves nothing.
+  * The page's own bar, down its side, shows while the pointer is over the page, pages at a press on its track and
+  * scrolls the page as it is dragged. */
 class QtSidewaysSpec extends AnyWordSpec with Matchers with OnQtThread {
   QtLayerSpec.started
 
@@ -41,6 +43,12 @@ class QtSidewaysSpec extends AnyWordSpec with Matchers with OnQtThread {
     "log:pan", "pan:300:200:50:0", "wait:0.3", "pan:300:200:0:30", "wait:0.3",
     "log:wayland", "notchacross:300:200:-1:-15:0", "wait:0.6",
     "log:beside", "notchacross:730:250:1:0:0", "wait:0.6",
+    "log:off", "hover:850:300", "wait:1.6",
+    // the page's own bar, down its right side: the pointer over the page, two presses at the foot of its track (a view
+    // further each, as far as it goes), then its handle dragged up from the foot
+    "log:over", "hover:730:300", "wait:0.4",
+    "log:track", "wclick:775:612", "wait:0.3", "wclick:775:612", "wait:0.3", "wclick:775:612", "wait:0.3",
+    "log:lift", "wdrag:775:612:775:512", "wait:0.4",
     "log:end", "quit").mkString(";")
 
   for (renderer <- QtOnDisplay.renderers) {
@@ -55,12 +63,12 @@ class QtSidewaysSpec extends AnyWordSpec with Matchers with OnQtThread {
         val said = ran.before("[walk] log:" + step).filter(_.contains("wheel page ")).lastOption.getOrElse("")
         val words = said.substring(said.indexOf("wheel page ") + 6).trim.split(' ')
         Map("page" -> words(1).toDouble, "rail" -> words(3).toDouble, "table" -> words(5).toDouble,
-          "railThumb" -> words(7).toDouble, "tableThumb" -> words(8).toDouble)
+          "railThumb" -> words(7).toDouble, "tableThumb" -> words(8).toDouble, "pageThumb" -> words(9).toDouble)
       }
       // (each step's state as the next step begins)
       def after(step: String): Map[String, Double] = {
         val steps = List("hover", "drag", "railside", "railshift", "leave", "down", "tableside", "tableshift", "pan",
-          "wayland", "beside", "end")
+          "wayland", "beside", "off", "over", "track", "lift", "end")
         at(steps(steps.indexOf(step) + 1))
       }
       def clue: String = ran.lines.filter(l => l.contains("[walk]") || l.contains("wheel ")).mkString("\n")
@@ -98,6 +106,20 @@ class QtSidewaysSpec extends AnyWordSpec with Matchers with OnQtThread {
       }
       "move nothing by a sideways notch beside the table, where nothing scrolls sideways" in withClue(clue) {
         after("beside") shouldBe after("wayland").updated("tableThumb", after("beside")("tableThumb"))
+      }
+      "show the page's own bar down its side while the pointer is over it, page at a press on its track and scroll as " +
+        "its handle is dragged" in withClue(clue) {
+        after("hover")("pageThumb") shouldBe 1.0
+        after("off")("pageThumb") shouldBe 0.0
+        after("over")("pageThumb") shouldBe 1.0
+        after("over")("page") shouldBe after("beside")("page")
+        // the foot of the page: 600 a press, as far as it goes
+        after("track")("page") should be > after("over")("page") + 900.0
+        // 100 of its run of at most 576: more than a sixth of the way back
+        after("lift")("page") should be < after("track")("page") - 170.0
+        after("lift")("page") should be > 0.0
+        after("lift")("rail") shouldBe after("over")("rail")
+        after("lift")("table") shouldBe after("over")("table")
       }
     }
   }

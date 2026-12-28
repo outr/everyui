@@ -120,6 +120,8 @@ class InputView(secure: Boolean = false, multiline: Boolean = false)
     * box of lines (`multiline`) shows of words longer or wider than it. 0 where they all show, and where the platform
     * has no field of its own (a Roku, an Apple TV), whose words do not scroll. */
   def scrolled(across: Boolean = false): Double = node.scrolled(across)
+  // (the platform draws a box of lines' bar as its words overflow, and does not say that they do)
+  override private[everyui] def barDown: Boolean = multiline
 
   /** Where the caret is, in characters from the start of `text` (where the platform has no caret, 0). */
   def caret: Int = node.getCaret()

@@ -125,6 +125,9 @@ class Component(val node: RenderNode) {
   private[everyui] def roomOf(words: TextView): Double = 0.0
   /** This, where it is a container: what holds others (the Roku tells a class by its methods, not its type). */
   private[everyui] def asContainer: Option[Container] = None
+  /** Whether it draws a bar of its own down the side its lines end on, which the bar of a scroll it is in stands clear
+    * of (`ScrollContainer`): a scroll that goes down, a list, a box of lines, while it has more than shows. */
+  private[everyui] def barDown: Boolean = false
   /** This was put in a container, or taken out of one (ContainerFeature), and its width measured again
     * (MeasuredFeature): words look at their box again then. */
   private[everyui] def containerChanged(): Unit = ()

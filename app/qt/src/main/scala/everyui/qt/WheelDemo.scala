@@ -10,8 +10,8 @@ import everyui.ui
   * (`page`, at 20, 20, 760 by 600) holding a rail 660 by 80 whose content is 1,600 wide (`rail`, at the page's top), a
   * table of nine columns of long words in a box 660 wide below it (`table`, 20 under the rail: a DataTable, its rows a
   * scroll down inside its own scroll sideways), and 1,500 below that. Logs `wheel up` once drawn and, as they change,
-  * `wheel page <offset> rail <offset> table <offset> thumbs <rail's> <table's>`: how far each has scrolled and whether
-  * the thin bar along the rail's and the table's foot shows (1) or not (0). */
+  * `wheel page <offset> rail <offset> table <offset> thumbs <rail's> <table's> <page's>`: how far each has scrolled and
+  * whether the thin bar along the rail's and the table's foot and down the page's side shows (1) or not (0). */
 object WheelDemo {
   /** Each part's box in the window, the page unscrolled: left, top, width, height (the table's height its own). */
   val at: Map[String, (Double, Double, Double, Double)] = Map(
@@ -73,7 +73,8 @@ object WheelDemo {
       val across = sideways(table)
       def shows(s: Option[ScrollContainer]): String = if (s.exists(_.thumbShown.nonEmpty)) "1" else "0"
       val now = "page " + page.offset().round + " rail " + rail.offset().round + " table " +
-        across.map(_.offset().round).getOrElse(-1L) + " thumbs " + shows(Some(rail)) + " " + shows(across)
+        across.map(_.offset().round).getOrElse(-1L) + " thumbs " + shows(Some(rail)) + " " + shows(across) +
+        " " + shows(Some(page))
       if (now != said) {
         said = now
         log(now)

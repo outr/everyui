@@ -89,6 +89,10 @@ object FullDemos {
       QuotaDemo.run()
       true
     }
+    else if (demo == "bars") {
+      ScrollBarsDemo.run()
+      true
+    }
     else if (demo == "rail") {
       RailDemo.run()
       true

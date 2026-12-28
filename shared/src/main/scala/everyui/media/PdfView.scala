@@ -402,6 +402,8 @@ class PdfView extends Container {
   /** Its scroll bars (`ScrollBar.drawn`): down it, and along its foot. */
   private[everyui] def downScrollBar: Option[ScrollBar] = downBar
   private[everyui] def acrossScrollBar: Option[ScrollBar] = acrossBar
+  override private[everyui] def barDown: Boolean =
+    scrollbars() && sizes.nonEmpty && pagesTall > viewport.size.height() + 0.5
   /** How far its pages are scrolled, across and down, in pixels; and the page it says it is on ("1 of 5"). */
   private[everyui] def scrolled: (Double, Double) = (scrollX, scrollY)
   private[everyui] def pageSaid: String = counter.content()
