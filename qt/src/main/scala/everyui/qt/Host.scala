@@ -260,7 +260,7 @@ object Host {
         val stirred = event != Ids.Enter || text == null || text.split(' ').lift(2).forall(_ != "0")
         everyui.event.Pointer.told(stirred)
         try {
-          if (event == Ids.Wheel && !precise && heard.nonEmpty) glide(heard, a, b)
+          if (event == Ids.Wheel && !precise && heard.nonEmpty) glide(node, heard, a, b)
           else heard.foreach(f => guard("pointer")(f(a, b)))
         } finally everyui.event.Pointer.told(true)
         // a turn taken, and what of it went unused, across and down, which the layer hands on up (Pointer.leaveWheel)
@@ -275,19 +275,33 @@ object Host {
     w.foreach(q => Window.act(q.window))
   }
 
-  /** A wheel's notch told as a glide over a few frames, most of it at once and less each frame after, as a browser
-    * scrolls smoothly; a touchpad's pixels, already smooth, go as they come. */
-  private def glide(heard: List[(Double, Double) => Unit], dx: Double, dy: Double): Unit = {
-    val shares = List(0.4, 0.25, 0.15, 0.1, 0.06, 0.04)
-    def step(left: List[Double]): Unit = left match {
-      case share :: rest =>
-        // (a notch's, however a touchpad's turn came between its frames)
-        everyui.event.Pointer.wheelFine = false
-        heard.foreach(f => guard("pointer")(f(dx * share, dy * share)))
-        if (rest.nonEmpty) nextFrame(() => step(rest))
-      case Nil => ()
+  // the wheel's turns still gliding, by the node hearing them
+  private var glides: Map[Long, WheelGlide] = Map.empty
+  /** Whether a turn of the wheel is still gliding (a spec's wait for the last of it). */
+  private[qt] def gliding: Boolean = glides.nonEmpty
+
+  /** A wheel's turn told as a glide, most of it at once and less each frame after, as a browser scrolls smoothly; a
+    * touchpad's pixels, already smooth, go as they come. A turn that comes while the last still glides joins it
+    * (`WheelGlide`): what is left of them all is told once a frame, however fast the wheel is spun. */
+  private def glide(node: Long, heard: List[(Double, Double) => Unit], dx: Double, dy: Double): Unit = {
+    def tell(x: Double, y: Double): Unit = {
+      // (a notch's, however a touchpad's turn came between its frames)
+      everyui.event.Pointer.wheelFine = false
+      heard.foreach(f => guard("pointer")(f(x, y)))
     }
-    step(shares)
+    val under = glides.get(node)
+    val run = under.getOrElse(new WheelGlide)
+    val (x, y) = run.turn(dx, dy, everyui.render.Platform.ticks())
+    if (under.isEmpty) {
+      glides = glides.updated(node, run)
+      def step(): Unit = {
+        val (x, y) = run.frame(everyui.render.Platform.ticks())
+        if (run.done) glides = glides - node else nextFrame(() => step())
+        if (x != 0.0 || y != 0.0) tell(x, y)
+      }
+      nextFrame(() => step())
+    }
+    tell(x, y)
   }
 
   /** A site path ("/images/x.png") as a file under the assets; a file URL (`file:/x`, `file:///x`) as the path it names

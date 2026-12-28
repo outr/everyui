@@ -218,6 +218,11 @@ class Transcript(val entries: Var[Vector[ChatEntry]],
   private[chat] val gutter: Val[Double] = own(Val(math.max(transcriptLook.gutter(size.width(), rails()), gutterWidth())))
   /** Whether earlier entries are being fetched. */
   val loading: Var[Boolean] = own(Var(false))
+  /** How far above what shows the earlier entries are asked for (`loadOlder`) while it is scrolled up, in its own
+    * heights: 3 by default, so that a page that takes a second is there before a fast scroll is. At rest, as it opens,
+    * they are asked for within one (and `Transcript.loadAhead`), so that a conversation opened and only read at its end
+    * asks for no more than it did. */
+  val olderAhead: Var[Double] = own(Var(3.0))
   /** Whether `loadOlder` has said there is nothing earlier. */
   val exhausted: Var[Boolean] = own(Var(loadOlder.isEmpty))
   /** Who is at work, each a row at the end, after the newest entry (`WorkingView`, as `ChatView.workingInline` has
@@ -1236,7 +1241,11 @@ class Transcript(val entries: Var[Vector[ChatEntry]],
     Platform.later(() => nearTop())
   }
 
-  private def nearTop(): Unit = if (list.offset() < math.max(Transcript.loadAhead, list.size.height())) older()
+  // (scrolled up, from further off, `olderAhead`: a page a second in coming was waited for at the top)
+  private def nearTop(): Unit = {
+    val screens = if (list.scrollingUp) math.max(1.0, olderAhead()) else 1.0
+    if (list.offset() < math.max(Transcript.loadAhead, list.size.height() * screens)) older()
+  }
 
   private def moved(): Unit = {
     // (first, so that a scroll up through room kept under the last entry is still at the bottom)

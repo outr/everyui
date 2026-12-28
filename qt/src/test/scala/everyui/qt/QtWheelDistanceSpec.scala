@@ -18,7 +18,7 @@ import reactify.*
   * honours it. A touchpad's turn (in a phase, Wayland's finger source) goes its own pixels, one for one, at either
   * wheelSpeed (`touchpadSpeed` is its own). How far a list moved is read off a row that stays in view, so rows measured
   * as they come into view do not count. */
-class QtWheelDistanceSpec extends AnyWordSpec with Matchers with OnQtThread {
+class QtWheelDistanceSpec extends AnyWordSpec with Matchers with OnQtThread with GlideEnd {
   QtLayerSpec.started
 
   private val notch = 120.0
@@ -28,8 +28,8 @@ class QtWheelDistanceSpec extends AnyWordSpec with Matchers with OnQtThread {
   private val system = 2
   private val seat = 8
 
-  // past a notch's glide (a few frames)
-  private def settle(): Unit = Abi.eui_test_pump(400.0)
+  // past the turns' glide
+  private def settle(): Unit = glideEnds()
 
   // a turn handed to the window at the middle of `c`
   private def turn(c: Component, angle: Double, pixels: Double, how: Int): Unit =

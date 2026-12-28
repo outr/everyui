@@ -4304,6 +4304,28 @@ full width: what runs in the background, say, unfolding upward into its list as 
 room it takes, and it takes none while the slot is empty or what it holds is hidden. It stays on the composer at a
 phone's width and with the keyboard up, and the keys and a screen reader reach it after the transcript.
 
+### Scrolling up a long conversation (`olderAhead`, 0.1.134)
+
+What a transcript (and any `VirtualList` with `measuredRows`) does while it is scrolled up by a wheel, a finger or a
+glide, and for 0.4 seconds after (a leap of more than half its height at once, a page by the keys, is not one):
+
+- **What is being read stays where it is.** An entry above it that draws taller than it was guessed, or grows as its
+  picture or an app's component gets its size, grows up out of the view; before, it pushed down everything under it. At
+  rest and scrolled down, an entry keeps its top where it is and grows downward, as it did (a card unfolded, a reply
+  streaming in).
+- **Entries beyond the view are made one a frame** (not on the web, which makes them after the frame that shows the
+  rest). As an earlier page came in, up to four were made in one frame, half the time again of the longest. Those in
+  view are always made at once.
+- **Earlier entries are asked for sooner**: within `transcript.olderAhead` heights of the transcript (3 by default)
+  above what shows, where it was one. At rest, as a conversation opens, it is still one, so opening asks for no more
+  than it did. A page of about 100 entries that comes within a second is then there before a fast spin of the wheel
+  is; `chat.transcript.olderAhead @= 5.0` for a slower server.
+
+What is left is an entry's own cost: a very long answer (dozens of paragraphs, code blocks and tables) is made in one
+frame, however long that takes. To measure an app's own, the Qt example's `--demo=feel --late=300` (`ScrollFeelDemo`)
+says for each run of the wheel how long its frames took, how far what was under the pointer moved against how far the
+wheel asked, and how many entries each frame made.
+
 ### Reactions turned off with a reason (0.1.93)
 
 `transcript.reactionsUnavailable @= Some("Reactions are not kept in an encrypted conversation yet")` (also
@@ -10847,6 +10869,11 @@ angle, and the layer took any such distance for a touchpad's. The two editions d
 the slow edition was the one on Wayland. The layer now tells a wheel from a touchpad by where the turn came from (a
 wheel's own device, in no phase, or the system's, in a phase), not by whether it has pixels. A box of lines still scrolls
 its own words first (`TextArea.scrollChain`), by Qt's lines a notch.
+
+**The wheel's glide on Qt (0.1.134).** A notch glides by time rather than by frames, so it takes as long on a screen of
+144 frames a second as on one of 60 (it took six frames, whatever they were: 42 ms there, 100 here), and turns that
+come while one still glides join it: the scroll hears one move a frame, not one for each turn still under way (some 15
+for a high-resolution wheel spun fast). As far in all as before, and at 60 frames a second as it felt.
 
 **Scrolls inside scrolls, and a rail's thin bar, on the desktop (0.1.80).** A turn of the wheel goes to the nearest scroll
 under the pointer that can go its way, as a browser chains it: a table that scrolls sideways (a DataTable wider than its

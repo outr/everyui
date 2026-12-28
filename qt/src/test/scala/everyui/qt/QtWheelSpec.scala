@@ -16,7 +16,7 @@ import org.scalatest.wordspec.AnyWordSpec
   * names (the seat's one, a touchpad wherever the compositor offers gestures); a touchpad is told by its phase, the
   * system's source, pixels with no angle, or a device X11 names a touchpad. The app's and a scroll's own `wheelSpeed` and `touchpadSpeed` multiply those distances, a scroll's own in
   * place of the app's. Given to the layer as Qt hands it a turn (`eui_test_notch`, `eui_test_wheel`, `eui_test_turn`), on both editions. */
-class QtWheelSpec extends AnyWordSpec with Matchers with OnQtThread {
+class QtWheelSpec extends AnyWordSpec with Matchers with OnQtThread with GlideEnd {
   QtLayerSpec.started
 
   private val notch = 120.0
@@ -41,7 +41,7 @@ class QtWheelSpec extends AnyWordSpec with Matchers with OnQtThread {
   }
 
   // past a notch's glide (a few frames)
-  private def settle(): Unit = Abi.eui_test_pump(400.0)
+  private def settle(): Unit = glideEnds()
 
   "A mouse wheel's notch" should {
     "scroll a page 120 pixels as X11 gives it, its angle alone" in onPage { page =>

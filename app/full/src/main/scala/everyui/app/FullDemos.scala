@@ -97,6 +97,10 @@ object FullDemos {
       RailDemo.run()
       true
     }
+    else if (demo == "feel") {
+      ScrollFeelDemo.run()
+      true
+    }
     else if (demo == "turns") {
       TurnHeaderDemo.run()
       true

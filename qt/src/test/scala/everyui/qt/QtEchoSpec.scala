@@ -117,7 +117,7 @@ class QtEchoSpec extends AnyWordSpec with Matchers {
         app.waits(!stage.nodes.exists(_.contains("everyui"))) shouldBe true
         stage.kept("everyui").trim shouldBe ""
         stage.default("source") shouldBe "mic"
-        stage.ask("pw-metadata") should not include "everyui"
+        stage.defaults should not include "everyui"
       }
       lines.exists(_.contains("echo ended")) shouldBe false
     }

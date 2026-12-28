@@ -27,7 +27,14 @@ import everyui.window.Relaunch
   * by itself (`Relaunch.Independent`), so that the build's checks, which launch it side by side, never hand themselves
   * to another. */
 object QtApp {
+  // the CPU time this thread has had, in milliseconds, as Linux counts it (0 elsewhere)
+  private def worked(): Double =
+    try new String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get("/proc/thread-self/schedstat")), "UTF-8")
+      .split(' ').head.toDouble / 1000000.0
+    catch { case _: Throwable => 0.0 }
+
   def main(args: Array[String]): Unit = {
+    everyui.app.ScrollFeelDemo.worked = () => worked()
     val windows = args.contains("--demo=windows")
     val tray = args.contains("--demo=tray")
     // the airspace check run as a person's launch (`--auto=1`): chosen the primary as the app is, by its lock

@@ -438,12 +438,26 @@ class VirtualList[T](val items: Var[Vector[T]], val keyOf: T => String, val labe
     * wheel turning as an earlier page of a chat comes in above would otherwise have the rows jump by however much
     * taller those drew than they were guessed. */
   def scrollBy(delta: Double): Unit = {
+    // (before the place is kept, so that it is kept for the way it now goes. More than half the view at once is a
+    // leap, a page by the keys, not a scroll the eye follows: placed as `scrollTop` places it)
+    if (delta != 0.0) {
+      scrolledAt = if (math.abs(delta) * 2.0 > size.height()) VirtualList.never else VirtualList.ticks()
+      rising = delta < 0.0
+    }
     settle()
     val anchor = held
     val from = offset()
     scrollTop(from + delta)
     if (anchor.nonEmpty) held = anchor.map { case (key, dy) => (key, dy - (offset() - from)) }
   }
+  // when it was last scrolled by a wheel, a finger or a glide (`scrollBy`), and whether that was up
+  private var scrolledAt = VirtualList.never
+  private var rising = false
+  // whether it is being scrolled: by the last of them a moment ago, its next on the way
+  private def beingScrolled: Boolean = VirtualList.ticks() - scrolledAt < VirtualList.scrollRest
+  /** Whether it is being scrolled up (a wheel, a finger, a glide), what is above on its way into the view. */
+  private[everyui] def scrollingUp: Boolean = rising && beingScrolled
+
   /** Scrolled `to` pixels down, within the rows. (Where the rows showed before some were drawn at heights of their own
     * is let go: they are to show from here now.) */
   def scrollTop(to: Double): Unit = {
@@ -1410,6 +1424,11 @@ class VirtualList[T](val items: Var[Vector[T]], val keyOf: T => String, val labe
     // where the rows are as tall as each draws and the sizes are read in a batch (a chat's messages, on the web), those
     // beyond the view not made yet are made after the next frame is drawn, so the rows that show are drawn first
     val later = ownHeights && Platform.measuresInBatches && !aheadDue
+    // while it is scrolled, one row beyond the view a frame (`beyondNext`): an earlier page of a chat come in above had the
+    // rows beyond the view's edge made at once, four long answers in one frame
+    val sparing = ownHeights && !Platform.measuresInBatches && beingScrolled
+    val pick = if (!sparing || beyondTaken) -1 else nextBeyond(first, shownFirst, shownLast, near)
+    var owed = false
     // (the rows the source is to fetch are asked for even while the loading view hides them)
     val last = if (blank) -1 else near
     if (placed.exists { case (i, _) => i < first || i > last }) {
@@ -1433,6 +1452,7 @@ class VirtualList[T](val items: Var[Vector[T]], val keyOf: T => String, val labe
       placed.get(i) match {
         case Some(r) if r.standsIn == stand => ()
         case None if later && (i < shownFirst || i > shownLast) => ahead = true
+        case None if sparing && i != pick && (i < shownFirst || i > shownLast) => owed = true
         case other =>
           other.foreach(putAway)
           shuffled = true
@@ -1447,6 +1467,7 @@ class VirtualList[T](val items: Var[Vector[T]], val keyOf: T => String, val labe
     // sizes in one batch), rather than made and measured out of it at no width and made again
     if (made.nonEmpty) children ++= made.reverse
     if (ahead) makeAhead()
+    if (sparing && (owed || made.nonEmpty || pick >= 0)) beyondNext(owed)
     // a whole screen to hand items to (the first, or one jumped to), where rows are sliced: made a slice at a time
     if (sliced && !slicing && shownLast >= shownFirst &&
       (shownFirst to shownLast).forall(k => placed.get(k).forall(r => r.item() != itemAt(k)))) slicing = true
@@ -1524,6 +1545,32 @@ class VirtualList[T](val items: Var[Vector[T]], val keyOf: T => String, val labe
     node.setScrolled(offset(), furthest)
   }
 
+  // the rows beyond the view made one a frame while it is scrolled (see `place`): whether this frame has made its one,
+  // and whether more are wanted, on the frame after
+  private var beyondTaken = false
+  private var beyondOwed = false
+  private def beyondNext(owed: Boolean): Unit = {
+    if (owed) beyondOwed = true
+    if (!beyondTaken) {
+      beyondTaken = true
+      Platform.nextFrame(() => {
+        beyondTaken = false
+        if (beyondOwed) {
+          beyondOwed = false
+          refresh()
+        }
+      })
+    }
+  }
+  // the row beyond the view to be made next, -1 where all are: the nearest the way it is scrolled, then the other way
+  private def nextBeyond(first: Int, shownFirst: Int, shownLast: Int, last: Int): Int = {
+    var before = shownFirst - 1
+    while (before >= first && placed.contains(before)) before -= 1
+    var after = shownLast + 1
+    while (after <= last && placed.contains(after)) after += 1
+    if (before >= first && (rising || after > last)) before else if (after <= last) after else -1
+  }
+
   // the rows beyond the view still to be made (see `place`): after the next frame is drawn, and while they are made
   private var aheadWaiting = false
   private var aheadDue = false
@@ -1590,8 +1637,11 @@ class VirtualList[T](val items: Var[Vector[T]], val keyOf: T => String, val labe
   private var unsettled = 0
 
   // the first row that shows and how far above the top it starts, unless the rows are at their very top
+  // While it is scrolled up, the last row that starts in the view: the rows coming in are at its top, and one drawn
+  // taller than it was guessed, or whose picture comes as it does, grows up out of the view rather than pushing down
+  // everything already there, which is what is being read on the way
   private def firstShowing(): Option[(String, Double)] = if (count == 0 || offset() <= 0.0) None else {
-    val i = indexAt(offset())
+    val i = if (scrollingUp && ownHeights) indexAt(offset() + math.max(0.0, size.height() - 1.0)) else indexAt(offset())
     Some((keyAt(i), top(i) - offset()))
   }
   private var held: Option[(String, Double)] = None
@@ -2063,6 +2113,13 @@ object VirtualList {
   val scrollTick: Double = 0.03
   // how many turns a list waits for the sizes asked for to be read before it takes its rows' heights as they are
   private[list] val settleTries: Int = 8
+  /** How long after a turn of the wheel, a finger's move or a glide's step a list counts as still being scrolled, in
+    * milliseconds: longer than between the eighths of a notch turned slowly. */
+  private[list] val scrollRest: Double = 400.0
+  // when a list was last scrolled that never was, on that clock
+  private[list] val never: Double = -1000000000.0
+  /** The clock that is told by: `Platform.ticks`, which a spec may set. */
+  private[everyui] var ticks: () => Double = () => Platform.ticks()
   // how many items may change after those two lists lead with for the rest to be kept as they were (`reindex`); more
   // (a conversation switched, a page of history) and all of it is made again in one go
   private[list] val inPlace: Int = 16

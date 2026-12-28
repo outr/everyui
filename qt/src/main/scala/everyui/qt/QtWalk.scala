@@ -70,6 +70,8 @@ import everyui.render.Platform
   *   turnat:x:y:a:px:how  a turn down of angle `a` (eighths of a degree: 120 a notch, 15 a high-resolution wheel's eighth)
   *                 and `px` pixels beside it; `how` 1 in a phase, 2 from the system, 4 from a touchpad device, 8 as
   *                 Wayland hands every turn (the seat's one device, named a touchpad)
+  *   spin:x:y:a:ms:n  a high-resolution wheel spun, as Wayland hands it: `n` turns of angle `a` (15 an eighth of a notch,
+  *                 down for more than 0), one every `ms` milliseconds however long the frames take
   *   touch:x:y:x2:y2  a finger put down, moved in steps to `x2`, `y2` (a tap where none), lifted
   *   ime:pre:commit  an input method's preedit and commit for the focus, then `ime <takes> <x> <y> <w> <h>` logged: the
   *                 caret's box where its candidates go; imeoff  the composition ended with nothing committed
@@ -201,8 +203,10 @@ object QtWalk {
     () => progress.over(seconds)
   }
 
-  // what the app has logged since the walk began, for `until`
-  private val logged = scala.collection.mutable.ArrayBuffer.empty[String]
+  // what the app has logged since the walk began, for `until`: added to on whichever thread logs, and read on the
+  // drawing one, whole as it is then
+  @volatile private var logged: Vector[String] = Vector.empty
+  private def keep(line: String): Unit = synchronized { logged = logged :+ line }
   // where in it the step before this one began, and this one, for `settle`
   private var before = 0
   private var begun = 0
@@ -225,7 +229,7 @@ object QtWalk {
   private def menuSafe(menu: Boolean)(f: => Unit): Unit = if (menu) Platform.after(0.0, () => f) else f
 
   def start(steps: String): Unit = {
-    Platform.heard = line => logged += line
+    Platform.heard = keep
     val list = steps.split(';').toList.map(_.trim).filter(_.nonEmpty)
     // the first once the window is drawn, and once only (a window opened later is drawn first too)
     var begun = false
@@ -309,7 +313,7 @@ object QtWalk {
           var heard = 0
           var still = waited(quiet, 0.05)
           def look(): Unit = {
-            val now = (from until logged.size).count(i => logged(i).contains(words))
+            val now = logged.iterator.drop(from).count(_.contains(words))
             if (now != heard) {
               heard = now
               still = waited(quiet, 0.05)
@@ -425,6 +429,21 @@ object QtWalk {
         case "turnat" =>
           val n = what.split(':').map(_.toDouble)
           Abi.eui_test_window_turn(n(0), n(1), n(2), n.lift(3).getOrElse(0.0), n.lift(4).map(_.toInt).getOrElse(0))
+        case "spin" =>
+          val n = what.split(':').map(_.toDouble)
+          val began = Platform.ticks()
+          // (each timed from the first, those a long frame held back told together after it, as a hand goes on turning)
+          def turn(sent: Int): Unit = {
+            var k = sent
+            while (k < n(4).toInt && began + k * n(3) <= Platform.ticks()) {
+              Abi.eui_test_window_turn(n(0), n(1), n(2), 0.0, 8)
+              k += 1
+            }
+            if (k < n(4).toInt)
+              Platform.after(math.max(0.0, (began + k * n(3) - Platform.ticks()) / 1000.0), () => turn(k))
+          }
+          turn(0)
+          pause = n(3) * n(4) / 1000.0 + 1.5
         case "pan" =>
           val n = what.split(':').map(_.toDouble)
           Abi.eui_test_window_pan(n(0), n(1), n(2), n(3))

@@ -34,11 +34,12 @@ class FxWebGuest(pane: Pane, name: String, site: EmbedSite) extends WebGuest {
     view.setMinSize(0.0, 0.0)
     pane.getChildren.add(view)
     engine.getLoadWorker.stateProperty.addListener((_, _, state) => {
-      // a page whose channel did not run is loaded again: of two web views loading the page at once, WebKit has been
-      // seen to finish one with its parsing stopped at the channel's script
-      if (state == Worker.State.SUCCEEDED && !released && reloads < 3 && engine.executeScript("typeof everyuiEmbed") == "undefined") {
+      // a page not read to its end is loaded again: of two web views loading the page at once, WebKit most often says one
+      // is done with its reading stopped at the channel's script, and on a busy machine now and then at the one after it
+      // (Monaco's bridge: the channel there, and nobody to answer it), either way still "loading" by its own account
+      if (state == Worker.State.SUCCEEDED && !released && reloads < 3 && !whole) {
         reloads += 1
-        Platform.log("[embed " + name + "] the page loaded without its channel; loading it again")
+        Platform.log("[embed " + name + "] the page was not read to its end; loading it again")
         engine.reload()
       }
       else if (state == Worker.State.SUCCEEDED && !released) {
@@ -53,6 +54,13 @@ class FxWebGuest(pane: Pane, name: String, site: EmbedSite) extends WebGuest {
     })
     engine.load(EmbedServer.url(site) + site.page.stripPrefix("/") + "?embed=" + id)
   }
+
+  // whether the page was read to its end, its scripts all run
+  private def whole: Boolean =
+    engine.executeScript("typeof everyuiEmbed != 'undefined' && document.readyState == 'complete'") == java.lang.Boolean.TRUE
+
+  /** What `script` gives in the page, once it has loaded (a spec's look at it). */
+  private[render] def inPage(script: String): Option[AnyRef] = if (loaded) Option(engine.executeScript(script)) else None
 
   def send(message: String): Unit = if (!released) {
     if (loaded) deliver(message) else waiting = message :: waiting

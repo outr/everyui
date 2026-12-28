@@ -22,6 +22,10 @@ using namespace eui;
 namespace {
 // whether Qt's loop runs (eui_run), to which an exit asked for on another thread hands itself (beforeExit)
 std::atomic<bool> looping{false};
+#ifndef EVERYUI_EXIT_WRAPPED
+// whether the loop's thread is letting Qt go after it (from euiLoopOver to euiLoopLetGo)
+std::atomic<bool> lettingGo{false};
+#endif
 
 // The process ended where Qt is still up and cannot be let go first (its thread never comes back to end it: the program
 // ends on it, from a handler of its own; or the thread that made it is not one whose loop runs): C++'s teardown of Qt's
@@ -29,22 +33,26 @@ std::atomic<bool> looping{false};
 // Multimedia's reached for one already gone (a SIGSEGV as the process ended, every spec passed). The process ends here
 // instead, with what it was ending with, its output flushed: nothing is left to let go that the system does not take back.
 [[noreturn]] void endGuarded(int status) {
-  fprintf(stderr, "[everyui] the process ended with Qt still up (its thread never came back to end it): ended without "
+  fprintf(stderr, "[everyui] the process ended with Qt still up (its thread did not come back in time to end it): ended without "
           "Qt's own teardown\n");
   fflush(nullptr);
   _exit(status);
 }
 
-#ifdef __GLIBC__
-// At the process's exit (C's `exit`) on the JVM, whose shutdown hooks run before it (eui_exit_guard).
+#if defined(__GLIBC__) && !defined(EVERYUI_EXIT_WRAPPED)
+// At the process's exit (C's `exit`) on the JVM, whose shutdown hooks run before it (eui_exit_guard). Qt still being let
+// go as well as still up: the hook that ends the loop waits for its thread three seconds and no more, and on a machine
+// busy enough letting go took longer. Its application is no longer the layer's by then (euiQtThread is none) but still
+// being taken apart, and Qt's statics went under it (a SIGSEGV in QAccessible::removeActivationObserver as an app sent
+// SIGTERM ended).
 void exitGuarded(int status, void *) {
-  if (euiQtThread()) endGuarded(status);
+  if (lettingGo || euiQtThread()) endGuarded(status);
 }
 #endif
 }  // namespace
 
 void eui_exit_guard() {
-#ifdef __GLIBC__
+#if defined(__GLIBC__) && !defined(EVERYUI_EXIT_WRAPPED)
   on_exit(exitGuarded, nullptr);
 #endif
 }
@@ -197,6 +205,9 @@ extern "C" int __wrap_main(int argc, char **argv) { __wrap_exit(__real_main(argc
 #endif
 #else
 void eui::euiLoopStarts() { looping = true; }
-void eui::euiLoopOver() { looping = false; }
-void eui::euiLoopLetGo() {}
+void eui::euiLoopOver() {
+  lettingGo = true;
+  looping = false;
+}
+void eui::euiLoopLetGo() { lettingGo = false; }
 #endif

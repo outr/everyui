@@ -70,8 +70,13 @@ class EchoStage(dir: File) {
   def nodes: List[String] = ask("pw-cli ls Node").linesIterator.filter(_.contains("node.name = "))
     .map(_.split('"').lift(1).getOrElse("")).toList
 
+  /** What the session manager says of the defaults, a line a value. pw-metadata goes once the server has answered it, which
+    * on a busy machine may be before the session manager, whose values they are, has: it then says it found them and none
+    * of them. So it is asked again, up to twenty times, until it says some; none each time is none. */
+  def defaults: String = Iterator.continually(ask("pw-metadata")).take(20).find(_.contains("key:'default.")).getOrElse("")
+
   /** The name of the default speakers (`sink`) or microphone (`source`), "" for none. */
-  def default(kind: String): String = ask("pw-metadata").linesIterator.filter(_.contains("'default.audio." + kind + "'"))
+  def default(kind: String): String = defaults.linesIterator.filter(_.contains("'default.audio." + kind + "'"))
     .flatMap(l => "\"name\":\"([^\"]*)\"".r.findFirstMatchIn(l).map(_.group(1))).toList.lastOption.getOrElse("")
 
   /** The files the session manager keeps between runs that have `words` in them. */
