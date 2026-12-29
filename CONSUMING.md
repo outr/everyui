@@ -527,6 +527,10 @@ so nothing is left shifted once the keyboard closes. iOS Safari always puts its 
 in the visual viewport; `interactive-widget=resizes-content` asks Chrome on Android to make the window itself shorter
 instead, so it never moves the page to show the field first.
 
+Safari on an iPhone zooms in on a field whose letters are under 16 px, and stays zoomed. EveryUI adds `maximum-scale=1` to
+the page's viewport there, which stops that alone: two fingers still zoom the page. A page that says its own
+`maximum-scale` keeps it. Nothing is added on Android, where it would stop the fingers too.
+
 The Android app does the same. The window is drawn under the system bars, so the keyboard resizes nothing there, and
 `adjustResize` in the manifest has no effect. EveryUI reads the keyboard's height from the window's insets instead:
 `ui` is as tall as what the keyboard leaves showing, and `Platform.onResize` is told as the keyboard comes, goes or

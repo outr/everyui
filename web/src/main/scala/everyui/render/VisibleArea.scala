@@ -54,12 +54,25 @@ private[render] object VisibleArea {
 
   private def install(): Unit = if (!installed) {
     installed = true
+    unzoomed()
     last = height()
     dom.window.addEventListener("resize", (_: dom.Event) => changed())
     dom.window.addEventListener("scroll", (_: dom.Event) => home())
     visual.foreach { v =>
       v.addEventListener("resize", ((_: dom.Event) => changed()): js.Function1[dom.Event, Unit])
       v.addEventListener("scroll", ((_: dom.Event) => home()): js.Function1[dom.Event, Unit])
+    }
+  }
+
+  // Safari on an iPhone zooms in on a field written in letters under 16 px as it takes the keyboard, and stays so: the
+  // page cut off at its side, and held there, as a person's own zoom is. A page whose viewport says it goes no further
+  // than its own size is left as it is, and two fingers zoom it all the same there; on Android they could not, so it is
+  // said to Apple's alone, which is the one with a callout for a finger held on a link.
+  private def unzoomed(): Unit = if (WebFeatures.css("-webkit-touch-callout", "none")) {
+    val meta = dom.document.querySelector("meta[name=viewport]")
+    if (meta != null) {
+      val said = Option(meta.getAttribute("content")).getOrElse("")
+      if (!said.contains("maximum-scale")) meta.setAttribute("content", if (said.isEmpty) "maximum-scale=1" else said + ", maximum-scale=1")
     }
   }
 
