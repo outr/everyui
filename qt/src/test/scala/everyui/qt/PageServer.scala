@@ -21,6 +21,11 @@ final class PageServer(dir: File) {
   private val socket = new ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
   @volatile private var open = true
 
+  private val asked = scala.collection.mutable.HashMap.empty[String, Int]
+
+  /** How many times the file `name` has been asked of the `http:` server. */
+  def times(name: String): Int = asked.synchronized(asked.getOrElse("/" + name, 0))
+
   /** Where the `http:` server answers: `http://127.0.0.1:<port>/`. */
   val http: String = "http://127.0.0.1:" + socket.getLocalPort + "/"
 
@@ -157,6 +162,7 @@ final class PageServer(dir: File) {
       head.append(b.toChar)
     }
     val path = head.toString.linesIterator.next().split(' ').lift(1).getOrElse("/").takeWhile(c => c != '?' && c != '#')
+    asked.synchronized { asked(path) = asked.getOrElse(path, 0) + 1 }
     val file = new File(dir, path.stripPrefix("/"))
     val out = s.getOutputStream
     if (path.contains("..") || !file.isFile) out.write("HTTP/1.0 404 Not Found\r\nContent-Length: 0\r\n\r\n".getBytes("US-ASCII"))

@@ -8,7 +8,9 @@ import everyui.ui
   * showing `--src=<address>` with a bridge named `pageBridge`, for the checks of a page on Qt (QtWebViewSpec,
   * QtGuestWheelSpec). Before the source: `--sandbox=none` (nothing allowed) or its flags by commas, `--hear=1` to hear a
   * sandboxed page, `--agent=<words>`, `--clear=1`, `--download=hook` (each download logged and saved) or `keep`
-  * (logged alone). `--file=<path>` of `--type=<mime>` shows a file's bytes through `Files.source` in place of `--src`, and
+  * (logged alone). `--beside=<address>` shows another page in a view of its own beside it, sandboxed with scripts, and the
+  * source only once that has loaded (`webpage beside loaded`), for what one view's page can reach of another's
+  * (QtWebFramingSpec). `--file=<path>` of `--type=<mime>` shows a file's bytes through `Files.source` in place of `--src`, and
   * `--canplay=<types>` logs `webpage canplay <type> <in a page> <in a player> in <ms>` for each (by commas), answered at
   * once, and `webpage plays known <type> <in a page>` once the engine's own answers are in. Once the page says
   * something with `ready` in it: `--ask=<request>` asks it, and `--run=<script>` runs in it. Logs `webpage up <address>`
@@ -78,8 +80,26 @@ object WebPageDemo {
     else arg("src")
     if (!Platform.webViews()) Platform.log("webpage none")
     else {
-      view.source @= address
-      Platform.log("webpage up " + address)
+      def up(): Unit = {
+        view.source @= address
+        Platform.log("webpage up " + address)
+      }
+      if (arg("beside").isEmpty) up() else {
+        val beside = new WebView("besideBridge")
+        beside.sandbox @= Some(Set("allow-scripts"))
+        beside.position.left := view.position.left() + view.size.width() - 200.0
+        beside.position.top @= margin
+        beside.size.width @= 200.0
+        beside.size.height @= 100.0
+        ui.children += beside
+        var asked = false
+        beside.loaded.attach(l => if (l && !asked) {
+          asked = true
+          Platform.log("webpage beside loaded")
+          up()
+        })
+        beside.source @= arg("beside")
+      }
     }
   }
 }

@@ -13846,6 +13846,8 @@ What each platform honours:
   source. Heard (`hearSandboxed`), what it posts to its parent is heard, and an `ask` is posted to it, by the frame's
   document; it is lent nothing. Downloads only with "allow-downloads". Before 0.1.80 a sandboxed page kept its address's
   origin, its cookies and storage with it.
+  From 0.1.138 that document is answered to the view's own load of it alone. It holds the page's `source` whole (a token in
+  its fragment, a `data:` page's words), and before that a script of any site in any WebView of the app could read it.
   From 0.1.86 the framing document's iframe is in the theme's colour scheme (`Theme.colorScheme`), followed as it
   changes, as the web's app document is (the iframe element's scheme, not the framing document's root's: Chromium
   paints a top-level document saying `dark` on its dark base whatever the view's background), so a clear page

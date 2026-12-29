@@ -45,6 +45,7 @@
 #include <QWebEngineScriptCollection>
 #include <QWebEngineSettings>
 #include <QWebEngineUrlRequestJob>
+#include <QRandomGenerator>
 #include <QWebEngineUrlScheme>
 #include <QtWebEngineCore/qtwebenginecoreversion.h>
 #include <QWebEngineUrlSchemeHandler>
@@ -295,6 +296,7 @@ struct Guest {
   bool isTile = false;
   bool shown = false;   // (a tile: its node said shown, EUI_WEB_CALL 5, once)
   int hosted = 0;   // the host documents a sandboxed page was framed in, each at an address of its own
+  QByteArray key;   // what stands for this guest in those addresses: 128 bits of the system's randomness (`hostOf`)
   // under raster, seen through (`seeThrough`): its page clear and its picture laid over the window's own pixels, as
   // nothing of the app's is drawn over it; and, just put back under them, its picture kept over them a moment more
   // (`lifting`), until it has been drawn again on the colour it sits on
@@ -381,10 +383,26 @@ void outside(Guest *g) {
 }
 
 // the document a sandboxed page is framed in: its address, the page's scheme (`PageSchemeOpen` for an `http:` page),
-// the guest and the time it was asked, so each showing is a document of its own
+// the guest by its key, which nothing in a page can know or guess (never its number, which a page could count to), and
+// the time it was asked, so each showing is a document of its own
 QUrl hostOf(Guest *g) {
+  if (g->key.isEmpty()) {
+    quint32 random[4];
+    QRandomGenerator::system()->fillRange(random);
+    g->key = QByteArray(reinterpret_cast<const char *>(random), sizeof random).toHex();
+  }
   const QString scheme = QString::fromLatin1(g->url.startsWith("http:", Qt::CaseInsensitive) ? PageSchemeOpen : PageScheme);
-  return QUrl(QString("%1://frame/%2/%3").arg(scheme).arg(qulonglong(g->id)).arg(++g->hosted));
+  return QUrl(QString("%1://frame/%2/%3").arg(scheme, QString::fromLatin1(g->key)).arg(++g->hosted));
+}
+// the sandboxed guest whose host document is at `url`, or null
+Guest *hostedAt(const QUrl &url) {
+  const QStringList parts = url.path().split('/', Qt::SkipEmptyParts);
+  if (url.host() != "frame" || parts.size() != 2) return nullptr;
+  const QByteArray key = parts[0].toLatin1();
+  if (key.isEmpty()) return nullptr;
+  for (Guest *g : std::as_const(guests))
+    if (g->key == key) return g->sandbox & Sandboxed ? g : nullptr;
+  return nullptr;
 }
 bool isHost(const QUrl &url) { return url.scheme() == PageScheme || url.scheme() == PageSchemeOpen; }
 // what the view loads for a page: the page itself, or for a sandboxed one the document it is framed in
@@ -497,13 +515,15 @@ QByteArray hostDocument(Guest *g) {
       .toUtf8();
 }
 
-// the pages' schemes: each sandboxed page's host document, by its address (frame/<guest>/<n>)
+// the pages' schemes: each sandboxed page's host document, by its address (frame/<key>/<n>). It holds the page's own
+// address whole, or its words where it is a `data:` one, so it is answered to the layer's own load of it alone, which
+// Chromium says no one began (an address the program loads, and that loaded again): never to what a page asks for, by
+// script, in a frame or by going there, which carries the page's origin ("null" for one with none). Every profile has
+// these schemes, so without that any site's script could read what every other WebView shows.
 struct Hosts : QWebEngineUrlSchemeHandler {
   void requestStarted(QWebEngineUrlRequestJob *job) override {
-    const QUrl url = job->requestUrl();
-    const QStringList parts = url.path().split('/', Qt::SkipEmptyParts);
-    Guest *g = url.host() == "frame" && !parts.isEmpty() ? guests.value(parts[0].toULongLong()) : nullptr;
-    if (!g || !(g->sandbox & Sandboxed)) {
+    Guest *g = job->initiator().isEmpty() && job->requestMethod() == "GET" ? hostedAt(job->requestUrl()) : nullptr;
+    if (!g) {
       job->fail(QWebEngineUrlRequestJob::UrlNotFound);
       return;
     }
@@ -1447,11 +1467,12 @@ void registerScheme() {
   s.setFlags(flags);
   QWebEngineUrlScheme::registerScheme(s);
   // and the pages' schemes, a sandboxed page's host documents (`Hosts`): one secure, one not (for an `http:` page), both
-  // reaching local content (to frame a file)
+  // reaching local content (to frame a file), and neither open to a page's own requests (no CorsEnabled: XMLHttpRequest
+  // and fetch are refused before they are asked of `Hosts`)
   for (const QByteArray &name : {PageScheme, PageSchemeOpen}) {
     QWebEngineUrlScheme page(name);
     page.setSyntax(QWebEngineUrlScheme::Syntax::Host);
-    page.setFlags(QWebEngineUrlScheme::LocalAccessAllowed | QWebEngineUrlScheme::CorsEnabled |
+    page.setFlags(QWebEngineUrlScheme::LocalAccessAllowed |
                   (name == PageScheme ? QWebEngineUrlScheme::SecureScheme : QWebEngineUrlScheme::Flags()));
     QWebEngineUrlScheme::registerScheme(page);
   }
