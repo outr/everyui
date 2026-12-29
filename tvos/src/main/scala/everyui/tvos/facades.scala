@@ -367,6 +367,10 @@ class SGNode
 @native object uiWebFresh {
   def apply(node: SGNode, on: Boolean): Unit = native.value
 }
+/** The page made the first to answer a hardware keyboard's keys (`on`), or the app again where it was. */
+@native object uiWebFocus {
+  def apply(node: SGNode, on: Boolean): Unit = native.value
+}
 /** The colour scheme ("light" or "dark") sandboxed pages' framing documents are in: the theme's, put on each shown. */
 @native object uiWebScheme {
   def apply(scheme: String): Unit = native.value

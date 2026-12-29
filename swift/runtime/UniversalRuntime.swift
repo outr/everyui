@@ -2791,6 +2791,8 @@ func webFileType(_ path: String) -> String {
 final class WebPage: WKWebView, WKNavigationDelegate, WKUIDelegate {
     /// The one made ready by WebView.prewarm, for the next page to take.
     static var spare: WebPage? = nil
+    /// The page the app gave the keyboard (uiWebFocus), while it has it.
+    static weak var keyed: WebPage? = nil
     /// Every page alive, whose handlers are roots of the collector (uiHooks) while it is.
     static let live = NSHashTable<WebPage>.weakObjects()
     /// The colour scheme ("light" or "dark") a sandboxed page's framing document is in: the theme's (uiWebScheme), as
@@ -3112,8 +3114,32 @@ final class WebPage: WKWebView, WKNavigationDelegate, WKUIDelegate {
     }
 
     /// Heard no more, its page stopped and left on about:blank, and taken off the screen: the app is done with it.
+    /// A hardware keyboard's keys given to the page, its view the first to answer them, and a sandboxed page's frame
+    /// focused in its framing document. WebKit puts the keyboard on the screen up only for a field touched in the page.
+    func takeKeys() {
+        if released || window == nil || !becomeFirstResponder() { return }
+        WebPage.keyed = self
+        if sandboxed {
+            evaluateJavaScript("(function () { var f = document.querySelector('iframe'); if (f) f.focus(); })()",
+                               completionHandler: nil)
+        }
+    }
+
+    /// The keys the app gave a page the root's controller's again, or a field's that has the keyboard by now.
+    static func keysBack() {
+        if keyed == nil { return }
+        keyed = nil
+        if FieldBox.editingNow == nil { _ = UI.root?.window?.rootViewController?.becomeFirstResponder() }
+    }
+
+    /// A touch on `view`, the app's to hear: outside the page the app gave the keys, it takes them back.
+    static func touched(_ view: UIView?) {
+        if let page = keyed, view?.isDescendant(of: page) != true { keysBack() }
+    }
+
     func release() {
         if released { return }
+        if WebPage.keyed === self { WebPage.keysBack() }
         released = true
         loadedTo = .vNull
         heard = .vNull
@@ -3302,6 +3328,17 @@ func uiWebStopAt(_ node: V, _ on: V, _ f: V) -> V {
 
 func uiWebFresh(_ node: V, _ on: V) -> V { (view(node) as? WebPage)?.fresh(rtB(on)); return .vNull }
 
+/// The page given the keyboard (`on`), or the app again where it was given (WebView.focusPage).
+func uiWebFocus(_ node: V, _ on: V) -> V {
+    if let page = webPage(node) {
+        if rtB(on) { page.takeKeys() } else if WebPage.keyed === page { WebPage.keysBack() }
+    }
+    return .vNull
+}
+
+/// Whether a page has the keys the app gave it.
+func webHasKeys() -> Bool { WebPage.keyed != nil }
+
 /// The colour scheme sandboxed pages' framing documents are in ("dark", else "light"), put on each shown now.
 func uiWebScheme(_ scheme: V) -> V {
     let now = rtS(scheme) == "dark" ? "dark" : "light"
@@ -3353,6 +3390,8 @@ func uiWebOnLoaded(_ node: V, _ f: V) -> V { .vNull }
 func uiWebOnAddress(_ node: V, _ f: V) -> V { .vNull }
 func uiWebStopAt(_ node: V, _ on: V, _ f: V) -> V { .vNull }
 func uiWebFresh(_ node: V, _ on: V) -> V { .vNull }
+func uiWebFocus(_ node: V, _ on: V) -> V { .vNull }
+func webHasKeys() -> Bool { false }
 func uiWebScheme(_ scheme: V) -> V { .vNull }
 func uiWebRun(_ node: V, _ script: V) -> V { .vNull }
 func uiWebAsk(_ node: V, _ id: V, _ request: V) -> V { .vBool(false) }
@@ -3610,14 +3649,14 @@ final class FieldBox: UIView, UITextFieldDelegate, UITextViewDelegate {
     }
 
     /// The keyboard gone: its touches the app's again, the app told, and a hardware keyboard's presses the root's
-    /// controller's again (the first responder they come to), unless another field has the keyboard now.
+    /// controller's again (the first responder they come to), unless another field, or a page, has the keyboard now.
     func ended() {
         editing = false
         editor.isUserInteractionEnabled = false
         if FieldBox.editingNow === self { FieldBox.editingNow = nil }
         if rtIsFn(done) { RtGuard("a field's keyboard", done, []) }
         DispatchQueue.main.async {
-            if FieldBox.editingNow == nil, let c = UI.root?.window?.rootViewController, !c.isFirstResponder {
+            if FieldBox.editingNow == nil, !webHasKeys(), let c = UI.root?.window?.rootViewController, !c.isFirstResponder {
                 _ = c.becomeFirstResponder()
             }
         }

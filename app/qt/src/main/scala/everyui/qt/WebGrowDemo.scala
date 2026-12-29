@@ -1,6 +1,6 @@
 package everyui.qt
 
-import everyui.component.{Container, ScrollContainer, WebView}
+import everyui.component.{Container, ScrollContainer, TextInput, WebView}
 import everyui.render.Platform
 import everyui.ui
 
@@ -26,7 +26,10 @@ import everyui.ui
   * logging `webgrow dropped <1 where it had one>`. F4 takes the view's box out of the window and puts it back a quarter of
   * a second later, as an app does a tab's, logging `webgrow out` and `webgrow back`; F3 in one turn, logging `webgrow again`. `--second=<address>` puts another page, 200 by 80, in a view of its
   * own at 300, 20 over the band, logging `webgrow second heard <words>` for what it says. Logs `webgrow keyboard
-  * <first|second|none>` as the page that has the keyboard changes (`WebView.focusedPage`). */
+  * <first|second|none>` as the page that has the keyboard changes (`WebView.focusedPage`). `--field=1`
+  * puts a field 240 wide at 20, 20 over the band, logging `webgrow field <words>` as they change; F2 gives
+  * the first page the keyboard and F12 the second (`WebView.focusPage`), logging `webgrow asked <first|second> <true|false>`; `--give=1` asks it for the first before
+  * its page is given it. */
 object WebGrowDemo {
   val top: Double = 120.0
   val margin: Double = 20.0
@@ -135,7 +138,19 @@ object WebGrowDemo {
       second.hear(words => Platform.log("webgrow second heard " + words))
       second.source @= arg("second")
       ui.children += second
+      everyui.keymap.Keymap.global.add("webgrow.second", "Second", everyui.keymap.Chord.parse("F12")) {
+        Platform.log("webgrow asked second " + second.focusPage())
+      }
     }
+    if (arg("field") == "1") {
+      val field = new TextInput("Field", width = 240.0)
+      field.position.left @= 20.0
+      field.position.top @= 20.0
+      field.value.attach(words => Platform.log("webgrow field " + words))
+      ui.children += field
+    }
+    def give(): Unit = Platform.log("webgrow asked first " + view.focusPage())
+    everyui.keymap.Keymap.global.add("webgrow.first", "First", everyui.keymap.Chord.parse("F2"))(give())
     WebView.focusedPage.attach(page => Platform.log("webgrow keyboard " +
       page.map(p => if (p eq view) "first" else "second").getOrElse("none")))
     view.clear @= arg("clear") == "1"
@@ -171,6 +186,7 @@ object WebGrowDemo {
     }
     if (!Platform.webViews()) Platform.log("webgrow none")
     else {
+      if (arg("give") == "1") give()
       view.source @= arg("src")
       Platform.log("webgrow up " + arg("src"))
     }

@@ -226,6 +226,9 @@ class RenderNode(val sg: SGNode) {
   // whether its page has the keyboard (WebView.focusedPage): not said by iOS's WebKit view, and no page on an Apple TV
   def onWebFocus(f: () => Unit): Unit = ()
   def webHasFocus(): Boolean = false
+  /** Whether its page can be given a keyboard's keys (WebView.focusPage), and them given or taken back. */
+  def webTakesFocus(): Boolean = uiWebViews()
+  def focusWeb(on: Boolean): Unit = uiWebFocus(sg, on)
   /** Asked of each address the page is about to go to: true, and it does not (WebView.stopAt). */
   def setWebStopAt(f: Option[String => Boolean]): Unit = uiWebStopAt(sg, f.nonEmpty, f.getOrElse((_: String) => false))
   /** The page in a data store of its own, never written to the disk (WebView.fresh); WebKit always has one to give. */

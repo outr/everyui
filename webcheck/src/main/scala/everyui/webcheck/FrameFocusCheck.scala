@@ -9,8 +9,9 @@ import java.nio.file.Paths
   * own mouse and keys: the call page's `?case=frames` (`sbt callPage/callBundle`), two sandboxed pages beside a field. A
   * press in a page says it, one in the field none; from one page straight to the other the browser tells the app
   * nothing, and it is said as the pointer comes back over the app's page; the tab left for another is none, and the page
-  * again as it is back; and a view hidden, or taken apart, while its page has the keyboard is none. Exits 1 where a check
-  * fails.
+  * again as it is back; and a view hidden, or taken apart, while its page has the keyboard is none.
+  * And the page given the keyboard by the app (`WebView.focusPage`), never pressed itself: from a press on a box of the
+  * app's, and from the field as it is typed in, the keys typed after it the page's. Exits 1 where a check fails.
   *
   *   FrameFocusCheck <page dir> [--chrome <binary>]
   */
@@ -57,6 +58,21 @@ object FrameFocusCheck extends RapidApp {
         ready <- logged("frames page ready")
         _ = check("both pages were shown", ready)
         field <- middle("input", 0)
+        // (the box right of the field, before either page has been pressed)
+        _ <- click((490.0, 40.0))
+        _ <- now("given by a press on the app's own, the page says it", "a")
+        given1 <- DevTools.until(key("m").map(_ => lines.exists(_.contains("frames a key m"))), 30.0)(identity)
+        _ = check("and the keys typed then are its", given1)
+        _ <- click(field)
+        _ <- now("the field pressed, none", "none")
+        _ <- b.send("Input.insertText", obj("text" -> str("g")))
+        _ <- now("given from the field typed in, the page again", "a")
+        given2 <- DevTools.until(key("n").map(_ => lines.exists(_.contains("frames a key n"))), 30.0)(identity)
+        _ = check("and the keys typed then are its, not the field's", given2)
+        words <- b.value("return document.querySelector('input').value;")
+        _ = check("the field has only what was typed in it (" + words.asString + ")", words.asString == "g")
+        _ <- click(field)
+        _ <- now("the field pressed again, none", "none")
         first <- middle("iframe", 0)
         second <- middle("iframe", 1)
         _ <- click(first)

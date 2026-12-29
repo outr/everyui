@@ -93,6 +93,7 @@ final class RootViewController: UIViewController {
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         guard following == nil, let touch = touches.first else { return }
         following = touch
+        WebPage.touched(touch.view)
         pressed(touch, event)
         uiTouch("down", at(touch), touch.type != .indirectPointer)
     }

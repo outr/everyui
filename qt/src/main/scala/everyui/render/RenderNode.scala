@@ -232,6 +232,9 @@ class RenderNode(val sg: Long, val kind: Int) {
   // whether its page has the keyboard (WebView.focusedPage), told as the engine's view takes the focus or loses it
   def onWebFocus(f: () => Unit): Unit = webPage.foreach(_.onFocus(f))
   def webHasFocus(): Boolean = webPage.exists(_.focused)
+  // the page given the keyboard (WebView.focusPage); Qt takes it back itself, as its focus moves or a press is elsewhere
+  def webTakesFocus(): Boolean = webPage.nonEmpty
+  def focusWeb(on: Boolean): Unit = if (on) webPage.foreach(_.focus())
   def setWebStopAt(f: Option[String => Boolean]): Unit = webPage.foreach(_.stopAt(f))
   // (Qt WebEngine always has a profile to give: `refused` is never told)
   def setWebFresh(on: Boolean, refused: String => Unit): Unit = webPage.foreach(_.fresh(on))

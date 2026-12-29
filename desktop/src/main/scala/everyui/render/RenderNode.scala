@@ -1308,6 +1308,9 @@ class RenderNode(val fx: Node) {
   // onEmbedFocus)
   def onWebFocus(f: () => Unit): Unit = ()
   def webHasFocus(): Boolean = false
+  // nor to be given it (WebView.focusPage)
+  def webTakesFocus(): Boolean = false
+  def focusWeb(on: Boolean): Unit = ()
   def setWebStopAt(f: Option[String => Boolean]): Unit = ()
   def setWebFresh(on: Boolean, refused: String => Unit): Unit = ()
   // ---- a rich document's editing surface: none here yet (Platform.richEditing); the editor edits its Markdown ----

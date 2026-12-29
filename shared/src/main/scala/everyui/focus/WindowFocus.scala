@@ -34,6 +34,7 @@ final class WindowFocus private[everyui] (val window: Window) {
   private[everyui] def listen(): Unit = {
     focused.attach { now =>
       moves += 1
+      if (now.nonEmpty) landings += 1
       marked.foreach { c =>
         c.focusedNow @= false
         if (c.showsFocus) c.focusShownNow @= false
@@ -84,7 +85,9 @@ final class WindowFocus private[everyui] (val window: Window) {
 
   // how many times the focus has moved, to know whether a press or a key moved it
   private var moves = 0
-
+  // and how many of those were onto something, or clicks on what had it already, to know whether anything took it
+  // meanwhile (WebView.focusPage)
+  private[everyui] var landings = 0
 
   // the press going on, where a pointer is used: where it went down, how many moves the focus had made by then, and
   // whether a click took it (focused what it landed on, or let the focus go)
@@ -143,6 +146,7 @@ final class WindowFocus private[everyui] (val window: Window) {
     * to the field written in). */
   private[everyui] def clicked(c: Component, takes: Boolean): Unit = {
     pressTaken = true
+    if (focused().exists(_ eq c)) landings += 1
     if (!takes && !focused().exists(_ eq c) && confined.isEmpty) {
       val had = focused()
       focused @= None

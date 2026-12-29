@@ -65,6 +65,7 @@ class WebView(bridge: String, supplied: RenderNode = null)
   this.node.onWebLoaded(() => {
     drew @= true
     done @= true
+    giveKeys()
   })
 
   private val at: Var[String] = own(Var(""))
@@ -85,7 +86,8 @@ class WebView(bridge: String, supplied: RenderNode = null)
     at @= url
   })
 
-  // whether `WebView.focusedPage` is this, and whether `isActive` is followed for it: from the first focus on
+  // whether `WebView.focusedPage` is this, and whether `isActive` is followed for it: from the first focus on, or the
+  // first `focusPage`
   private val keyed: Var[Boolean] = own(Var(false))
   private var followed: Boolean = false
   /** Whether its page has the keyboard: whether it is the one `WebView.focusedPage` says, which says what that means and
@@ -93,19 +95,21 @@ class WebView(bridge: String, supplied: RenderNode = null)
     * nowhere. (0.1.126) */
   val pageFocused: Val[Boolean] = own(Val(keyed()))
   this.node.onWebFocus(() => keysLooked())
-  onDispose(() => keysLooked())
+  onDispose(() => {
+    keysLooked()
+    letKeysGo()
+  })
 
   // the platform asked whether the page has the keyboard, as it says that may have changed, and as the view comes on
   // the screen, leaves it or is taken apart: one out of sight has none, whatever the platform's focus is left on
   private def keysLooked(): Unit = {
     val told = !takenApart && this.node.webHasFocus()
-    if (told && !followed) {
-      followed = true
-      follow(isActive, (_: Boolean) => keysLooked())
-    }
+    if (told) followSight()
     val has = told && isActive.get
     if (has != keyed.get) {
       if (has) {
+        // (whichever page was waiting to be given it: this one, or one the person did not wait for)
+        WebView.wanting = None
         WebView.withKeyboard.get.foreach(v => v.keysGone())
         keyed @= true
         // (what heard that may have hidden the view, or taken it apart)
@@ -119,6 +123,85 @@ class WebView(bridge: String, supplied: RenderNode = null)
 
   // the keyboard is another view's page's now
   private def keysGone(): Unit = keyed @= false
+
+  private def followSight(): Unit = if (!followed) {
+    followed = true
+    follow(isActive, (on: Boolean) => {
+      keysLooked()
+      // (on a turn of its own, once the platform shows it)
+      if (on) {
+        if (wanted) everyui.render.Platform.later(() => giveKeys())
+      }
+      // (the app itself left for another keeps what it had for when it is back)
+      else if (everyui.render.Platform.windowFocused()) letKeysGo()
+    })
+  }
+
+  /** Give its page the keyboard, after a press of the person's in the app: what they type next is the page's, as after a
+    * press in it, and `pageFocused` says so. A page of another origin, or a sandboxed one, cannot take it by itself.
+    * {{{
+    *   showHere.event.click.attach(_ => web.focusPage())
+    * }}}
+    * True where the page has it or will: before the view is on the screen, or before its page has `loaded`, it is given
+    * as soon as both are so, unless meanwhile the app's focus goes to something, another view's page has the keyboard or
+    * is asked for it, or the view is hidden or taken apart. EveryUI's own focus is let go of as it is given (a field
+    * typed in no longer is, and not before), and as with `focus()` a page behind an open dialog, or outside where the
+    * focus is confined, is not given it; nor is a `problem`'s words. Asked again, it is given again, which changes nothing
+    * where the page has it.
+    *
+    * False, and nothing done, once the view is taken apart, where no engine shows a page (the JavaFX desktop, a Roku, an
+    * Apple TV, a Qt app built without everyui-qt-web), and wherever a remote moves the focus, whose keys a page would
+    * swallow with no way back. On Android and iOS the page has a keyboard's keys, while the keyboard on the screen comes
+    * only as the person touches a field in the page; iOS does not say the page has it (`pageFocused` stays false).
+    * CONSUMING.md, "Giving a page the keyboard". (0.1.140) */
+  def focusPage(): Boolean = {
+    val can = !takenApart && !everyui.render.Platform.remoteNavigation() && this.node.webTakesFocus()
+    if (can) {
+      askedOf = window.focus
+      askedAt = askedOf.landings
+      WebView.wanting = Some(this)
+      followSight()
+      giveKeys()
+    }
+    can
+  }
+
+  // the focus as `focusPage` was last asked: the window's, and how often it had landed on something
+  private var askedOf: everyui.focus.WindowFocus = null
+  private var askedAt: Int = 0
+  // while the page has been given the keyboard: what stops hearing the app's focus, which takes it back
+  private var lent: () => Unit = null
+
+  private def wanted: Boolean = WebView.wanting.exists(_ eq this)
+
+  // the page given the keyboard it was asked for, once it is on the screen and has loaded
+  private def giveKeys(): Unit = if (wanted && !takenApart && isActive.get && done.get) {
+    WebView.wanting = None
+    val elsewhere = askedOf.landings != askedAt
+    val layer = window.focus
+    if (!elsewhere && troubled.get.isEmpty && layer.admits(this) && !Modal.hides(this)) {
+      if (layer.focused.get.nonEmpty) layer.focused @= None
+      if (lent == null) {
+        val heard = layer.focused.attach(now => if (now.nonEmpty) takeKeysBack())
+        lent = () => layer.focused.reactions -= heard
+      }
+      this.node.focusWeb(true)
+    }
+  }
+
+  // the app's focus is on something, or the page is out of sight: the keys the app's again, where the platform does not
+  // see to that itself
+  private def takeKeysBack(): Unit = if (lent != null) {
+    val stop = lent
+    lent = null
+    stop()
+    this.node.focusWeb(false)
+  }
+
+  private def letKeysGo(): Unit = {
+    if (wanted) WebView.wanting = None
+    takeKeysBack()
+  }
 
   // What the view shows behind its page where it is not `clear`: the theme's background until the page has painted, so
   // a view waiting on a page that is slow to come is the app's own ground and not a black hole, following the theme as
@@ -295,6 +378,8 @@ object WebView {
   @volatile var largestSource: Long = 256L * 1024L * 1024L
 
   private val withKeyboard: Var[Option[WebView]] = Var(None)
+  // the view whose page is to have the keyboard once it can (`focusPage`)
+  private var wanting: Option[WebView] = None
   /** The view whose page has the keyboard, None where none has: the person pressed in the page, or is typing in it, and
     * the app hears neither (`Focus.activity` does not change, and `Platform.onBlur` says nothing, the window being still
     * theirs). What an app asks before it puts something in front of them. None as well while the app's window has not the
@@ -307,10 +392,10 @@ object WebView {
     * comes back over it: the focus going straight from its frame to another's (the first is said meanwhile), and the
     * browser's window left for another while the page is focused (it is said still: ask `Platform.windowFocused()` too,
     * which is true to the moment). On Qt it is Qt WebEngine's view having the focus. On Android a WebView's page is never
-    * given the keys, which are the app's, so it is None unless an app makes the platform's view focusable itself. Always
-    * None on iOS, whose WebKit view does not say, and where no engine shows a page: the JavaFX desktop, a Roku, an Apple
-    * TV, a Qt app built without everyui-qt-web. An `Embed`'s guest is not a WebView: its focus is EveryUI's (`Focus`).
-    * (0.1.126) */
+    * given the keys, which are the app's, so it is None unless the app gives it them (`focusPage`), or makes the
+    * platform's view focusable itself. Always None on iOS, whose WebKit view does not say, and where no engine shows a
+    * page: the JavaFX desktop, a Roku, an Apple TV, a Qt app built without everyui-qt-web. An `Embed`'s guest is not a
+    * WebView: its focus is EveryUI's (`Focus`). (0.1.126) */
   val focusedPage: Val[Option[WebView]] = withKeyboard
 
   /** Whether what is behind a view shows through it where its page is translucent (`clear`, and the page's own ground

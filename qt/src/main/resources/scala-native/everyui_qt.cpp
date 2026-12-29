@@ -1834,7 +1834,9 @@ bool inEmbed(QWidget *w);
 // page where a focused frame is hidden. Left to it, Qt hands them to the next widget that takes any: another page
 void takeKeysFrom(QWidget *hiding, uint64_t id) {
   QWidget *had = hiding->window()->focusWidget();
-  if (!had || !inEmbed(had) || (had != hiding && !hiding->isAncestorOf(had))) return;
+  // (under quick the keys are its embed's node's, as `euiGuest` says)
+  const bool guest = had && (inEmbed(had) || had->property("euiGuest").isValid());
+  if (!guest || (had != hiding && !hiding->isAncestorOf(had))) return;
   if (Win *w = winOf(id); w && node(w->root) && node(w->root)->widget != hiding)
     node(w->root)->widget->setFocus(Qt::OtherFocusReason);
 }

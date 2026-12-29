@@ -10664,6 +10664,8 @@ against the system's Qt with embeds checks it has them (`everyuiQtCheck`, and `e
   with nothing to draw, which should not be, is said too ("... with no picture"). A view hidden by `visible` keeps
   its picture and always has. An app that lays an embed out a pixel smaller to have it drawn as it is shown needs that
   no more on the Qt desktop.
+  **A page slow to load (0.1.140).** A WebView's page that has not loaded five seconds after it was asked for is said on
+  stderr ("a web page (page, 412) has not loaded 5 s after ..."), its address left out, and said again once it has.
   `EVERYUI_WEB_PICTURES=unchecked` in the app's environment turns the looking and the copying off, and nothing else. On
   any version `QT_WAYLAND_FRAME_CALLBACK_TIMEOUT=0`, Qt's own setting, has it wait for the frame rather than take the
   window for hidden: the pictures stay, and a window covered is not known to be.
@@ -13800,9 +13802,38 @@ hidden, leaves the window or is taken apart. Going from one page to another it m
   from its frame to another's (the first is said meanwhile), and the browser's window left for another while the page is
   focused. For the second ask `Platform.windowFocused()` as well, which is true to the moment.
 - **Qt** (with everyui-qt-web): Qt WebEngine's view has the focus.
-- **Android**: always None as EveryUI makes the view, since the keys are the app's and a page is not given them; an app
-  that makes the platform's view focusable itself has it said.
+- **Android**: always None as EveryUI makes the view, since the keys are the app's and a page is not given them, unless by
+  `focusPage` (below); an app that makes the platform's view focusable itself has it said.
 - **iOS**: always None, as WebKit's view does not say. The JavaFX desktop, a Roku and an Apple TV show no page: None.
+
+**Giving a page the keyboard (0.1.140).** A page of another origin cannot take the keyboard by itself: its
+`window.focus()` is refused until the person has pressed in it. So where a press in the app itself is what brings a page
+up to be typed in, the app gives it:
+
+```scala
+showHere.event.click.attach { _ =>
+  web.source @= address
+  web.focusPage()
+}
+```
+
+It is given once the view is on the screen and its page has loaded (`loaded`), and not at all where meanwhile the app's
+focus goes to something, another page has the keyboard or is asked for it, or the view is hidden or taken apart. A field
+of the app's typed in keeps the keyboard until then, and lets go of it as the page is given it. A page behind an open
+dialog is not given it, as `focus()` gives nothing there. Call it as a click is heard, not as the pointer goes down: the
+platform moves its focus with the press itself, after that. It answers false, and does nothing, where it never can.
+
+- **Web**: the view's frame is focused, whatever its page's origin or sandbox.
+- **Qt** (with everyui-qt-web): Qt WebEngine's view is focused, and a sandboxed page's own frame in it.
+- **Android** (a phone or a tablet): the page's view takes the keys for as long as it has the focus, and is as it was
+  after: the app has them back as its own focus goes to something, as a touch lands outside the page, and as the view is
+  hidden. As on Qt the app hears each key first, so its shortcuts still run, and Back is its own. The keyboard on the
+  screen comes only as the person touches a field in the page.
+- **iOS**: a hardware keyboard's keys go to the page, until the app's focus goes to something or a touch lands outside
+  it. WebKit puts the keyboard on the screen up only for a field the person touches, and does not say the page has the
+  keys, so `pageFocused` stays false.
+- **False**: a television (wherever a remote moves the focus: a page would swallow the remote's keys, with no way back),
+  and where no page is shown (the JavaFX desktop, a Roku, a Qt app built without everyui-qt-web).
 
 `sandbox` (`Prop[Option[Set[String]]]`, `None` by default: no sandbox, as before) keeps a page apart from the app, as
 an iframe's `sandbox` attribute does: `Some(flags)` allows only the iframe flags it names, `Some(Set())` nothing. Set

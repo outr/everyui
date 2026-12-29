@@ -27,6 +27,8 @@ trait WebPage {
   def onFocus(f: () => Unit): Unit
   /** Whether it has it now. */
   def focused: Boolean
+  /** The page given the keyboard, as a press in it gives it (WebView.focusPage). */
+  def focus(): Unit
   /** Asked of each navigation of its top document before it is made, true for one the app takes (WebView.stopAt). */
   def stopAt(f: Option[String => Boolean]): Unit
   /** The page in a profile of its own, in memory and gone after it (WebView.fresh), or in the shared one. */

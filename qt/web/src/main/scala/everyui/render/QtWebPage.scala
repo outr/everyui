@@ -127,6 +127,8 @@ class QtWebPage(node: RenderNode, bridge: String) extends WebPage {
 
   def focused: Boolean = keyed
 
+  def focus(): Unit = if (!released) WebAbi.eui_web_focus(node.sg, 1)
+
   def stopAt(f: Option[String => Boolean]): Unit = if (!released) {
     Host.onNodeAsked(node.sg, Ids.WebAsk, url => !released && f.exists(stop => stop(url)))
     WebAbi.eui_web_asks(node.sg, if (f.isEmpty) 0 else 1)

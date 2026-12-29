@@ -4781,6 +4781,8 @@ bodies, dashboards and the pages a terminal opens "In Voidcraft":
 - **Read by a reader.** The page is a web document under the WebView's box, as an embed's is (the same view).
 - **Its focus (0.1.126).** `EUI_WEB_FOCUS`, told of a page as of an embed's guest, is `WebView.focusedPage`
   (QtWebFocusedSpec); the web looks at `activeElement` as the focus may have moved (`FrameFocus`), never on a timer.
+  Given by the app (`WebView.focusPage`, 0.1.140) by `eui_web_focus`, as an embed's, a sandboxed page's frame focused in
+  its host each time; the waiting (for the view to show and its page to load) is the shared WebView's.
 - Checked: QtWebViewSpec (both editions, both renderers; pages served on 127.0.0.1 by a server of the spec's own and
   by `openssl s_server` with a certificate made for the run, taken with `--ignore-certificate-errors` for the spec's
   app alone): each kind of source, `run`, the profile kept across two runs, the new window and its refusal, a sandboxed

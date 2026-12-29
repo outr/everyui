@@ -60,6 +60,9 @@ object FrameFocus {
     window.addEventListener("blur", moved)
   }
 
+  /** A frame was given the focus by the app (`WebFrame.focus`): looked at, whatever the browser says of it. */
+  def placed(): Unit = soon()
+
   private def soon(after: Double = 0.0): Unit = if (!asked && (held || frames.nonEmpty)) {
     asked = true
     dom.window.setTimeout(() => {

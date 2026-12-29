@@ -263,6 +263,10 @@ struct Follow;
 struct Kept;
 
 // a guest: its view and page once its node has been shown (none until then), what it loads, and what waits for it
+// how long a page may take to load before it is said (ms)
+constexpr int slowLoad = 5000;
+QByteArray timeOfDay();
+
 struct Guest {
   uint64_t id = 0;
   QWebEngineView *view = nullptr;
@@ -311,6 +315,10 @@ struct Guest {
   bool fresh = false;
   QWebEngineProfile *profile = nullptr;
   QQuickWebEngineProfile *quickProfile = nullptr;
+  // since its page was asked for, which of its loads that was, and whether it was said to be long (`showPage`)
+  QElapsedTimer asked;
+  int shows = 0;
+  bool slow = false;
 };
 QHash<uint64_t, Guest *> guests;
 const QString &markOf(uint64_t id) {
@@ -1120,16 +1128,21 @@ void runApp(Guest *g, const QString &js) {
 // blurred as it was pressed, and its selection drawn inactive until a second press (QtWebSelectionSpec, under either
 // renderer). So the host, told the guest has the keys (`framed`, in the app's world), hands its frame's focus back to
 // the page's whenever its own frame takes it, until a press away (`blurPage`) says otherwise; and focuses the page's at
-// once where it has the focus now. (Its frame's window focused, not its element: the host may still name the element its
-// focused one as its own frame takes the focus back, and a focused window's focus is no change.)
+// once, whether or not its own document says it has the focus: a page never pressed can be focused as a whole with none
+// of its frames so, and nothing says that, `document.hasFocus()` false and no `focus` to come. (Its frame's window
+// focused, not its element: the host may still name the element its focused one as its own frame takes the focus back,
+// and a focused window's focus is no change.) Once as it is told and
+// again a turn after: Chromium lets a focus given while it is giving one go by, and as a page never pressed was given the
+// keys (`eui_web_focus`) the host's frame took them a second time, after its page's had, and the first key was lost
 void focusPage(Guest *g) {
   if (!g->isPage || !(g->sandbox & Sandboxed)) return;
   runApp(g, QStringLiteral(
                 "(function () { window.framed = true; "
                 "function into() { var f = document.querySelector('iframe'); "
                 "if (window.framed && f && f.contentWindow) f.contentWindow.focus(); } "
-                "if (!window.framing) { window.framing = true; addEventListener('focus', into); } "
-                "if (document.hasFocus()) into(); })()"));
+                "function twice() { into(); setTimeout(into, 0); } "
+                "if (!window.framing) { window.framing = true; addEventListener('focus', twice); } "
+                "twice(); })()"));
 }
 
 // A first press in a sandboxed page's frame focused the frame and was then blurred (QtWebSelectionSpec, real presses as
@@ -1199,6 +1212,15 @@ QWebEngineScript pressScript() {
 // focus comes into the guest again (`focusPage`)
 void unframed(Guest *g) {
   if (g->isPage && (g->sandbox & Sandboxed)) runApp(g, QStringLiteral("window.framed = false"));
+}
+
+// The item in a guest's `view` that Chromium takes the keys through, the view itself where it has none yet. Given them by
+// name: the view's own focus goes to whichever in it last had it, and one let go of (`letGoItem`) has none, the view then
+// holding keys its page never hears
+QQuickItem *keyed(QQuickItem *view) {
+  for (QQuickItem *k : view->childItems())
+    if (k->activeFocusOnTab() && k->inherits("QtWebEngineCore::RenderWidgetHostViewQtDelegateItem")) return k;
+  return view;
 }
 
 // the quick renderer's guest `g`'s item no longer the focus, if it was: the focus let go along its chain up to its
@@ -2445,6 +2467,11 @@ void loaded(uint64_t id, bool ok) {
     if (asked) emitEvent(id, EUI_WEB_MESSAGE, 4, 0, &said);
   } else run(QString::fromUtf8(connect));
   k->loaded = true;
+  if (k->slow) {
+    k->slow = false;
+    fprintf(stderr, "[everyui] %s a web page (%s, %llu) has loaded, %lld ms after it was asked for\n", timeOfDay().constData(),
+            qPrintable(k->name), (unsigned long long)id, (long long)k->asked.elapsed());
+  }
   keepSeen(id);
   for (const QString &js : k->waiting) run(js);
   k->waiting.clear();
@@ -2638,7 +2665,18 @@ bool makeQuick(uint64_t id, Guest *g, View *v) {
     if (Guest *k = guests.value(id); k && k->item) keep(k);
   });
   keep(g);
-  QObject::connect(g->item, &QQuickItem::visibleChanged, g->item, [id] { keepSeen(id); });
+  QObject::connect(g->item, &QQuickItem::visibleChanged, g->item, [id] {
+    keepSeen(id);
+    // Hidden, it keeps no place for the keys: Qt Quick has each item keep its own (`focus`), and gave them back to it as it
+    // was shown again, from a field pressed meanwhile. On a turn of its own, once Qt Quick is done with the hiding
+    if (Guest *k = guests.value(id); k && k->item && !k->item->isVisible())
+      QTimer::singleShot(0, k->item, [item = k->item] {
+        QQuickItem *root = item->window() ? item->window()->contentItem() : nullptr;
+        if (!item->isVisible())
+          for (QQuickItem *i = keyed(item); i && i != root; i = i->parentItem())
+            if (i->hasFocus()) i->setFocus(false);
+      });
+  });
   QObject::connect(g->item, &QQuickItem::heightChanged, g->item, [id] { keepSeen(id); });
   // the focus coming into the guest (a click in it) or leaving it said, and the keys then its embed's node's (the
   // layer hands them on to the guest)
@@ -2672,6 +2710,17 @@ bool makeQuick(uint64_t id, Guest *g, View *v) {
 void showPage(Guest *g) {
   if (g->url.isEmpty()) return;
   g->loaded = false;
+  // said where it is long about it, and again as it has loaded (`loaded`): nothing told a page slow to start on a busy
+  // machine from one that never would (Voidcraft's mail, an empty white box, 2026-12-29). Its address is not said
+  g->asked.start();
+  g->slow = false;
+  QTimer::singleShot(slowLoad, qApp, [id = g->id, n = ++g->shows] {
+    Guest *k = guests.value(id);
+    if (!k || k->shows != n || k->loaded) return;
+    k->slow = true;
+    fprintf(stderr, "[everyui] %s a web page (%s, %llu) has not loaded %lld s after it was asked for\n",
+            timeOfDay().constData(), qPrintable(k->name), (unsigned long long)id, (long long)(k->asked.elapsed() / 1000));
+  });
   g->started = false;
   g->waiting.clear();
   if (g->view) g->view->load(shownOf(g));
@@ -3242,13 +3291,16 @@ void eui_web_run(uint64_t id, const char *script) {
   else if (g->item) QMetaObject::invokeMethod(g->item, "runJavaScript", Q_ARG(QString, js));
 }
 
+// guest `id`'s page given the keys (1), or its window's root (0). A sandboxed page's frame focused in its host each time
+// (`focusPage`): the view may have the focus already with its host's own frame focused, a page loaded since it took it
 void eui_web_focus(uint64_t id, int32_t on) {
   if (Guest *g = guests.value(id)) {
     g->focus = on != 0;
     if (g->item) {   // the quick renderer's: its item's focus, else its window's root's, as raster gives it
       if (on) {
-        g->item->forceActiveFocus(Qt::OtherFocusReason);
+        keyed(g->item)->forceActiveFocus(Qt::OtherFocusReason);
         if (Node *n = node(id)) n->widget->setFocus(Qt::OtherFocusReason);
+        focusPage(g);
       }
       else letGoItem(g);
       if (!on)
@@ -3256,7 +3308,10 @@ void eui_web_focus(uint64_t id, int32_t on) {
       return;
     }
     if (!g->view) return;
-    if (on) g->view->setFocus(Qt::OtherFocusReason);
+    if (on) {
+      g->view->setFocus(Qt::OtherFocusReason);
+      focusPage(g);
+    }
     else if (Win *w = winOf(id); w && node(w->root)) node(w->root)->widget->setFocus(Qt::OtherFocusReason);   // its window's
   }
 }

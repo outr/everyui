@@ -1303,6 +1303,9 @@ class RenderNode(val el: html.Element) {
   // whether its page has the keyboard (WebView.focusedPage): its frame the page's focused element (FrameFocus)
   def onWebFocus(f: () => Unit): Unit = if (webFrame != null) webFrame.onFocus(f)
   def webHasFocus(): Boolean = webFrame != null && webFrame.focused
+  // the page given the keyboard (WebView.focusPage); the browser takes it back itself, as the page's focus moves
+  def webTakesFocus(): Boolean = webFrame != null
+  def focusWeb(on: Boolean): Unit = if (on && webFrame != null) webFrame.focus()
   def setWebStopAt(f: Option[String => Boolean]): Unit = ()
   def setWebFresh(on: Boolean, refused: String => Unit): Unit = ()
   def runWebScript(script: String): Unit = if (webFrame != null) webFrame.run(script)

@@ -365,10 +365,40 @@ class RenderNode(made: View) {
   /** Said by the page's view as it takes the focus (`has`) or loses it; the window's own coming and going, which leave a
     * view's focus as it is, are heard while it has it. */
   private[render] def webFocus(has: Boolean): Unit = {
+    if (!has && webGiven) {
+      webGiven = false
+      RenderNode.keyedPage = None
+      view.setFocusableInTouchMode(false)
+      view.setFocusable(false)
+    }
     webWindow.foreach(stop => stop())
     webWindow = if (has && !webReleased) List(Platform.onFocus(() => webKeyed()), Platform.onBlur(() => webKeyed())) else Nil
     webKeyed()
   }
+  /** Whether its page can be given the keys (WebView.focusPage). */
+  def webTakesFocus(): Boolean = !webReleased && webSandbox != null
+  /** The keys given to the page (`on`), its view focusable for as long as it has them (`webFocus`), or taken back where
+    * it has them, the keyboard on the screen with them. The app still hears each key first, as on Qt, and Back is the
+    * app's alone. */
+  def focusWeb(on: Boolean): Unit = if (Hop.offThread) Hop(() => focusWeb(on)) else view match {
+    case w: android.webkit.WebView if on && !webReleased =>
+      if (!w.hasFocus) {
+        webGiven = true
+        w.setFocusable(true)
+        w.setFocusableInTouchMode(true)
+        if (w.requestFocus()) RenderNode.keyedPage = Some(this) else webFocus(false)
+      }
+    case w: android.webkit.WebView if !on && webGiven && w.hasFocus =>
+      Host.activity.getSystemService(Context.INPUT_METHOD_SERVICE).asInstanceOf[android.view.inputmethod.InputMethodManager]
+        .hideSoftInputFromWindow(w.getWindowToken, 0)
+      // to the root, as a field's goes (`RenderNode.release`)
+      Host.root.setFocusableInTouchMode(true)
+      Host.root.requestFocus()
+      ()
+    case _ => ()
+  }
+  // whether its view is focusable because the app gave its page the keys
+  private var webGiven: Boolean = false
   private var webKeyed: () => Unit = () => ()
   private var webWindow: List[() => Unit] = Nil
   /** Asked of each address the page's top document is about to go to, on the main thread (WebView.stopAt; PageClient). */
@@ -2160,6 +2190,8 @@ class RenderNode(made: View) {
 object RenderNode {
   /** The render root's node (`root`), which hears every touch's moves and lift as well (`toRoot`). */
   private[render] var rootNode: RenderNode = null
+  /** The node whose page the app gave the keys (`focusWeb`), while it has them. */
+  private[render] var keyedPage: Option[RenderNode] = None
 
   // The nodes a touch went down on that only watch for a long press (a tip's: `watchesOnly`) and left the touch to what
   // holds them, innermost first: they hear no more of it, so the root, which sees all of it, tells them of the hold
@@ -2179,6 +2211,8 @@ object RenderNode {
   private[render] def rootTouch(e: MotionEvent, handed: Boolean): Unit = e.getActionMasked match {
     case MotionEvent.ACTION_DOWN =>
       if (!handed) {
+        // a page the app gave the keys loses them to a touch outside it, as a browser's frame does
+        keyedPage.filterNot(p => NodeGroup.holds(p.view, e.getRawX, e.getRawY)).foreach(_.focusWeb(false))
         unwatch()
         heldLong = false
       }
@@ -2864,7 +2898,7 @@ object NodeGroup {
 
   // where `view` shows on the screen, with every scale on the way to it (the root's, a web view's shrinking back) and
   // cut by what holds it: its own size times its own scale alone was the root's units read as the screen's pixels
-  private def holds(view: View, x: Float, y: Float): Boolean = {
+  private[render] def holds(view: View, x: Float, y: Float): Boolean = {
     val shown = new android.graphics.Rect
     val window = Array(0, 0)
     view.getRootView.getLocationOnScreen(window)
@@ -3780,7 +3814,7 @@ object Nodes {
     // an embed that will not start until it is touched is an embed that never starts on a television
     settings.setMediaPlaybackRequiresUserGesture(false)
     view.setBackgroundColor(android.graphics.Color.BLACK)
-    // the keys are the app's: a page that took them would swallow the remote
+    // the keys are the app's: a page that took them would swallow the remote (lent where the app says so: `focusWeb`)
     view.setFocusable(false)
     view.setFocusableInTouchMode(false)
     // and where an app gives them to it all the same, said (WebView.focusedPage)

@@ -171,6 +171,14 @@ class WebFrame(val frame: html.IFrame, bridge: String) {
     * system's focus (left for another, the frame stays the focused element for when it is back). */
   def focused: Boolean = !released && (dom.document.activeElement eq frame) && dom.document.hasFocus()
 
+  /** Its page given the keyboard, as a press in it gives it: the frame made the app's page's focused element, which the
+    * browser takes for its page's focus whatever its origin (a page of another cannot ask for it). After the key being
+    * pressed, where one is, so that the page is not typed the key that gave it the keyboard. */
+  def focus(): Unit = RenderNode.afterKey(() => if (!released) {
+    frame.asInstanceOf[js.Dynamic].focus(js.Dynamic.literal(preventScroll = true))
+    FrameFocus.placed()
+  })
+
   /** Said by `FrameFocus`: look again. */
   private[render] def focusLooked(): Unit = keyed()
 
