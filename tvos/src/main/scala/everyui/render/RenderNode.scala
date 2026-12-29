@@ -572,7 +572,7 @@ class RenderNode(val sg: SGNode) {
   // its view told what VoiceOver reads of it: a text's words are its own label's, read as they are
   private def sayToReader(): Unit = {
     val r = reader
-    uiAccess(sg, text || r.element(), r.label, r.traits(), r.value(), r.description)
+    uiAccess(sg, text || r.element(), r.group(), r.label, r.traits(), r.value(), r.description)
   }
   /** What it is to VoiceOver: its role as UIKit's traits (a button, a link, a header, a picture, a slider), its name as
     * its view's label, a heading's level in its value (UIKit has no level of its own). */

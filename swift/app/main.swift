@@ -159,11 +159,23 @@ final class RootViewController: UIViewController {
         // (a thumb slides a little as it presses: the rest of its movement is not a swipe)
         swipe.stop()
         #endif
-        if presses.contains(where: { uiKeyEvent($0, true) }) {
-            if presses.contains(where: { $0.type == .menu }) { menuTaken = true }
-        } else {
+        // (a dialog or a picker of the system's over the app hands on the presses it has no use for, Menu as it closes
+        // among them: they are not the app's, which would go back a page behind it)
+        if presentedViewController != nil {
             super.pressesBegan(presses, with: event)
+            return
         }
+        let menu = presses.contains(where: { $0.type == .menu })
+        let taken = presses.contains(where: { uiKeyEvent($0, true) })
+        if menu { menuTaken = taken }
+        if !taken { super.pressesBegan(presses, with: event) }
+    }
+
+    /// A press the system took back (another app came in front with it down): let go, as far as the app goes.
+    override func pressesCancelled(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        for p in presses { _ = uiKeyEvent(p, false) }
+        if presses.contains(where: { $0.type == .menu }) { menuTaken = false }
+        super.pressesCancelled(presses, with: event)
     }
 
     override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {

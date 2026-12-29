@@ -66,6 +66,8 @@ enum UI {
     static var secrets: [String: String] = [:]
     /// The text dialog up (uiEditText), and what closes it, Done (true) or Cancel, for the drive's keys and typing.
     static var editing: (UIAlertController, (Bool) -> Void)? = nil
+    /// The keys the app was told are down and not yet that they are let go (uiPressesOver).
+    static var pressed: Set<String> = []
     /// The drive's hook into the program (uiOnDrive), where the app was built and launched to be driven.
     static var drive: V = .vNull
     /// How near a finger is to a control it can reach (uiOnTapReach): the program's rule, or null before one is told.
@@ -2297,7 +2299,19 @@ func uiKeyEvent(_ press: UIPress, _ pressed: Bool) -> Bool {
     // Return in a field of one line is its own (FieldBox.textFieldShouldReturn), which tells the app: heard here as
     // well, the app would have it twice
     if name == "Enter" && fieldTakesReturn() { return false }
+    if pressed { UI.pressed.insert(name) } else { UI.pressed.remove(name) }
     return uiKey(name, pressed)
+}
+
+/// Something of the system's goes up over the app (uiEditText, uiFilePick): what is down is let go, once the press that
+/// opened it has been handled, as its release is told to what is over the app and never to it. Left down, the next OK was
+/// taken for the same press held on, and did nothing.
+func uiPressesOver() {
+    DispatchQueue.main.async {
+        let down = UI.pressed
+        UI.pressed = []
+        for name in down { uiKey(name, false) }
+    }
 }
 
 /// A remote's press by the web's name, or "".
@@ -2604,6 +2618,7 @@ func uiEditText(_ title: V, _ value: V, _ secure: V, _ autofill: V, _ done: V) -
     UI.editing = (alert, submit)
     var top = UI.root.window?.rootViewController
     while let shown = top?.presentedViewController { top = shown }
+    uiPressesOver()
     top?.present(alert, animated: true)
     return .vNull
 }
@@ -5363,6 +5378,7 @@ func uiFilePick(_ types: V, _ multiple: V, _ file: V, _ done: V) -> V {
     }
     FilePick.up = pick
     picker.presentationController?.delegate = pick
+    uiPressesOver()
     over.present(picker, animated: true)
     #else
     RtGuard("a pick", done, [])
@@ -5441,8 +5457,9 @@ func accessTrait(_ name: String) -> UIAccessibilityTraits {
 
 /// What VoiceOver reads of a node's view (RenderNode's ReaderState): whether it is an element of its own, its label,
 /// its traits by name, its value and its hint, each left to UIKit where it is "" (a label's own words, a label's
-/// static text).
-func uiAccess(_ node: V, _ element: V, _ label: V, _ traits: V, _ value: V, _ hint: V) -> V {
+/// static text). A group of others with a name (a dialog by its title, a named list) is never an element, which would
+/// hide what is in it from VoiceOver: UIKit's semantic group, its name read as VoiceOver comes into it.
+func uiAccess(_ node: V, _ element: V, _ group: V, _ label: V, _ traits: V, _ value: V, _ hint: V) -> V {
     guard let v = view(node) else { return .vNull }
     // a field: its own UITextField or UITextView named and hinted, read as the field it is (its words its value, its
     // traits and being out of use UIKit's)
@@ -5453,8 +5470,9 @@ func uiAccess(_ node: V, _ element: V, _ label: V, _ traits: V, _ value: V, _ hi
         e.accessibilityHint = h.isEmpty ? nil : h
         return .vNull
     }
-    v.isAccessibilityElement = element.rtTrue
     let l = rtS(label)
+    v.isAccessibilityElement = element.rtTrue
+    v.accessibilityContainerType = group.rtTrue ? .semanticGroup : .none
     v.accessibilityLabel = l.isEmpty ? nil : l
     var t: UIAccessibilityTraits = []
     for name in rtS(traits).split(separator: " ") { t.insert(accessTrait(String(name))) }
@@ -5484,7 +5502,10 @@ func uiReaderFocus(_ node: V, _ label: V, _ hint: V) -> V {
     if voiceOverHeard { print("[voiceover] focus " + l + (rtS(hint).isEmpty ? "" : " | " + rtS(hint))) }
     if !l.isEmpty {
         v.accessibilityLabel = l
-        v.isAccessibilityElement = true
+        // (a group of others is none, or what is in it could not be read, but where it has no words in it to read)
+        var words: [String] = []
+        if v.accessibilityContainerType == .semanticGroup { wordsWithin(v, &words) }
+        if words.isEmpty { v.isAccessibilityElement = true }
     }
     let h = rtS(hint)
     if !h.isEmpty { v.accessibilityHint = h }

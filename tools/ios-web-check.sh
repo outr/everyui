@@ -24,6 +24,15 @@
 # Each step prints "ok <what>" or "FAILED <what>: <why>"; the last line is "iosWebCheck: <n> failed".
 set -uo pipefail
 
+# The newest Xcode on this Mac, whichever is its default (an Xcode older than the Mac's macOS cannot run a UI test);
+# DEVELOPER_DIR names another
+if [ -z "${DEVELOPER_DIR:-}" ]; then
+  newest=$(for x in /Applications/Xcode*.app; do
+    v=$(plutil -extract CFBundleShortVersionString raw "$x/Contents/Info.plist" 2> /dev/null) && echo "$v $x"
+  done | sort -V | tail -1 | cut -d' ' -f2-)
+  [ -n "$newest" ] && export DEVELOPER_DIR="$newest/Contents/Developer"
+fi
+
 SECONDS_EACH=${1:-60}
 HERE=$(pwd)
 BUNDLE=com.outr.everyui
@@ -42,7 +51,7 @@ finish() { echo "iosWebCheck: $FAILED failed"; exit $([ $FAILED = 0 ] && echo 0 
 
 SDK=iphonesimulator
 SDK_VERSION=$(xcrun --sdk $SDK --show-sdk-version)
-TARGET=arm64-apple-ios$SDK_VERSION-simulator
+TARGET=arm64-apple-ios15.0-simulator   # (the oldest an app of ours runs on: Info.plist)
 
 # --- the app ------------------------------------------------------------------------------------------------------
 LINK=()
@@ -64,7 +73,7 @@ rm -f sim.xcent && plutil -create xml1 sim.xcent && \
   plutil -insert keychain-access-groups -json "[\"EVERYUI.$BUNDLE\"]" sim.xcent
 started=$(date +%s)
 # compiled again only where the Swift, the options or Xcode changed since the last build that passed
-INPUTS=$( (cat src/*Runtime.swift src/App*.swift src/main.swift sim.xcent; echo "$OPT $SDK_VERSION ${LINK[*]:-}"; \
+INPUTS=$( (cat src/*Runtime.swift src/App*.swift src/main.swift sim.xcent; echo "$OPT $TARGET $SDK_VERSION ${LINK[*]:-}"; \
   xcodebuild -version) | shasum -a 256 | cut -d' ' -f1)
 if [ -x built/EveryUI ] && [ "$(cat built/inputs 2> /dev/null)" = "$INPUTS" ]; then
   reused=", the last build's binary: nothing changed"

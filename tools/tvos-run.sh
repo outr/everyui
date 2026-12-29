@@ -104,7 +104,7 @@ XCENT="rm -f sim.xcent && plutil -create xml1 sim.xcent && \
   plutil -insert keychain-access-groups -json '[\"EVERYUI.$BUNDLE\"]' sim.xcent"
 $SSH "$MAC" "cd $APP && rm -rf EveryUI.app && mkdir -p EveryUI.app && \
   $XCENT && \
-  xcrun -sdk $SDK swiftc -O -j\$(sysctl -n hw.ncpu) -suppress-warnings -D EVERYUI_DRIVE -target arm64-apple-${OS}${SDK_VERSION}-simulator \
+  xcrun -sdk $SDK swiftc -O -j\$(sysctl -n hw.ncpu) -suppress-warnings -D EVERYUI_DRIVE -target arm64-apple-${OS}15.0-simulator \
     -framework UIKit -framework CoreText -framework QuartzCore -Xlinker -weak_framework -Xlinker PDFKit \
     -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __entitlements -Xlinker sim.xcent \
     $LINK src/*Runtime.swift \

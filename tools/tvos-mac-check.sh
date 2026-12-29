@@ -38,6 +38,15 @@
 # Each step prints "ok <what>" or "FAILED <what>: <why>"; the last line is "macCheck: <n> failed".
 set -uo pipefail
 
+# The newest Xcode on this Mac, whichever is its default (an Xcode older than the Mac's macOS cannot run a UI test);
+# DEVELOPER_DIR names another
+if [ -z "${DEVELOPER_DIR:-}" ]; then
+  newest=$(for x in /Applications/Xcode*.app; do
+    v=$(plutil -extract CFBundleShortVersionString raw "$x/Contents/Info.plist" 2> /dev/null) && echo "$v $x"
+  done | sort -V | tail -1 | cut -d' ' -f2-)
+  [ -n "$newest" ] && export DEVELOPER_DIR="$newest/Contents/Developer"
+fi
+
 SECONDS_EACH=${1:-15}
 shift || true
 DEMOS=("$@")
@@ -54,7 +63,10 @@ mkdir -p "$LOGS"
 
 ok() { echo "ok     $1"; }
 bad() { echo "FAILED $1: $2"; FAILED=$((FAILED + 1)); }
-finish() { echo "macCheck: $FAILED failed"; exit $([ $FAILED = 0 ] && echo 0 || echo 1); }
+finish() {
+  [ -f "$LOGS/runner-hung" ] && bad "the UI tests" "Xcode's test runner never connected on this Mac; those after the first were not run"
+  echo "macCheck: $FAILED failed"; exit $([ $FAILED = 0 ] && echo 0 || echo 1)
+}
 
 # The UI tests need the Mac's Developer mode: with it off each one hangs for minutes before the test runner gives up, so
 # it is asked once, and where it is off each UI test fails at once, its reason in its log.
@@ -66,13 +78,23 @@ if DevToolsSecurity -status 2>&1 | grep -qi disabled; then
 fi
 xctests() {
   if [ $DEVMODE = off ]; then echo "error: not run, Developer mode is off on this Mac"; return 1; fi
-  $LOW xcodebuild test-without-building "$@"
+  if [ -f "$LOGS/runner-hung" ]; then
+    echo "error: not run, Xcode's test runner hung in the first UI test on this Mac"; return 1
+  fi
+  local said="$LOGS/uitest-now.log" status
+  $LOW xcodebuild test-without-building "$@" 2>&1 | tee "$said"
+  status=${PIPESTATUS[0]}
+  # (some six minutes each before it gives up: once is enough, and it is the Mac's fault and no test's)
+  if grep -q "test runner hung before establishing connection" "$said"; then
+    touch "$LOGS/runner-hung"   # (said as the check ends: what is printed here is a log's)
+  fi
+  return $status
 }
 
 SDK=appletvsimulator
 SDK_VERSION=$(xcrun --sdk $SDK --show-sdk-version)
 PLATFORM_DEV=$(xcrun --sdk $SDK --show-sdk-platform-path)/Developer
-TARGET=arm64-apple-tvos$SDK_VERSION-simulator
+TARGET=arm64-apple-tvos15.0-simulator   # (the oldest an app of ours runs on: Info.plist)
 
 # --- what is pinned and what is sealed: a program of their three runtime files alone, first, as it builds in seconds -----
 PINS="$LOGS/pins"
@@ -122,7 +144,7 @@ rm -f sim.xcent && plutil -create xml1 sim.xcent && \
 started=$(date +%s)
 # the binary is compiled again only where the Swift, the options or Xcode changed since the last build that passed
 # (an -O build of the example takes some 20 minutes at low priority)
-INPUTS=$( (cat src/*Runtime.swift src/App*.swift src/main.swift sim.xcent; echo "$OPT $SDK_VERSION ${LINK[*]:-}"; \
+INPUTS=$( (cat src/*Runtime.swift src/App*.swift src/main.swift sim.xcent; echo "$OPT $TARGET $SDK_VERSION ${LINK[*]:-}"; \
   xcodebuild -version) | shasum -a 256 | cut -d' ' -f1)
 if [ -x built/EveryUI ] && [ "$(cat built/inputs 2> /dev/null)" = "$INPUTS" ]; then
   reused=", the last build's binary: nothing changed"
@@ -174,7 +196,8 @@ plutil -replace CFBundleIdentifier -string $BUNDLE.uitests.xctrunner $R/Info.pli
 plutil -replace CFBundleExecutable -string XCTRunner $R/Info.plist
 plutil -replace CFBundleName -string EveryUIUITests-Runner $R/Info.plist
 mkdir -p $T $R/Frameworks
-$LOW xcrun -sdk $SDK swiftc -target "$TARGET" -F "$PLATFORM_DEV/Library/Frameworks" -I "$PLATFORM_DEV/usr/lib" \
+# (for 17.0, the oldest simulator Xcode 27 runs: xcodebuild refuses a bundle newer than its simulator)
+$LOW xcrun -sdk $SDK swiftc -target arm64-apple-tvos17.0-simulator -F "$PLATFORM_DEV/Library/Frameworks" -I "$PLATFORM_DEV/usr/lib" \
   -L "$PLATFORM_DEV/usr/lib" -module-name EveryUIUITests -parse-as-library -emit-library -Xlinker -bundle \
   -Xlinker -rpath -Xlinker @executable_path/Frameworks -framework XCTest \
   uitest/*.swift -o $T/EveryUIUITests > "$LOGS/uitest-build.log" 2>&1
@@ -189,7 +212,10 @@ plutil -insert CFBundlePackageType -string BNDL $T/Info.plist
 plutil -insert CFBundleName -string EveryUIUITests $T/Info.plist
 plutil -insert CFBundleSupportedPlatforms -json '["AppleTVSimulator"]' $T/Info.plist
 for f in XCTest XCUIAutomation Testing _Testing_Foundation; do cp -R "$PLATFORM_DEV/Library/Frameworks/$f.framework" $R/Frameworks/; done
-for f in XCTestCore XCTAutomationSupport XCUnit XCTestSupport; do cp -R "$PLATFORM_DEV/Library/PrivateFrameworks/$f.framework" $R/Frameworks/; done
+for f in XCTestCore XCTAutomationSupport XCUnit XCTestSupport; do   # (XCUnit: not in Xcode 27)
+  [ -d "$PLATFORM_DEV/Library/PrivateFrameworks/$f.framework" ] && \
+    cp -R "$PLATFORM_DEV/Library/PrivateFrameworks/$f.framework" $R/Frameworks/
+done
 cp "$PLATFORM_DEV/usr/lib/libXCTestSwiftSupport.dylib" $R/Frameworks/
 codesign --force --sign - $T > /dev/null 2>&1
 for f in $R/Frameworks/*; do codesign --force --sign - "$f" > /dev/null 2>&1; done
@@ -499,6 +525,9 @@ else ok "remote: arrows and select"; fi
 missing=$(in_order "$log" "[ui] click=c" "[ui] focus=b" "[ui] focus=a" "[ui] click=a")
 if [ -n "$missing" ]; then bad "remote: after the platform's keyboard" "never logged \"$missing\""
 else ok "remote: after the platform's keyboard"; fi
+# (Menu closed the keyboard's dialog: heard by the app as well, it would go back a page behind it)
+if grep -q "Back left to the platform" "$log"; then bad "remote: Menu on the keyboard's dialog" "the app behind it heard it too"
+else ok "remote: Menu on the keyboard's dialog is the dialog's alone"; fi
 
 # --- the remote's touch surface (RemoteSwipe): XCUIRemote has no swipe, so a gesture's way over it is told by the drive:
 # half the surface to the right (two arrows), a short quick flick back (one, and one more it goes on by), a short slow

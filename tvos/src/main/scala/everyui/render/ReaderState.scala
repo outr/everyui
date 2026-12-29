@@ -21,8 +21,12 @@ class ReaderState {
   /** What labels it on the screen (`setLabelledBy`). */
   var labeller: Option[RenderNode] = None
 
-  /** Whether it is an element of its own to VoiceOver: it has a name, or a role that is not only a group of others. */
-  def element(): Boolean = label.nonEmpty || (role.nonEmpty && !ReaderState.groups.contains(role))
+  /** Whether it is a group of others by its role (a dialog, a list), each of which VoiceOver reads on its own. */
+  def group(): Boolean = ReaderState.groups.contains(role)
+
+  /** Whether it is an element of its own to VoiceOver: it has a name or a role, and is no group of others, which as an
+    * element would hide them all (a dialog named by its title, its buttons). */
+  def element(): Boolean = !group() && (label.nonEmpty || role.nonEmpty)
 
   /** UIKit's traits for it, by name ("button", "header", "selected"), a space between. */
   def traits(): String = {

@@ -658,11 +658,11 @@ class SGNode
 @native object uiVoiceOverOn {
   def apply(): Boolean = native.value
 }
-/** What VoiceOver reads of a node's view: whether it is an element of its own, its label, its traits by UIKit's names
+/** What VoiceOver reads of a node's view: whether it is an element of its own, or a group of others, its label, its traits by UIKit's names
   * ("button link header image adjustable searchField selected notEnabled"), its value and its hint. */
 @native object uiAccess {
-  def apply(node: SGNode, element: Boolean, label: String, traits: String, value: String, hint: String): Unit =
-    native.value
+  def apply(node: SGNode, element: Boolean, group: Boolean, label: String, traits: String, value: String,
+            hint: String): Unit = native.value
 }
 /** A node's view, and all under it, passed over by VoiceOver (accessibilityElementsHidden), or not. */
 @native object uiReaderHidden {

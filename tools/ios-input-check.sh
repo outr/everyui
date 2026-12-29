@@ -36,6 +36,15 @@
 # Each step prints "ok <what>" or "FAILED <what>: <why>"; the last line is "iosInputCheck: <n> failed".
 set -uo pipefail
 
+# The newest Xcode on this Mac, whichever is its default (an Xcode older than the Mac's macOS cannot run a UI test);
+# DEVELOPER_DIR names another
+if [ -z "${DEVELOPER_DIR:-}" ]; then
+  newest=$(for x in /Applications/Xcode*.app; do
+    v=$(plutil -extract CFBundleShortVersionString raw "$x/Contents/Info.plist" 2> /dev/null) && echo "$v $x"
+  done | sort -V | tail -1 | cut -d' ' -f2-)
+  [ -n "$newest" ] && export DEVELOPER_DIR="$newest/Contents/Developer"
+fi
+
 SECONDS_EACH=${1:-30}
 HERE=$(pwd)
 BUNDLE=com.outr.everyui
@@ -55,7 +64,7 @@ finish() { echo "iosInputCheck: $FAILED failed"; exit $([ $FAILED = 0 ] && echo 
 SDK=iphonesimulator
 SDK_VERSION=$(xcrun --sdk $SDK --show-sdk-version)
 PLATFORM_DEV=$(xcrun --sdk $SDK --show-sdk-platform-path)/Developer
-TARGET=arm64-apple-ios$SDK_VERSION-simulator
+TARGET=arm64-apple-ios15.0-simulator   # (the oldest an app of ours runs on: Info.plist)
 
 # --- the app ------------------------------------------------------------------------------------------------------
 LINK=()
@@ -79,7 +88,7 @@ started=$(date +%s)
 # compiled again only where the Swift, the options or Xcode changed since the last build that passed: tvos/iosWebCheck's
 # (../ios-web-check), built the same way, is taken where it was built from the same inputs (an -O build is some 17
 # minutes at low priority)
-INPUTS=$( (cat src/*Runtime.swift src/App*.swift src/main.swift sim.xcent; echo "$OPT $SDK_VERSION ${LINK[*]:-}"; \
+INPUTS=$( (cat src/*Runtime.swift src/App*.swift src/main.swift sim.xcent; echo "$OPT $TARGET $SDK_VERSION ${LINK[*]:-}"; \
   xcodebuild -version) | shasum -a 256 | cut -d' ' -f1)
 WEB_BUILT="$HERE/../ios-web-check/built"
 if [ -x built/EveryUI ] && [ "$(cat built/inputs 2> /dev/null)" = "$INPUTS" ]; then
@@ -135,7 +144,8 @@ plutil -replace CFBundleIdentifier -string $BUNDLE.inputtests.xctrunner $R/Info.
 plutil -replace CFBundleExecutable -string XCTRunner $R/Info.plist
 plutil -replace CFBundleName -string EveryUIInputTests-Runner $R/Info.plist
 mkdir -p $T $R/Frameworks
-$LOW xcrun -sdk $SDK swiftc -target "$TARGET" -F "$PLATFORM_DEV/Library/Frameworks" -I "$PLATFORM_DEV/usr/lib" \
+# (for 17.0, the oldest simulator Xcode 27 runs: xcodebuild refuses a bundle newer than its simulator)
+$LOW xcrun -sdk $SDK swiftc -target arm64-apple-ios17.0-simulator -F "$PLATFORM_DEV/Library/Frameworks" -I "$PLATFORM_DEV/usr/lib" \
   -L "$PLATFORM_DEV/usr/lib" -module-name EveryUIInputTests -parse-as-library -emit-library -Xlinker -bundle \
   -Xlinker -rpath -Xlinker @executable_path/Frameworks -framework XCTest \
   uitest-ios/*.swift -o $T/EveryUIInputTests > "$LOGS/uitest-build.log" 2>&1
@@ -238,8 +248,11 @@ in_order() {
   done
   return 0
 }
-# One UI test, its log kept: whether it passed
+# One UI test, its log kept: whether it passed. None after one Xcode's test runner hung in, some six minutes each
 uitest() {
+  if grep -aqs "test runner hung before establishing connection" "$LOGS"/uitest-*.log; then
+    echo "error: not run, Xcode's test runner hung in an earlier UI test on this Mac" > "$LOGS/uitest-$1.log"; return 1
+  fi
   $LOW xcodebuild test-without-building -xctestrun uitest-build/EveryUIInputTests.xctestrun -destination "id=$UDID" \
     -only-testing:EveryUIInputTests/EveryUIInputTests/$1 > "$LOGS/uitest-$1.log" 2>&1
 }

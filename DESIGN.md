@@ -5237,8 +5237,10 @@ focus handling. Run `tools/check.sh --android --device` before each commit.
   `uiReaderHidden` hides them, and holds again once its button is pressed). Between them, servers held to a key and what
   is kept sealed: `swift/pincheck` over fixed certificates (`tools/pin-fixtures.sh` makes them again) and against two TLS
   servers of its own (`server.pl`, whose `media/` is a film of four seconds with no sound), then `demo=pinned` and
-  `demo=sealed`. Where the Mac does not answer it says "NOT RUN" and passes (EVERYUI_MAC_REQUIRED=1 fails it). A
-  release runs it; landing does not.
+  `demo=sealed`. The checks on the Mac build with its newest Xcode, whichever is the default (`DEVELOPER_DIR` names
+  another): an Xcode older than the Mac's macOS builds and launches, but its UI test runner never connects, six minutes
+  a test (26.3 on macOS 27.3.1), so after one such no further UI test is run. Where the Mac does not answer it
+  says "NOT RUN" and passes (EVERYUI_MAC_REQUIRED=1 fails it). A release runs it; landing does not.
 - **iOS's sandboxed WebView on the Mac, as a check:** `sbt tvos/iosWebCheck` (project/IosWebCheck.scala,
   tools/ios-web-check.sh). There is no iOS app of its own: the emitted Swift has iOS branches (`#if os(iOS)`: the
   WebView over WKWebView, a sandboxed page framed by `WebFramed`), which tools/tvos-run.sh `--ios` builds by hand, and
