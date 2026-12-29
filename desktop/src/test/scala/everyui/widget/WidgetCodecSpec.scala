@@ -55,6 +55,21 @@ class WidgetCodecSpec extends AnyWordSpec with Matchers {
       WidgetCodec.encode(WidgetNode.Picture(WidgetPicture.Round(WidgetPicture.Url("u")), 24.0)) shouldBe "w1|pou1:u24.0;0:"
       WidgetCodec.decode("w1|po") shouldBe None
     }
+    "keep a shadow, an exact colour and a letter, and the roles in the text they always had" in {
+      val white = WidgetColour.Exact(Color.fromHex("ffffff80"))
+      val icon = WidgetNode.Shadowed(WidgetNode.Column(Vector(
+        WidgetNode.Picture(WidgetPicture.Round(WidgetPicture.Letter("Zoë 1:2;", Color.fromHex("db2777"))), 48.0),
+        WidgetNode.Picture(WidgetPicture.Letter("", Color.White, Some(Color.fromHex("33669980"))), 48.0),
+        WidgetNode.Text("Zoë", WidgetText.Caption, white)), ground = Some(WidgetGround(white, 0.5, sides = Some(7.0)))))
+      WidgetCodec.decode(WidgetCodec.encode(icon)) shouldBe Some(icon)
+      WidgetCodec.encode(WidgetNode.Shadowed(WidgetNode.Spacer)) shouldBe "w1|xs"
+      WidgetCodec.encode(WidgetNode.Text("a", colour = WidgetColour.Exact(Color.White))) shouldBe "w1|t1:a1;7;9:#ffffffff1;0:"
+      WidgetColour.values.zipWithIndex.foreach { (role, i) =>
+        WidgetCodec.encode(WidgetNode.Text("a", colour = role)) shouldBe "w1|t1:a1;" + i.toString + ";1;0:"
+        WidgetCodec.decode("w1|t1:a1;" + i.toString + ";1;0:") shouldBe Some(WidgetNode.Text("a", colour = role))
+      }
+      List("w1|t1:a1;7;1;0:", "w1|t1:a1;8;1;0:", "w1|x", "w1|pl1:a").foreach(t => WidgetCodec.decode(t) shouldBe None)
+    }
     "keep what moves in a notice as it stands, in the text it always was" in {
       val moving = WidgetNode.Column(Vector(WidgetNode.Animated(WidgetMotion.Pop, tree)))
       WidgetCodec.encode(moving) shouldBe WidgetCodec.encode(WidgetNode.Column(Vector(tree)))

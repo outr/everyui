@@ -21,7 +21,10 @@ import everyui.async.Task
   * for as the configure screen opens, as `choices` are (`WidgetSetting.asked`, 0.1.119).
   *
   * `single` is a kind that draws from one choice (a persona, a playlist), several being the default: its configure screen
-  * has one chosen in place of another, and its setup never holds more than one (0.1.116). */
+  * has one chosen in place of another, and its setup never holds more than one (0.1.116).
+  *
+  * `searchFrom` is how many choices the configure screen has a search field over, that many or more; below it, it has
+  * none, and `Int.MaxValue` is never (0.1.141). */
 case class WidgetKind(key: String,
                       name: String,
                       description: String,
@@ -34,4 +37,5 @@ case class WidgetKind(key: String,
                       privacy: Boolean = true,
                       groundOpacity: Double = 1.0,
                       settings: Vector[WidgetSetting] = Vector.empty,
-                      single: Boolean = false)
+                      single: Boolean = false,
+                      searchFrom: Int = 20)

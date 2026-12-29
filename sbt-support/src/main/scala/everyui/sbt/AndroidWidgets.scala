@@ -107,6 +107,19 @@ object AndroidWidgets {
     case c => c.toString
   }
 
+  // as a string resource is written, before XML's own escapes: aapt2 ends or refuses one at a bare quote, and takes one
+  // that starts with @ or ? for a reference
+  private def escaped(s: String): String = {
+    val quoted = s.flatMap {
+      case '\\' => "\\\\"
+      case '\'' => "\\'"
+      case '"' => "\\\""
+      case '\n' => "\\n"
+      case c => c.toString
+    }
+    if (quoted.startsWith("@") || quoted.startsWith("?")) "\\" + quoted else quoted
+  }
+
   /** A kind's receiver, as Scala: EveryUI's own under its name. */
   def receiverSource(kind: AndroidWidget): String =
     s"""package $receiverPackage
@@ -169,8 +182,8 @@ object AndroidWidgets {
     if (described.isEmpty) None
     else Some("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n" +
       "<!-- The home-screen widgets' descriptions, written by sbt-everyui from everyuiWidgetKinds. -->\n<resources>\n" +
-      described.map(k => s"""  <string name="${providerName(k.key)}_description">${xml(k.description)
-        .replace("'", "\\'")}</string>""").mkString("\n") + "\n</resources>\n")
+      described.map(k => s"  <string name=\"${providerName(k.key)}_description\">${xml(escaped(k.description))}</string>")
+        .mkString("\n") + "\n</resources>\n")
   }
 
   /** The manifest's entries: the meta-data naming `app`, each kind's receiver, the activity a tap on a list's row

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The shadow under a widget's words (everyui_widget_text*_shadow), 2.5dp blurred and 0.5dp down, in this density's pixels:
+     android:shadowRadius and android:shadowDy are numbers of pixels, not dimensions. -->
+<resources>
+  <item name="everyui_widget_shadow_blur" format="float" type="dimen">10.0</item>
+  <item name="everyui_widget_shadow_drop" format="float" type="dimen">2.0</item>
+</resources>

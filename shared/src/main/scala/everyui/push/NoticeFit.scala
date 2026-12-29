@@ -57,7 +57,7 @@ object NoticeFit {
             Some(WidgetNode.Text(cut(line), style, colour, lines, cut(label)))
           case WidgetNode.Picture(source, size, label) =>
             val bundled = WidgetPicture.core(source) match {
-              case _: WidgetPicture.Icon | _: WidgetPicture.Disc => true
+              case _: WidgetPicture.Icon | _: WidgetPicture.Disc | _: WidgetPicture.Letter => true
               case _ => false
             }
             if (!bundled) Platform.log("notice: a picture that is no bundled icon left out of its view")
@@ -90,6 +90,8 @@ object NoticeFit {
           case WidgetNode.Divider => Some(WidgetNode.Divider)
           case WidgetNode.Heightened(least, inner) => at(inner, room).map(i => raising(WidgetNode.height(least), i, room))
           case WidgetNode.Scaled(by, inner) => at(inner, room).map(i => WidgetNode.Scaled(by, i))
+          // no shadow on Android's own ground
+          case WidgetNode.Shadowed(inner) => at(inner, room)
           // the size outside, then the height, the outer of two motions, and a list's rows as the column they are drawn as
           case WidgetNode.Animated(motion, WidgetNode.Heightened(least, inner)) =>
             at(WidgetNode.Heightened(least, WidgetNode.Animated(motion, inner)), room)
@@ -235,6 +237,7 @@ object NoticeFit {
       val own = if (WidgetStep.tall(node) > 0.0) Vector(node -> inRow) else Vector.empty
       own ++ heightened(WidgetNode.core(inner), inRow)
     case WidgetNode.Scaled(by, inner) => heightened(inner, inRow).map((p, r) => WidgetNode.Scaled(by, p) -> r)
+    case WidgetNode.Shadowed(inner) => heightened(inner, inRow)
     case WidgetNode.Animated(_, inner) => heightened(inner, inRow)
     case WidgetNode.Row(parts, _, _, _, _) => parts.flatMap(p => heightened(p, inRow = true))
     case WidgetNode.Column(parts, _, _, _) => parts.flatMap(p => heightened(p, inRow = false))
@@ -293,6 +296,7 @@ object NoticeFit {
       measured(WidgetNode.Column(rows.take(firstRows), 8.0), points, wide, pressed, scale, inRow)
     case WidgetNode.Spacer => 0.0
     case WidgetNode.Scaled(by, inner) => measured(inner, points, wide, pressed, scaled(scale, by), inRow)
+    case WidgetNode.Shadowed(inner) => measured(inner, points, wide, pressed, scale, inRow)
     // as high as it stands: it moves by its drawing alone
     case WidgetNode.Animated(_, inner) => measured(inner, points, wide, pressed, scale, inRow)
     case WidgetNode.Divider => WidgetStep.divider
@@ -308,6 +312,7 @@ object NoticeFit {
   private def across(node: WidgetNode): Double = node match {
     case WidgetNode.Picture(_, size, _) => size
     case WidgetNode.Scaled(_, inner) => across(inner)
+    case WidgetNode.Shadowed(inner) => across(inner)
     case WidgetNode.Animated(_, inner) => across(inner)
     case WidgetNode.Heightened(_, inner) => across(inner)
     case _ => 0.0
@@ -329,6 +334,7 @@ object NoticeFit {
       case WidgetNode.Column(parts, _, _, _) => joined(parts, deep)
       case WidgetNode.Items(rows, _) => joined(rows.take(firstRows), deep)
       case WidgetNode.Scaled(_, inner) => said(inner, deep + 1)
+      case WidgetNode.Shadowed(inner) => said(inner, deep + 1)
       case WidgetNode.Animated(_, inner) => said(inner, deep + 1)
       case WidgetNode.Heightened(_, inner) => said(inner, deep + 1)
       case _ => ""

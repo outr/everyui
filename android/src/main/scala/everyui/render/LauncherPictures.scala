@@ -37,6 +37,7 @@ private[everyui] object LauncherPictures {
     WidgetPicture.core(picture) match {
       case icon: WidgetPicture.Icon => WidgetViews.bitmap(context, icon, pixels).map(b => cut(b, pixels, round))
       case disc: WidgetPicture.Disc => WidgetViews.bitmap(context, disc, pixels)
+      case letter: WidgetPicture.Letter => NoticeIcon.lettered(letter, pixels, round)
       case other => made(context, other, pixels.toString + (if (round) " round" else " square"),
         b => decode(b, pixels, covers = true).map(d => cut(d, pixels, round)))
     }

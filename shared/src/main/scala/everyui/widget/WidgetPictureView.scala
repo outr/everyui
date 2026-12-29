@@ -1,7 +1,8 @@
 package everyui.widget
 
 import everyui.Color
-import everyui.component.{Component, Container, ImageView, MaterialIconView}
+import everyui.component.{Component, Container, ImageView, MaterialIconView, TextView}
+import everyui.component.types.FontWeight
 import everyui.font.MaterialIcon
 import everyui.theme.Theme
 import reactify.*
@@ -16,6 +17,7 @@ object WidgetPictureView {
       disc.backgroundColor @= colour
       disc.radius @= side / 2.0
       disc
+    case letter: WidgetPicture.Letter => lettered(letter, side, corner(picture, side))
     case WidgetPicture.Url(url) => pictured(url, side, picture)
     case WidgetPicture.Asset(path) => pictured(path, side, picture)
     case data: WidgetPicture.Data => pictured(WidgetPicture.address(data), side, picture)
@@ -36,15 +38,36 @@ object WidgetPictureView {
     box
   }
 
+  // as an avatar draws one (`everyui.chat.Avatar`)
+  private def lettered(letter: WidgetPicture.Letter, side: Double, corner: Double): Component = {
+    val box = new Container
+    box.size.width @= side
+    box.size.height @= side
+    box.radius @= corner
+    box.backgroundColor @= letter.colour
+    val words = new TextView
+    words.content @= WidgetPicture.initial(letter)
+    words.font.size @= side * 0.44
+    words.font.weight @= FontWeight.SemiBold
+    words.color @= WidgetPicture.ink(letter)
+    words.position.center := side / 2.0
+    words.position.middle := side / 2.0
+    words.readerHidden @= true
+    box.children += words
+    box
+  }
+
+  private def corner(picture: WidgetPicture, side: Double): Double = picture match {
+    case _: WidgetPicture.Round => side / 2.0
+    case _ => 0.0
+  }
+
   private def pictured(source: String, side: Double, picture: WidgetPicture): Component = {
     val view = new ImageView
     view.sizedByPicture @= false
     view.size.width @= side
     view.size.height @= side
-    view.radius @= (picture match {
-      case _: WidgetPicture.Round => side / 2.0
-      case _ => 0.0
-    })
+    view.radius @= corner(picture, side)
     view.load(source)
     view
   }

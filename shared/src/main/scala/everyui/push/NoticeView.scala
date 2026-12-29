@@ -13,8 +13,8 @@ import everyui.widget.WidgetNode
   * where none does, the last of them loses its last parts, whole, until it does (`NoticeFit`: each is measured as the
   * notice is posted, at the phone's width and the person's text size).
   *
-  * Pictures are bundled icons (`WidgetPicture.Icon`, or `Disc`, white on a circle of its own colour): one by address
-  * is left out. A scrolling list (`Items`) is its first rows. The notice's title and body are still what a watch, a
+  * Pictures are bundled icons (`WidgetPicture.Icon`, or `Disc`, white on a circle of its own colour) or a name's letter
+  * (`WidgetPicture.Letter`): one by address is left out. A scrolling list (`Items`) is its first rows. The notice's title and body are still what a watch, a
   * screen reader's announcement and every other platform say, and what shows where Android will not draw the view, so
   * they say the whole of it by themselves.
   *

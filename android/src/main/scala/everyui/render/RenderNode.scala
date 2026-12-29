@@ -109,7 +109,12 @@ class RenderNode(made: View) {
 
   /** `"#rrggbb"`. */
   def setColor(hex: String): Unit = if (Hop.needed(this)) Hop(() => setColor(hex)) else view match {
-    case t: TextView => t.setTextColor(android.graphics.Color.parseColor(hex))
+    case t: TextView =>
+      val color = android.graphics.Color.parseColor(hex)
+      t.setTextColor(color)
+      // an empty field's hint, fainter in the same colour: the system theme's own is white in a dark one, on whatever
+      // the field is drawn on
+      if (t.isInstanceOf[EditText]) t.setHintTextColor(RenderNode.fainter(color))
     case _ => ()
   }
 
@@ -2188,6 +2193,10 @@ class RenderNode(made: View) {
 }
 
 object RenderNode {
+  /** A field's hint in the colour of its words, `color`: 55% as opaque, as Qt's is. */
+  private[render] def fainter(color: Int): Int =
+    (math.round((color >>> 24) * 0.55f) << 24) | (color & 0xffffff)
+
   /** The render root's node (`root`), which hears every touch's moves and lift as well (`toRoot`). */
   private[render] var rootNode: RenderNode = null
   /** The node whose page the app gave the keys (`focusWeb`), while it has them. */

@@ -7,6 +7,7 @@ import everyui.event.{PointerEvent, PointerKind}
 import everyui.focus.Focus
 import everyui.font.MaterialIcon
 import everyui.i18n.{Direction, Words}
+import everyui.kit.SearchField
 import everyui.picker.SegmentChip
 
 /** A widget's configure screen on the screen: shown at once and left whatever becomes of what it asks for, a setting's
@@ -165,6 +166,66 @@ class WidgetConfigurePageSpec extends FxSpec {
         eventually(rows.size == 2) shouldBe true
         fx(press(button(Words.done)))
         answer() shouldBe Some(set("workspace" -> "w2"))
+      }
+    }
+  }
+
+  "Many choices" should {
+    val names = Vector("Zoë", "Łukasz", "Ágnes", "Omar", "Émile")
+    val many = (1 to 60).map(i => WidgetChoice("p" + i.toString, names(i % 5) + " " + i.toString,
+      if (i % 2 == 0) "Friends" else "Work")).toVector
+    val kind = chat.copy(choices = () => Task.pure(many))
+    val far = Some(WidgetSetup("chat", Set("p60"), countsOnly = false))
+    def field: Option[SearchField] = shown.collectFirst { case s: SearchField => s }
+    def left: Vector[String] = rows.filter(_.visible()).map(_.semantics().label)
+
+    "have a search field over the list, in reach though it opens far down it, and few have none" in {
+      configuring(kind, far) { _ =>
+        eventually(field.nonEmpty && scroll.offset() > 0.0) shouldBe true
+        fx(field.get.absoluteTop) should be >= 0.0
+        fx(scroll.absoluteTop) should be >= fx(field.get.absoluteTop + field.get.size.height())
+        fx(scroll.absoluteTop + scroll.size.height()) shouldBe fx(ui.size.height()) +- 0.5
+        fx(Focus.focused()) shouldBe None
+      }
+      configuring(chat) { _ =>
+        eventually(rows.size == 2) shouldBe true
+        fx(field) shouldBe None
+        fx(scroll.absoluteTop) shouldBe 0.0
+      }
+      configuring(chat.copy(searchFrom = 2))(_ => eventually(field.nonEmpty) shouldBe true)
+      configuring(kind.copy(searchFrom = Int.MaxValue)) { _ =>
+        eventually(rows.size == 60) shouldBe true
+        fx(field) shouldBe None
+      }
+    }
+    "be narrowed as it is typed in, from the top, and keep the one chosen though it is not shown" in {
+      configuring(kind, far) { answer =>
+        eventually(field.nonEmpty && scroll.offset() > 0.0) shouldBe true
+        fx(field.get.value @= "ZOE 1")
+        fx(left) shouldBe Vector("Zoë 15", "Zoë 10")
+        // the rows found close up, one under another
+        eventually(math.abs(row("Zoë 10").absoluteTop - row("Zoë 15").absoluteTop) < 200.0) shouldBe true
+        fx(scroll.offset()) shouldBe 0.0
+        fx(field.get.value @= "friends lukasz")
+        fx(left) shouldBe many.filter(c => c.group == "Friends" && c.label.startsWith("Łukasz")).map(_.label)
+        def title(group: String): TextView = shown.collectFirst { case t: TextView if t.content() == group => t }.get
+        fx((title("Friends").visible(), title("Work").visible())) shouldBe ((true, false))
+        fx(press(button(Words.done)))
+        answer() shouldBe Some(far)
+        fx(press(row(left.head)))
+        fx(field.get.value @= "")
+        fx(left.size) shouldBe 60
+        fx(lit) shouldBe Vector("Łukasz 6")
+      }
+    }
+    "say that nothing was found" in {
+      configuring(kind) { _ =>
+        eventually(field.nonEmpty) shouldBe true
+        def none: TextView = shown.collectFirst { case t: TextView if t.content() == Words.noResults => t }.get
+        fx(none.visible()) shouldBe false
+        fx(field.get.value @= "nobody")
+        fx(left) shouldBe empty
+        fx(none.visible()) shouldBe true
       }
     }
   }

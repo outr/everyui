@@ -88,6 +88,12 @@ class NoticeFitSpec extends AnyWordSpec with Matchers {
     "be given as it is, deep as it goes" in {
       NoticeFit.drawn(WidgetNode.Column(Vector(lines), gap = 0.0)) shouldBe Some(WidgetNode.Column(Vector(lines), gap = 0.0))
     }
+    "have no shadow, which is for a wallpaper, and a letter as any bundled icon" in {
+      val letter = WidgetNode.Picture(WidgetPicture.Round(WidgetPicture.Letter("Ada", Color.fromHex("0ea5e9"))), 28.0)
+      NoticeFit.drawn(WidgetNode.Shadowed(WidgetNode.Row(Vector(letter, WidgetNode.Shadowed(WidgetNode.Text("Ada")))))) shouldBe
+        Some(WidgetNode.Row(Vector(letter, WidgetNode.Text("Ada"))))
+      NoticeFit.height(WidgetNode.Shadowed(lines), usual) shouldBe NoticeFit.height(lines, usual)
+    }
     "need more for a script whose font is higher" in {
       NoticeFit.height(WidgetNode.Text("\u0e2a\u0e27\u0e31\u0e2a\u0e14\u0e35"), usual) should be >
         NoticeFit.height(WidgetNode.Text("Hello"), usual)

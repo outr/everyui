@@ -24,6 +24,7 @@ class WidgetStretchSpec extends AnyWordSpec with Matchers {
       WidgetNode.stretches(Vector(WidgetNode.Row(Vector(WidgetNode.Row(Vector(WidgetNode.Spacer)))))) shouldBe true
       WidgetNode.stretches(Vector(WidgetNode.Scaled(1.25, WidgetNode.Row(Vector(words))))) shouldBe true
       WidgetNode.stretches(Vector(WidgetNode.Scaled(0.9, WidgetNode.Spacer))) shouldBe true
+      WidgetNode.stretches(Vector(WidgetNode.Shadowed(WidgetNode.Row(Vector(words))))) shouldBe true
     }
     "be as wide as themselves with words, pictures and buttons alone" in {
       WidgetNode.stretches(Vector.empty) shouldBe false

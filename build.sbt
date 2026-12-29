@@ -1114,13 +1114,15 @@ lazy val android = (project in file("android"))
     Compile / unmanagedJars += Attributed.blank[xsbti.HashedVirtualFileRef](fileConverter.value.toVirtualFile(androidJar.toPath)),
     // lazy vals without a VarHandle, which Android lacks before API 33 (the libraries are rewritten: AndroidRuntime, in sbt-support)
     Compile / scalacOptions ++= Seq("-release", "17", "-Ylegacy-lazy-vals"),
-    // the example's home-screen widgets ("inbox", "chat", everyui.app.InboxWidgets), as an app declares its own:
+    // the example's home-screen widgets ("inbox", "chat", "icon", everyui.app.InboxWidgets), as an app declares its own:
     // sbt-everyui writes their receivers, manifest entries, appwidget-providers and shrinker rules, and draws them with
     // EveryUI's widget layouts, here from the source (widget-res) rather than out of the everyui-android jar
     everyuiWidgets := Some("everyui.app.InboxWidgets"),
     everyuiWidgetKinds := Seq(AndroidWidget("inbox", "Inbox", Seq("compact", "medium", "large"),
       description = "Unread mail from the accounts you choose", preview = "@mipmap/ic_launcher"),
       AndroidWidget("chat", "Chat", Seq("cell"), description = "Start a chat with somebody you choose",
+        preview = "@mipmap/ic_launcher"),
+      AndroidWidget("icon", "Chat icon", Seq("cell"), description = "Somebody to chat with, on the phone's wallpaper",
         preview = "@mipmap/ic_launcher")),
     everyuiWidgetLayouts := Def.uncached(baseDirectory.value / "widget-res"),
     // the example's quick settings tile (LauncherDemo, demo=launcher), opening the app at /launcher/opened

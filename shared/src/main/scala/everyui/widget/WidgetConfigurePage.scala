@@ -1,8 +1,10 @@
 package everyui.widget
 
 import everyui.component.{Button, ButtonStyle, Checkbox, Column, Component, Container, Row, ScrollContainer, TextView}
+import everyui.event.Key
 import everyui.focus.Focus
 import everyui.i18n.Words
+import everyui.kit.SearchField
 import everyui.render.Platform
 import everyui.theme.Theme
 import reactify.*
@@ -14,13 +16,18 @@ import reactify.*
   *
   * It opens at what is chosen: the choice, or where the kind offers none the first setting's option, brought to the
   * middle of the view where it is out of it, and the focus on it where the keys or a remote move the focus. Not once
-  * the person has scrolled, nor once they have moved the focus to an option. */
+  * the person has scrolled, nor once they have moved the focus to an option.
+  *
+  * Where the choices are many (`WidgetKind.searchFrom`) there is a `search` field for them, which the screen has over what
+  * scrolls: it opens far down a long list, and with a keyboard up there is little room under the field. */
 private[widget] class WidgetConfigurePage(kind: WidgetKind, setup: Option[WidgetSetup], width: Double,
                                           scroll: ScrollContainer, done: Option[WidgetSetup] => Unit) {
   // what the widget was set to, where it was as this kind
   private val saved: Option[WidgetSetup] = setup.filter(_.kind == kind.key)
   private val ticked: Var[Set[String]] = Var(Set.empty[String])
   private var opened = false
+  /** The field that narrows the choices, once they have come and are many. */
+  val search: Var[Option[SearchField]] = Var(None)
 
   private val heading: Vector[Component] = Vector(
     TextView(kind.name, Theme.typeScale().size(Theme.typeScale().title, 22.0)),
@@ -55,12 +62,22 @@ private[widget] class WidgetConfigurePage(kind: WidgetKind, setup: Option[Widget
     val rows = kind.single || all.exists(_.picture.nonEmpty)
     val groups = WidgetConfigure.grouped(all).map((group, held) => (group, held.map(c => c -> choice(c, rows))))
     val made = groups.flatMap(_._2)
-    val parts: Vector[Component] = groups.flatMap { (group, held) =>
-      val title: Vector[Component] = if (group.isEmpty) Vector.empty
-        else Vector(TextView(group, Theme.typeScale().size(Theme.typeScale().body, 15.0), Theme.muted()))
-      title ++ held.map(_._2)
-    }
+    val titled: Vector[(Option[Component], Vector[(WidgetChoice, Component)])] = groups.map((group, held) =>
+      (if (group.isEmpty) None
+        else Some(TextView(group, Theme.typeScale().size(Theme.typeScale().body, 15.0), Theme.muted())), held))
+    val none = if (all.isEmpty || all.size < kind.searchFrom) None else Some(searching(titled))
+    val parts = none.toVector ++ titled.flatMap((title, held) => title.toVector ++ held.map(_._2))
     WidgetPart(parts, made.find((c, _) => ticked().contains(c.key)).orElse(made.headOption).map(_._2))
+  }
+
+  // the field for them, and what stands in their place where it finds none
+  private def searching(titled: Vector[(Option[Component], Vector[(WidgetChoice, Component)])]): Component = {
+    // what was found from its top, wherever the list was
+    val made = new WidgetChoiceSearch(titled, width, () => scroll.scrollTo(0.0))
+    made.field.exitFocus(Key.ArrowDown, column)
+    column.exitFocus(Key.ArrowUp, made.field)
+    search @= Some(made.field)
+    made.none
   }
 
   private def choice(c: WidgetChoice, rows: Boolean): Component =

@@ -7808,7 +7808,7 @@ object AppBackground extends BackgroundApp {
 - **`view`** (`NoticeView(collapsed, expanded, smaller, effect, effectOnRows)`): any `WidgetNode`. `WidgetTap.Open(path)` opens the app
   there; `WidgetTap.Action(name, args)` runs `onNoticeAction(tag, name, args)` with the app left closed. A row's press
   leaves the notification standing (the app updates it, or closes it with `Push.close(tag)`); a press anywhere else is
-  the notice's `tap`, and takes it away. Pictures are bundled icons alone, `Icon` or `Disc`, at most 48 points and
+  the notice's `tap`, and takes it away. Pictures are bundled icons alone, `Icon` or `Disc` (and a `Letter`, 0.1.141), at most 48 points and
   twelve of them; one by address is left out. An `Items` is its first eight rows, unscrolled. The colours are EveryUI's
   light and dark ones on Android's own ground, with the accent and danger of `Widgets.light` and `Widgets.dark`.
   A notice of a conversation (`conversation`) keeps the conversation's look, and its view is not drawn.
@@ -8201,7 +8201,8 @@ if (Widgets.canPin) Widgets.pin("chat", WidgetSetup("chat", Set("ada"), countsOn
   ellipsis; the whole of it one press that opens the app at `path`. The label is left out where the picture would be under
   36 points across with it, or the launcher has not said the size, and a screen reader then hears it for the picture. It is
   a `WidgetNode` like any other. With `groundOpacity = 0.0` it looks like an icon, but its words are then on the
-  wallpaper in the theme's colour: give it a ground, or no label.
+  wallpaper in the theme's colour: give it a ground, no label, or white words with a shadow
+  ([0.1.141](#on-the-wallpaper-with-no-ground-01141)).
 - **`WidgetPicture.of(bytes)`** is an encoded picture (a PNG, a JPEG, a WebP) handed whole, and
   **`WidgetPicture.Round(picture)`** any picture filling a circle, cut from its middle. One handed whole is kept with the
   widget's tree for each size it is drawn at, so keep it to tens of kilobytes. In a notice's view, a round icon is drawn as
@@ -8259,6 +8260,46 @@ def draw(request: WidgetRequest): Task[WidgetNode] = account.kept.map { all =>
   screen, are a list of rows with a radio button each, for a plain setting too.
 - **The screen opens at what is chosen**: scrolled to the choice where it is out of view (the setting's option, for a kind
   that offers no choices), and with the focus on it where the keys or a remote move the focus.
+
+#### On the wallpaper, with no ground (0.1.141)
+
+A widget that looks like an app's icon: a letter on a colour, and a white name that reads on any wallpaper.
+
+```scala
+val icon: WidgetKind = WidgetKind("icon", "Chat", "Somebody to chat with", "", Set(WidgetSize.Cell),
+  choices = () => people.map(_.map(p => WidgetChoice(p.id, p.name, picture = Some(face(p))))),
+  defaults = offered => offered.headOption.map(_.key).toSet,
+  content = request => person(request.choices.headOption).map(p => WidgetNode.Shadowed(
+    WidgetCell(request, face(p), "/chat/new/" + p.id, p.name, WidgetColour.Exact(Color.White)))),
+  privacy = false, groundOpacity = 0.0, single = true)
+
+def face(p: Person): WidgetPicture = WidgetPicture.Round(
+  p.avatar.map(WidgetPicture.Url(_)).getOrElse(WidgetPicture.Letter(p.name, Participant.colourOf(p.id))))
+```
+
+- **`WidgetNode.Shadowed(node)`** draws a soft dark shadow under every word in `node`, a list's rows' too, as a launcher
+  does under its icons' names. It is for light words. They take 2 points more at each side and below, for the shadow. A
+  button's words, on the button's own ground, have none, nor have a notice's (`NoticeView`), and pictures have none.
+- **`WidgetColour.Exact(colour)`** is that colour in light and dark alike, wherever a `WidgetColour` is taken: words,
+  `WidgetCell`'s label, a card (`WidgetGround`, where its alpha counts as `exact`'s does). Every other `WidgetColour` is a
+  role, with a colour in `Widgets.light` and another in `Widgets.dark`, and Android 12 and later change it with the device,
+  without asking the app: `OnAccent`, white in EveryUI's light palette, is a dark navy in its dark one. So a role picked for
+  how it looks in one mode (`if (request.dark) ... else WidgetColour.OnAccent`) is wrong from when the mode changes until
+  the widget is next drawn. `WidgetColour.values` are the roles; a `match` on a `WidgetColour` has one more case. An icon
+  (`WidgetPicture.Icon`) is in the words' role: `WidgetPicture.Disc(icon, Color.Clear)` is one that stays white.
+- **`WidgetPicture.Letter(name, colour, ink = None)`** is the first character of `name`, upper case, on a square of `colour`,
+  or a circle in a `Round` (`WidgetCell` makes it one): one character as people see it, so an emoji of several parts or a
+  letter with its marks is whole, from whichever side the name is read; "?" for a blank name. It is white or black,
+  whichever reads on `colour`, unless `ink` gives another. Android draws it as it draws the widget, at the size it is shown,
+  so nothing is fetched or kept. It may be a choice's picture, a launcher shortcut's, and one in a notice's view.
+- **A search field** is over the configure screen's choices where there are 20 or more, or as many as
+  `WidgetKind(..., searchFrom = 20)` says (`Int.MaxValue` for never). It stays above the list as that scrolls. A choice is
+  found by its label and its group's, each word typed being somewhere in them, with no regard to case or accents ("lukasz"
+  finds "Łukasz"). A choice made stays made while it is hidden, and Done keeps it. Where nothing is found the screen says
+  "No results", and a screen reader hears it. A setting's options have no search field.
+
+These are Android's, as every widget is: the other platforms have none yet, iOS among them. A widget's tree kept by this
+version and holding any of the first three reads as nothing kept to an earlier one, which draws the widget from its `content`.
 
 ## Shortcuts on the launcher (`everyui.launcher`, 0.1.116)
 

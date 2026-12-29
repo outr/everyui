@@ -76,7 +76,7 @@ object WidgetCodec {
       out.append('t')
       words(w, out)
       count(style.ordinal, out)
-      count(colour.ordinal, out)
+      coloured(colour, out)
       count(lines, out)
       words(label, out)
     case WidgetNode.Picture(source, size, label) =>
@@ -123,6 +123,10 @@ object WidgetCodec {
       out.append('z')
       number(scale, out)
       write(inner, out)
+    // (0.1.141, a letter of its own too)
+    case WidgetNode.Shadowed(inner) =>
+      out.append('x')
+      write(inner, out)
     // a widget kept is drawn again with nothing moving, and the text stays one that every version reads
     case WidgetNode.Animated(_, inner) => write(inner, out)
     // letters of their own too (0.1.111). A version before them, which an app gone back to has, reads a tree with one as
@@ -157,6 +161,22 @@ object WidgetCodec {
     case WidgetPicture.Round(inner) =>
       out.append('o')
       pictured(inner, out)
+    case WidgetPicture.Letter(name, colour, ink) =>
+      out.append('l')
+      words(name, out)
+      words(colour.toHexAlpha, out)
+      out.append(if (ink.isEmpty) '0' else '1')
+      ink.foreach(c => words(c.toHexAlpha, out))
+  }
+
+  // a role by its place, and an exact colour (0.1.141) with itself after it: a version before it reads the tree as
+  // nothing kept
+  private def coloured(colour: WidgetColour, out: StringBuilder): Unit = {
+    count(colour.ordinal, out)
+    colour match {
+      case WidgetColour.Exact(c) => words(c.toHexAlpha, out)
+      case _ => ()
+    }
   }
 
   private def nodes(parts: Vector[WidgetNode], out: StringBuilder): Unit = {
@@ -165,7 +185,7 @@ object WidgetCodec {
   }
 
   private def grounded(ground: WidgetGround, out: StringBuilder): Unit = {
-    count(ground.colour.ordinal, out)
+    coloured(ground.colour, out)
     number(ground.opacity, out)
     number(ground.radius, out)
     number(ground.padding, out)
@@ -208,10 +228,10 @@ object WidgetCodec {
     case 't' =>
       val (w, a) = wordsAt(text, at + 1)
       val (style, b) = countAt(text, a)
-      val (colour, c) = countAt(text, b)
+      val (colour, c) = colourAt(text, b)
       val (lines, d) = countAt(text, c)
       val (label, e) = wordsAt(text, d)
-      (WidgetNode.Text(w, WidgetText.fromOrdinal(style), WidgetColour.fromOrdinal(colour), lines, label), e)
+      (WidgetNode.Text(w, WidgetText.fromOrdinal(style), colour, lines, label), e)
     case 'p' =>
       val (source, a) = pictureAt(text, at + 1)
       val (size, b) = numberAt(text, a)
@@ -255,6 +275,9 @@ object WidgetCodec {
       val (scale, a) = numberAt(text, at + 1)
       val (inner, b) = node(text, a)
       (WidgetNode.Scaled(scale, inner), b)
+    case 'x' =>
+      val (inner, a) = node(text, at + 1)
+      (WidgetNode.Shadowed(inner), a)
     case 'd' => (WidgetNode.Divider, at + 1)
     case 'h' =>
       val (least, a) = numberAt(text, at + 1)
@@ -285,7 +308,30 @@ object WidgetCodec {
     case 'o' =>
       val (inner, x) = pictureAt(text, at + 1)
       (WidgetPicture.Round(inner), x)
+    case 'l' =>
+      val (name, x) = wordsAt(text, at + 1)
+      val (colour, y) = exactAt(text, x)
+      if (flagAt(text, y)) {
+        val (ink, z) = exactAt(text, y + 1)
+        (WidgetPicture.Letter(name, colour, Some(ink)), z)
+      }
+      else (WidgetPicture.Letter(name, colour), y + 1)
     case other => throw new IllegalArgumentException("picture " + other)
+  }
+
+  private def colourAt(text: String, at: Int): (WidgetColour, Int) = {
+    val roles = WidgetColour.values
+    val (place, a) = countAt(text, at)
+    if (place == roles.length) {
+      val (colour, b) = exactAt(text, a)
+      (WidgetColour.Exact(colour), b)
+    }
+    else (roles(place), a)
+  }
+
+  private def exactAt(text: String, at: Int): (Color, Int) = {
+    val (hex, a) = wordsAt(text, at)
+    (Color.fromHex(hex), a)
   }
 
   private def nodesAt(text: String, at: Int): (Vector[WidgetNode], Int) = {
@@ -302,7 +348,7 @@ object WidgetCodec {
   private def maybeGroundAt(text: String, at: Int, has: Boolean): (Option[WidgetGround], Int) =
     if (!has) (None, at)
     else {
-      val (colour, a) = countAt(text, at)
+      val (colour, a) = colourAt(text, at)
       val (opacity, b) = numberAt(text, a)
       val (radius, c) = numberAt(text, b)
       val (padding, d) = numberAt(text, c)
@@ -319,7 +365,7 @@ object WidgetCodec {
           (Some(s), x)
         }
         else (None, e)
-      (Some(WidgetGround(WidgetColour.fromOrdinal(colour), opacity, radius, padding, exact, sides)), f)
+      (Some(WidgetGround(colour, opacity, radius, padding, exact, sides)), f)
     }
 
   private def maybeTapAt(text: String, at: Int): (Option[WidgetTap], Int) =

@@ -21,8 +21,14 @@ case class WidgetGround(colour: WidgetColour = WidgetColour.Surface,
   /** The room at the parts' start, and as much at their end. */
   def side: Double = math.max(0.0, sides.getOrElse(padding))
 
+  /** The colour it has in light and dark alike, where it has one: `exact`, or a `WidgetColour.Exact`. */
+  def fixed: Option[Color] = exact.orElse(colour match {
+    case WidgetColour.Exact(c) => Some(c)
+    case _ => None
+  })
+
   /** How opaque it is drawn, 0 to 255: `opacity`, held to 0..1, times an exact colour's alpha. */
-  def alpha: Int = WidgetGround.alpha(opacity * exact.fold(1.0)(_.alpha))
+  def alpha: Int = WidgetGround.alpha(opacity * fixed.fold(1.0)(_.alpha))
 }
 
 object WidgetGround {

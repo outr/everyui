@@ -46,6 +46,8 @@ final class WidgetViews(context: Context, id: Int, dark: Boolean, receiver: Comp
   private var list: Option[RemoteViews.RemoteCollectionItems] = None
   // what the words of the part being drawn are scaled by: the product of the `Scaled` it is within, held
   private var scale = 1.0
+  // whether the words of the part being drawn have a shadow: it is within a `Shadowed`
+  private var shadowed = false
   // the frame of a tapped part of a column: a finger's height in an opened notice
   private var frame = "tap"
   // whether the words, buttons, rows and columns are a notice's, whose layouts keep to the little room it has
@@ -57,6 +59,7 @@ final class WidgetViews(context: Context, id: Int, dark: Boolean, receiver: Comp
   def notice(node: WidgetNode, open: Boolean, effect: Option[Int] = None): RemoteViews = {
     list = None
     scale = 1.0
+    shadowed = false
     frame = if (open) "notice_tap" else "tap"
     noticed = true
     val pressed = WidgetNode.bare(node) match {
@@ -83,6 +86,7 @@ final class WidgetViews(context: Context, id: Int, dark: Boolean, receiver: Comp
     val tree = WidgetNode.still(node)
     list = None
     scale = 1.0
+    shadowed = false
     noticed = false
     // a root of its own where the whole widget is tapped, so no draw's tap is left on views a later draw reapplies
     // without one (`framed`)
@@ -117,6 +121,7 @@ final class WidgetViews(context: Context, id: Int, dark: Boolean, receiver: Comp
       fill(views, content, parts, gap, inRow = false, filler = -1, inList = false)
       tap.foreach(t => tapOn(views, content, t))
     case WidgetNode.Scaled(by, inner) => scaled(by)(place(views, content, inner))
+    case WidgetNode.Shadowed(inner) => shadowing(place(views, content, inner))
     // the tap the root's own, as for one that keeps still
     case WidgetNode.Animated(motion, WidgetNode.Column(parts, gap, tap, None)) =>
       views.addView(content, moving(motion, WidgetNode.Column(parts, gap), inRow = false, fills = false, inList = false))
@@ -131,13 +136,22 @@ final class WidgetViews(context: Context, id: Int, dark: Boolean, receiver: Comp
     try draw finally scale = outer
   }
 
+  /** `draw` with a shadow under its words. */
+  private def shadowing[T](draw: => T): T = {
+    val outer = shadowed
+    shadowed = true
+    try draw finally shadowed = outer
+  }
+
   // `step` is the least height of what is drawn, in pixels, or of a `Heightened` where its column has reckoned one
   // (`WidgetStep.of`), and how far a column's top is from where its dp say
   private def part(node: WidgetNode, inRow: Boolean, fills: Boolean, inList: Boolean,
                    step: WidgetStep = WidgetStep()): RemoteViews = node match {
     case WidgetNode.Text(words, style, colour, lines, label) =>
+      val kind = if (!inRow) "text" else if (fills) "text_fill" else "text_wrap"
+      // a shadow is a layout's: RemoteViews can call no setter for one. A notice has none
       val views = new RemoteViews(context.getPackageName,
-        own(if (!inRow) "text" else if (fills) "text_fill" else "text_wrap"))
+        if (shadowed && !noticed) layout(kind + "_shadow") else own(kind))
       val at = WidgetViews.id(context, "everyui_widget_text")
       views.setTextViewText(at, styled(words, style))
       views.setTextViewTextSize(at, TypedValue.COMPLEX_UNIT_SP, (WidgetViews.points(style) * scale).toFloat)
@@ -223,6 +237,7 @@ final class WidgetViews(context: Context, id: Int, dark: Boolean, receiver: Comp
           inList, step.copy(least = least))
       }
     case WidgetNode.Scaled(by, inner) => scaled(by)(part(inner, inRow, fills, inList, step))
+    case WidgetNode.Shadowed(inner) => shadowing(part(inner, inRow, fills, inList, step))
     case WidgetNode.Animated(motion, inner) => moving(motion, inner, inRow, fills, inList, step)
   }
 
@@ -500,6 +515,7 @@ object WidgetViews {
     case WidgetColour.OnAccent => p.onAccent
     case WidgetColour.Surface => p.surface
     case WidgetColour.Raised => p.raised
+    case WidgetColour.Exact(c) => c
   }
 
   def argb(c: Color): Int = android.graphics.Color.argb(c.alphaInt, c.redInt, c.greenInt, c.blueInt)
@@ -590,12 +606,13 @@ object WidgetViews {
   }
 
   /** A picture `pixels` square (or within it, its shape kept): an icon drawn white, to be tinted, from the bundled
-    * face; one of the app's assets; one fetched (off the thread that draws, as every widget's draw is)
-    * or given whole; or any of them filling a circle (`LauncherPictures`). */
+    * face; a name's letter on its colour; one of the app's assets; one fetched (off the thread that draws, as every
+    * widget's draw is) or given whole; or any of them filling a circle (`LauncherPictures`). */
   def bitmap(context: Context, source: WidgetPicture, pixels: Int): Option[Bitmap] =
     try source match {
       case WidgetPicture.Icon(icon) => Some(glyph(context, icon.glyph, pixels))
       case WidgetPicture.Disc(icon, colour) => NoticeIcon.disc(context, icon, colour, pixels)
+      case letter: WidgetPicture.Letter => NoticeIcon.lettered(letter, pixels, round = false)
       case WidgetPicture.Asset(path) =>
         val in = context.getAssets.open(path)
         try Option(BitmapFactory.decodeStream(in)).map(b => within(b, pixels)) finally in.close()

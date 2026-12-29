@@ -14,6 +14,7 @@ object WidgetStep {
   def tall(node: WidgetNode): Double = node match {
     case WidgetNode.Heightened(least, inner) => math.max(WidgetNode.height(least), tall(inner))
     case WidgetNode.Scaled(_, inner) => tall(inner)
+    case WidgetNode.Shadowed(inner) => tall(inner)
     case WidgetNode.Animated(_, inner) => tall(inner)
     case _ => 0.0
   }
@@ -49,6 +50,7 @@ object WidgetStep {
     case WidgetNode.Divider => off + lost(divider, density)
     case WidgetNode.Column(parts, points, None, None) => walk(parts, points, density, off)._2
     case WidgetNode.Scaled(_, inner) => after(inner, density, off)
+    case WidgetNode.Shadowed(inner) => after(inner, density, off)
     case WidgetNode.Animated(_, inner) => after(inner, density, off)
     case _ => 0.0
   }

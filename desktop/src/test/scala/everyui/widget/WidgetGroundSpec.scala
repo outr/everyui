@@ -38,6 +38,17 @@ class WidgetGroundSpec extends AnyWordSpec with Matchers {
     }
   }
 
+  "A ground of an exact colour" should {
+    "be as opaque as its colour, whichever way it is said" in {
+      val half = Color.fromHex("33669980")
+      List(WidgetGround(WidgetColour.Exact(half), 0.5), WidgetGround(opacity = 0.5, exact = Some(half))).foreach { g =>
+        g.fixed shouldBe Some(half)
+        g.alpha shouldBe 64
+      }
+      card.fixed shouldBe None
+    }
+  }
+
   "A ground's sides" should {
     val pill = WidgetGround(WidgetColour.Raised, radius = 8.0, padding = 0.0, sides = Some(7.0))
 

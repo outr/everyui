@@ -2,15 +2,18 @@ package everyui.app
 
 import everyui.Color
 import everyui.async.Task
+import everyui.chat.Participant
 import everyui.font.MaterialIcon
 import everyui.render.Platform
 import everyui.widget.{WidgetApp, WidgetCell, WidgetChoice, WidgetColour, WidgetGround, WidgetKind, WidgetNode,
   WidgetPicture, WidgetRequest, WidgetSetting, WidgetSettingOption, WidgetSize, WidgetTap, WidgetText}
 
-/** The example app's home-screen widgets, "inbox" and "chat" (build.sbt names this object and the kinds,
+/** The example app's home-screen widgets, "inbox", "chat" and "icon" (build.sbt names this object and the kinds,
   * `everyuiWidgets`). "chat" is one cell, a persona's face over their name, chosen from three in its configure screen
   * (one of them only) or before it is placed (InboxScreen, `Widgets.pin`); a press opens the app at `/inbox/chat-<id>`,
   * with the room after it where one was chosen (a setting whose options are asked for, "Room").
+  * "icon" is the same with no ground, as an app's icon is: a letter on a colour over a white name with a shadow under it,
+  * one of sixty people, whom its configure screen has a search field for.
   * "inbox" is made-up mail from three made-up accounts, chosen in its configure screen. Compact, the unread count of the chosen
   * accounts; medium, a header with a Refresh (an action, which brings one more message) over the messages that fit in
   * a column, and large over a list of them that scrolls. Each message opens the app at `/inbox/<id>` (InboxDemo) and
@@ -66,11 +69,19 @@ object InboxWidgets extends WidgetApp {
     Set(WidgetSize.Cell), () => Task.pure(personas), _.headOption.map(_.key).toSet, face, privacy = false,
     groundOpacity = 0.6, settings = Vector(room), single = true)
 
+  // people enough for a search field, each a letter on a colour of their own
+  private val people: Vector[WidgetChoice] = Vector("Zoë", "Łukasz", "Ágnes", "Омар", "ليلى", "李雷").flatMap(name =>
+    (1 to 10).map(n => name + " " + n.toString)).map(name => WidgetChoice(name, name, picture = Some(WidgetPicture.Round(
+      WidgetPicture.Letter(name, Participant.colourOf(name))))))
+  val icon: WidgetKind = WidgetKind("icon", "Chat icon", "Somebody to chat with, on the phone's wallpaper", "images/icon.png",
+    Set(WidgetSize.Cell), () => Task.pure(people), _.headOption.map(_.key).toSet, bare, privacy = false,
+    groundOpacity = 0.0, single = true)
+
   // each part on a card of the theme's surface, more opaque than the widget's own ground, so the words read over a
   // busy wallpaper that shows through around them
   private val card = Some(WidgetGround(WidgetColour.Surface, opacity = 0.8, radius = 12.0, padding = 8.0))
 
-  def kinds: List[WidgetKind] = List(inbox, chat)
+  def kinds: List[WidgetKind] = List(inbox, chat, icon)
 
   private def messages(choices: Set[String]): Vector[(String, String, String, String, String)] = {
     val fresh = (1 to arrived).reverse.map(n => ("n" + n.toString, "work", "Example sender " + n.toString,
@@ -82,6 +93,12 @@ object InboxWidgets extends WidgetApp {
     val who = personas.find(p => request.choices.contains(p.key)).getOrElse(personas.head)
     WidgetCell(request, who.picture.getOrElse(WidgetPicture.Icon(MaterialIcon.Mail)),
       "/inbox/chat-" + who.key + request.chosen.get(room.key).map("-" + _).getOrElse(""), who.label)
+  }
+
+  private def bare(request: WidgetRequest): Task[WidgetNode] = Task.pure {
+    val who = people.find(p => request.choices.contains(p.key)).getOrElse(people.head)
+    WidgetNode.Shadowed(WidgetCell(request, WidgetPicture.Letter(who.label, Participant.colourOf(who.key)),
+      "/inbox/chat-icon", who.label, WidgetColour.Exact(Color.White)))
   }
 
   private def draw(request: WidgetRequest): Task[WidgetNode] = Task.pure {

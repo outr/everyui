@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A widget's words within a column, as wide as it, with a soft shadow under them
+     (everyui.widget.WidgetNode.Shadowed), as RemoteViews can set none: everyui_widget_text otherwise. A view cuts its
+     drawing at its edges, so the shadow has room at the sides and under the words. How far it is blurred and how far it
+     drops are in pixels, so they are a resource for each density (values*/everyui_widget_shadow.xml). -->
+<TextView xmlns:android="http://schemas.android.com/apk/res/android"
+  android:id="@+id/everyui_widget_text"
+  android:layout_width="match_parent"
+  android:layout_height="wrap_content"
+  android:ellipsize="end"
+  android:includeFontPadding="false"
+  android:maxLines="1"
+  android:paddingBottom="2dp"
+  android:paddingEnd="2dp"
+  android:paddingStart="2dp"
+  android:shadowColor="#99000000"
+  android:shadowDx="0"
+  android:shadowDy="@dimen/everyui_widget_shadow_drop"
+  android:shadowRadius="@dimen/everyui_widget_shadow_blur"
+  android:textSize="14sp" />

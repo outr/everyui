@@ -6,6 +6,7 @@ import android.graphics.drawable.Icon
 import everyui.Color
 import everyui.font.MaterialIcon
 import everyui.push.LargeIcon
+import everyui.widget.WidgetPicture
 import java.util.concurrent.ConcurrentHashMap
 
 /** The small icon of the app's notifications (push, `Platform.showNotice`, ongoing notices): the drawable
@@ -63,25 +64,44 @@ object NoticeIcon {
     else kept(drawn, LargeIcon.key(icon, color, pixels),
       draw(context, icon, pixels, math.round(pixels * 0.6f), Some(argb(color))))
 
+  /** `of`'s letter on a square of its colour, or a circle where it is `round`, `pixels` across, as a notice's large icon
+    * is. */
+  def lettered(of: WidgetPicture.Letter, pixels: Int, round: Boolean): Option[Bitmap] = {
+    val text = WidgetPicture.initial(of)
+    val ink = WidgetPicture.ink(of)
+    kept(drawn, LargeIcon.letterKey(text, of.colour, pixels) + "@" + ink.toHexAlpha + (if (round) " round" else " square"),
+      Some(letter(text, pixels, argb(of.colour), argb(ink), round)))
+  }
+
   /** `color` as Android writes one, alpha first. */
   def argb(color: Color): Int = (color.alphaInt << 24) | (color.redInt << 16) | (color.greenInt << 8) | color.blueInt
 
-  /** `text` white and bold, its ink centred, on a circle of `circle` `pixels` across, its height half the circle's. */
-  private def letter(text: String, pixels: Int, circle: Int): Bitmap = {
+  /** `text` in `color` and bold, its ink centred, on a circle (or a square) of `ground` `pixels` across, its height half
+    * of that, or less where it would be wider than `widest` of it (an emoji of several drawn apart). */
+  private def letter(text: String, pixels: Int, ground: Int, color: Int = AndroidColor.WHITE,
+                     round: Boolean = true): Bitmap = {
     val bitmap = Bitmap.createBitmap(pixels, pixels, Bitmap.Config.ARGB_8888)
     val canvas = new Canvas(bitmap)
     val fill = new Paint(Paint.ANTI_ALIAS_FLAG)
-    fill.setColor(circle)
-    canvas.drawCircle(pixels / 2f, pixels / 2f, pixels / 2f, fill)
+    fill.setColor(ground)
+    if (round) canvas.drawCircle(pixels / 2f, pixels / 2f, pixels / 2f, fill)
+    else canvas.drawRect(0f, 0f, pixels.toFloat, pixels.toFloat, fill)
     val paint = new Paint(Paint.ANTI_ALIAS_FLAG)
     paint.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD))
     paint.setTextSize(pixels * 0.5f)
-    paint.setColor(AndroidColor.WHITE)
+    paint.setColor(color)
     val ink = new Rect
     paint.getTextBounds(text, 0, text.length, ink)
+    if (ink.width > pixels * widest) {
+      paint.setTextSize(paint.getTextSize * pixels * widest / ink.width)
+      paint.getTextBounds(text, 0, text.length, ink)
+    }
     canvas.drawText(text, (pixels - ink.width) / 2f - ink.left, (pixels - ink.height) / 2f - ink.top, paint)
     bitmap
   }
+
+  // how much of its ground a letter is across at the most
+  private val widest: Float = 0.7f
 
   private def png(bitmap: Bitmap): Array[Byte] = {
     val out = new java.io.ByteArrayOutputStream

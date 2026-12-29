@@ -33,6 +33,11 @@ enum WidgetNode {
     * same. A widget's text size, chosen for it in its configure screen (`WidgetSetting`), usually wraps its whole
     * tree. Pictures, gaps and a button's words keep their size. */
   case Scaled(scale: Double, node: WidgetNode)
+  /** `node` with a soft dark shadow under every `Text` in it (a list's rows' too), as a launcher draws under its icons'
+    * names, so that light words read on any wallpaper (0.1.141): for a widget with no ground, its words usually in
+    * `WidgetColour.Exact(Color.White)`. The shadow's room, 2 points at each side of the words and under them, is theirs.
+    * A button's words, on its own ground, have none, and nor does a notice (`NoticeView`), which is on Android's. */
+  case Shadowed(node: WidgetNode)
   /** `node` moving as a notice that shows it is first drawn (`NoticeView`, Android's, 0.1.111): the notice shown again
     * draws it anew, so one shown again without it stands still. A home-screen widget, whose launcher draws it when it
     * likes, draws `node` as it is, and so does a notice where the person has turned animations off. */
@@ -64,9 +69,10 @@ object WidgetNode {
   /** `least` held to 0..`mostHeight`, and 0, which asks for nothing, where it is not a number. */
   def height(least: Double): Double = if (least.isNaN) 0.0 else math.max(0.0, math.min(mostHeight, least))
 
-  /** `node` without the `Scaled` and the `Animated` around it: what it draws as, at whatever size. */
+  /** `node` without the `Scaled`, the `Shadowed` and the `Animated` around it: what it draws as, at whatever size. */
   def bare(node: WidgetNode): WidgetNode = node match {
     case Scaled(_, inner) => bare(inner)
+    case Shadowed(inner) => bare(inner)
     case Animated(_, inner) => bare(inner)
     case other => other
   }
@@ -99,6 +105,7 @@ object WidgetNode {
     case _: Column => true
     case Row(inner, _, _, _, _) => stretches(inner)
     case Scaled(_, inner) => stretching(inner)
+    case Shadowed(inner) => stretching(inner)
     case Animated(_, inner) => stretching(inner)
     case Heightened(_, inner) => stretching(inner)
     case _ => false
@@ -110,6 +117,7 @@ object WidgetNode {
     case column: Column => column.copy(parts = column.parts.map(still))
     case Items(rows, empty) => Items(rows.map(still), empty)
     case Scaled(by, inner) => Scaled(by, still(inner))
+    case Shadowed(inner) => Shadowed(still(inner))
     case Animated(_, inner) => still(inner)
     case Heightened(least, inner) => Heightened(least, still(inner))
     case other => other

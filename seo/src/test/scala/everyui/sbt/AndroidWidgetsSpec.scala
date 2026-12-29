@@ -94,6 +94,9 @@ class AndroidWidgetsSpec extends AnyWordSpec with Matchers {
       AndroidWidgets.strings(Seq(calendar)) shouldBe None
       AndroidWidgets.strings(Seq(inbox)).get should include(
         """<string name="everyui_widget_inbox_description">Unread mail &amp; more</string>""")
+      AndroidWidgets.strings(Seq(inbox.copy(description = "Somebody's \"mail\""))).get should include(
+        """_description">Somebody\&apos;s \&quot;mail\&quot;</string>""")
+      AndroidWidgets.strings(Seq(inbox.copy(description = "@work"))).get should include("""">\@work</string>""")
     }
   }
 
