@@ -10638,6 +10638,9 @@ against the system's Qt with embeds checks it has them (`everyuiQtCheck`, and `e
   nothing is seen; 0.1.122 and 0.1.123 drew the page's ground until it drew again, a flicker. Losses are counted for each
   page and said on stderr at 1, 2, 4, 8 and so on ("a web guest's picture (page, 412) ..."), with why. From 0.1.125
   each line has the time of day, and once a page has lost none for a minute a last one says how many there were in all.
+  From 0.1.135 a copy's line also says how long the window was away and how much of the copy is black, and one more, as
+  the page draws again, how long the copy stood; a copy nearly all black, or one that stood half a second, is counted and
+  said on its own.
   `EVERYUI_WEB_PICTURES=unchecked` in the app's environment turns the looking and the copying off, and nothing else. On
   any version `QT_WAYLAND_FRAME_CALLBACK_TIMEOUT=0`, Qt's own setting, has it wait for the frame rather than take the
   window for hidden: the pictures stay, and a window covered is not known to be.
@@ -12725,6 +12728,20 @@ class MainActivity extends EveryUIActivity {
 The desktop's own options (`--remote`, `--maximized` and the others of `Desktop.launch`) are not among them, nor are a
 Roku's `viewport` and `freeze`, which its runtime reads as the channel starts. The categories a web page keeps in its own
 storage (`localStorage["everyui.debug"]`) still turn debugging on: no link can write there.
+
+#### A build made to be tried (`Platform.debugBuild`, 0.1.135)
+
+A build the app's makers try things on may answer every word where its release answers few:
+
+```scala
+Platform.launchWords = name => Platform.debugBuild || name == "path" || name == "data"
+```
+
+It is true of an Android build whose manifest says it can be debugged, a sideloaded Roku channel, Swift compiled with
+`-D EVERYUI_DRIVE` or `-D DEBUG`, a web app linked by `fastLinkJS`, and a desktop app on the JVM run with
+`-Deveryui.debugBuild=true`; of nothing else, so a build that says nothing is a release. A web app linked by `fullLinkJS`
+is one on `localhost` too, and a native desktop program always is. An Apple release passes neither flag to `swiftc`:
+one that does is a debug build, TestFlight's and the App Store's too.
 
 A notification's tap, its buttons, a reply typed into one, a widget's, a tile's and a conversation's shortcut need no
 rule: EveryUI's own intents on Android carry a secret of this installation, and the extras named `everyui.` of any

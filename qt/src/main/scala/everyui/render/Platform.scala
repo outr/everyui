@@ -514,6 +514,11 @@ object Platform {
   }
   def localAddress(): String = ""
   def deviceSerial(): String = ""
+
+  /** Whether this is a build made to be tried, not one people are given (CONSUMING, "A build made to be tried"): one
+    * run with `-Deveryui.debugBuild=true`, as nothing else tells it here (a native program takes no such option: it is
+    * false there, unless the app sets the property itself as it starts). */
+  def debugBuild: Boolean = System.getProperty("everyui.debugBuild") == "true"
   def installStore(): String = ""
   def appVersion(): Int = 0
   def appVersionName(): String = ""

@@ -2839,7 +2839,10 @@ renderers"; raster keeps everything below as it was).
   layer's slot is connected first, which is the order they run in), and seen again with no new frame the copy is drawn, the
   same picture, until the page's next lets it go. The ground is left for what had no copy. Each loss is counted a guest by
   which condition decided (the window given no frame, with a copy or without; its name no texture's; its name another
-  guest's) and said on stderr at 1, 2, 4, 8 and so on. `EVERYUI_WEB_PICTURES=unchecked` leaves the looking and the
+  guest's) and said on stderr at 1, 2, 4, 8 and so on. Each copy is looked at as it is first drawn, nine rows of it read back,
+  and timed until the delegate has a picture of the page's again (0.1.135): the line says how long the window was away
+  and how much of the copy is black, a second one how long it stood, both at 1, 2, 4, 8 and so on of the copies, of those
+  nearly all black, and of those that stood half a second or more. `EVERYUI_WEB_PICTURES=unchecked` leaves the looking and the
   copying out.
 - **A player's frame is a texture.** A video's frame (Qt Multimedia's video sink, made a picture as raster paints it)
   touches its node as it comes, and the view draws it as the node's picture, fitted in its box or covering it and cut
@@ -3323,6 +3326,20 @@ one line that chooses it.
   ending cleanly with Widgets alone). QtExitSpec on Linux gains the throw (both editions: 1, Qt let go on Scala Native,
   guarded on the JVM); with main unwrapped it passes there as well, the layer's players surviving C's teardown with Qt
   up, so the wrap of main is the guarantee rather than a fix seen to fail without it.
+- **The pages' processes before the engine** (0.1.135): the web guests' views and pages let go as the loop ends, their
+  render processes are waited for (`pagesEnded`, everyui_qt_web.cpp: the loop given turns with no input, a third of a
+  second at the most; some 40 ms as measured), and then the application goes, whose end stops the engine. Chromium's
+  compositor, stopped with a page still joined to it that played a stream, could let its bundle of frame sinks go twice
+  (`viz::FrameSinkBundleImpl::RemoveFrameSinkImpl` under `~FrameSinkManagerImpl`, Qt WebEngine 6.14: "free(): double free
+  detected", SIGABRT as the app quit with its camera's preview live, seen once and never made to come again: the cause is
+  read from its stack). A process that has gone has nothing joined.
+- **NVIDIA's driver held loaded** (0.1.135, `holdDriver`, everyui_qt_web.cpp): `libGLX_nvidia` registers a handler of each
+  fork (`pthread_atfork`), and Vulkan's loader loads and unloads it each time the graphics cards are looked for: twice by
+  Qt WebEngine's in-process GPU thread as the engine starts, beside its thread that forks its processes. glibc 2.44's
+  `fork` releases its lock before it reads the handler it is about to call, so one unloaded in that moment was called
+  where it had been: SIGSEGV in `__libc_fork` as the app started, under raster (quick has the driver loaded for its own
+  drawing), twice in some 600 starts on a busy machine. The driver is taken in once before the engine starts
+  (`RTLD_NODELETE`), and its handler neither comes nor goes after (seen by logging every registration, unload and fork).
 - **The window system going away** (2026-12-03): where the X server went away under a Qt app (an X session ending,
   Xwayland stopped, the server killed), the process crashed as it ended: a SIGSEGV in QThreadStorage's cleanup or in the
   GL driver's teardown (`ScalaNative: Unhandled signal 11`; on the JVM an hs_err in libnvidia-glsi), and QtDisplaySpec

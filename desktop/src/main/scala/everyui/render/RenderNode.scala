@@ -2799,6 +2799,10 @@ object Platform {
   def localAddress(): String = ""
   def deviceSerial(): String = ""
 
+  /** Whether this is a build made to be tried, not one people are given (CONSUMING, "A build made to be tried"): one
+    * run with `-Deveryui.debugBuild=true`, as nothing else tells it here. */
+  def debugBuild: Boolean = System.getProperty("everyui.debugBuild") == "true"
+
   /** Where the app came from, and which build it is: nothing this platform can say. */
   def installStore(): String = ""
   def appVersion(): Int = 0

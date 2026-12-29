@@ -5401,6 +5401,15 @@ func uiVoiceOverOn() -> V {
     return .vBool(voiceOverRunning())
 }
 
+/// Whether this is a build made to be tried (Platform.debugBuild): a release passes neither flag.
+func uiDebugBuild() -> V {
+#if EVERYUI_DRIVE || DEBUG
+    return .vBool(true)
+#else
+    return .vBool(false)
+#endif
+}
+
 /// Whether VoiceOver is on; in a build made to be driven (-D EVERYUI_DRIVE), also where the app was launched with
 /// `--voiceover=heard`, which says on the console what VoiceOver is given ("[voiceover] focus <label> | <hint>",
 /// "[voiceover] announce <words>"), so a check (tvos/macCheck) reads it with no VoiceOver speaking on the Mac.

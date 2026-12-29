@@ -67,9 +67,14 @@ class QtWebPictureSpec extends AnyWordSpec with Matchers {
   "A web guest whose window was given no frame" should {
     "go on showing its page, a copy of its picture, each time" in {
       val drop = List("key:F5", "until:webgrow dropped 1:5", "wait:0.3", s"shows:200:300:$blue:8:1")
-      val lines = run("copied", Seq("--glow=1", "--theme=dark"), drop ++ drop ++ drop ++ List("wait:0.5"))
+      val lines = run("copied", Seq("--glow=1", "--theme=dark"), drop ++ drop ++ drop ++
+        List("key:F7", "until:webgrow mending:5", "key:F10",
+        "until:webgrow hidden:5", "key:F11", "until:webgrow shown again:5", s"shows:200:300:$blue:24:5", "wait:1"))
       withClue(lines.takeRight(40).mkString("\n")) {
         lines.count(l => l.contains(said) && l.contains("a copy of it is drawn (1 so far)")) shouldBe 1
+        // (a blue page's copy is not black, and the log says so, and how long it stood once the page has drawn again)
+        lines.exists(l => l.contains("(1 so far)") && l.contains(" 0% of the copy is black (0 nearly all black so far)")) shouldBe true
+        lines.exists(l => l.contains("has drawn again: copy 1 of its picture stood ")) shouldBe true
         lines.exists(l => l.contains(said) && l.contains("its ground stands in")) shouldBe false
       }
     }

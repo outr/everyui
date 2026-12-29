@@ -33,6 +33,7 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QEvent>
+#include <QFile>
 #include <QHash>
 #include <QElapsedTimer>
 #include <QWebEngineDownloadRequest>
@@ -49,6 +50,7 @@
 #include <QWebEngineUrlSchemeHandler>
 #include <QWebEngineView>
 #include <algorithm>
+#include <csignal>
 #include <cmath>
 #include <memory>
 #include <QThread>
@@ -86,6 +88,9 @@
 #include <cstdio>
 #include <iterator>
 #include <utility>
+#ifdef __linux__
+#include <dlfcn.h>
+#endif
 
 #include "everyui_qt_view.h"
 
@@ -1536,10 +1541,23 @@ int32_t fromTable(const QString &type) {
   return 1;
 }
 
+// NVIDIA's driver held loaded for the process's life, where the machine has it. It asks to be told of each fork (its
+// `pthread_atfork` handler), and Vulkan's loader takes it in and lets it go again each time it looks for the graphics
+// cards, which the engine's GPU thread does as it starts, beside a thread of the engine's that starts its processes: glibc's
+// `fork` lets go of its lock before it reads the handler it is to call (2.44), and called into a driver unloaded in that
+// moment, a SIGSEGV in `fork` as the app started (one start in a hundred on a machine busy enough). Held, it is taken in
+// once and no handler comes or goes. Nothing where it is not there; what it costs, the loader would have paid.
+void holdDriver() {
+#ifdef __linux__
+  dlopen("libGLX_nvidia.so.0", RTLD_LAZY | RTLD_LOCAL | RTLD_NODELETE);
+#endif
+}
+
 // the page made, and asked once its document is up; its answers kept, and the page let go
 void probeStart() {
   if (prober || playsAnswered) return;
   registerScheme();
+  holdDriver();
   std::lock_guard<std::mutex> one(gpuStarting());   // (the engine's start, not beside Qt Multimedia's backend's)
   auto *profile = new QWebEngineProfile(qApp);
   prober = new QWebEnginePage(profile, profile);
@@ -1608,12 +1626,39 @@ struct Kept {
   // name no texture's; its name another guest's
   enum Why { Copied, Unseeing, NoTexture, Another, Whys };
   std::atomic<int> lost[Whys] = {};
+  // of its copies: how many were nearly all black, how many stood half a second or more until the page drew again, and
+  // the longest any stood, in ms
+  std::atomic<int> black{0}, slow{0};
+  std::atomic<qint64> longest{0};
   // (the GUI thread's: when the last was, by `clock`, whether a look for their end is set, and how many ends were said)
   qint64 last = 0;
   bool watched = false;
   int ends = 0;
 };
 void saidLost(uint64_t id, const std::shared_ptr<Kept> &kept, int why, int times);
+
+// a copy drawn in a guest's picture's place, for the log: which it is of the guest's, how long its window had been seen
+// no more (ms), how much of it is black (percent; -1 where it could not be read), which nearly all black one it is (0
+// where it is not), and how long it stood until the page drew again (ms) and which slow one that makes it (0 where not)
+struct Copy {
+  int times = 0;
+  qint64 away = 0;
+  int dark = -1;
+  int black = 0;
+  qint64 stood = 0;
+  int slow = 0;
+};
+void saidCopied(uint64_t id, const std::shared_ptr<Kept> &kept, const Copy &copy);
+void saidDrawn(uint64_t id, const std::shared_ptr<Kept> &kept, const Copy &copy);
+// a copy this much black (percent) is nearly all black, and one that stood this long (ms) slow
+constexpr int copyBlack = 90;
+constexpr qint64 copySlow = 500;
+
+// the clock losses are timed by, on whichever thread
+QElapsedTimer &lossClock() {
+  static QElapsedTimer clock = [] { QElapsedTimer t; t.start(); return t; }();
+  return clock;
+}
 
 // whether guests' pictures are looked at (not with EVERYUI_WEB_PICTURES=unchecked)
 bool picturesChecked() {
@@ -1663,6 +1708,8 @@ public:
     const GLuint now = gl ? gl->nativeTexture() : 0;   // (0 for one Qt Quick has yet to upload)
     if (t == texture && now == name) return;
     if (t != texture) {
+      if (drawn.times && t) drewAgain();
+      drawn = Copy();
       dropCopy();
       stopped = false;
       wrapped = now != 0;
@@ -1677,6 +1724,7 @@ public:
   void unseen(QOpenGLContext *gl) {
     if (stopped) return;
     stopped = true;
+    stoppedAt = lossClock().elapsed();
     if (wrapped) take(gl);
   }
 
@@ -1692,6 +1740,7 @@ public:
     if (losing == 2) take(gl);
     if (losing) f->glDeleteTextures(1, &lost);
     const bool gone = (stopped && wrapped) || losing == 2;
+    const qint64 away = stopped ? lossClock().elapsed() - stoppedAt : 0;
     stopped = false;
     const bool none = !gone && !f->glIsTexture(name);
     if (!gone && !none && keptNodes().newest.value({gl->shareGroup(), name}, this) == this) return say(Kept::Own);
@@ -1705,7 +1754,7 @@ public:
         wrapped = false;   // (the layer's own: nothing lets it go but `dropCopy`)
         keptNodes().newest.insert({gl->shareGroup(), name}, this);
         if (losing) reuse(f, lost);
-        count(Kept::Copied);
+        copied(f, away);
         return say(Kept::Own);
       }
     }
@@ -1737,6 +1786,10 @@ private:
   GLuint copy = 0;
   QSize copySize;
   bool alpha = false;
+  // when the window was last seen no more, and when the copy drawn now was first, by `lossClock`, and what is said of it
+  // (its `times` 0 where none is drawn)
+  qint64 stoppedAt = 0, drawnAt = 0;
+  Copy drawn;
 
   // the picture copied, where it is there and its own
   void take(QOpenGLContext *gl) {
@@ -1772,6 +1825,55 @@ private:
     QOpenGLContext *gl = copy ? QOpenGLContext::currentContext() : nullptr;
     if (gl) gl->functions()->glDeleteTextures(1, &copy);
     copy = 0;
+  }
+
+  // How much of the copy is black, in percent: nine rows of it read back. The GPU is waited for, so at a loss alone,
+  // never as a frame is drawn. -1 where it cannot be read
+  int darkness(QOpenGLFunctions *f) const {
+    GLint boundFrame = 0;
+    f->glGetIntegerv(GL_FRAMEBUFFER_BINDING, &boundFrame);
+    GLuint frame = 0;
+    f->glGenFramebuffers(1, &frame);
+    f->glBindFramebuffer(GL_FRAMEBUFFER, frame);
+    f->glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, copy, 0);
+    int dark = -1;
+    if (f->glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE) {
+      constexpr int rows = 9;
+      const int width = copySize.width();
+      QByteArray row(qsizetype(width) * 4, char(0xff));
+      qint64 black = 0;
+      for (int i = 0; i < rows; i++) {
+        f->glReadPixels(0, int(qint64(copySize.height()) * (2 * i + 1) / (2 * rows)), width, 1, GL_RGBA, GL_UNSIGNED_BYTE,
+                        row.data());
+        const auto *p = reinterpret_cast<const uint8_t *>(row.constData());
+        // (what is seen through is not black)
+        for (int x = 0; x < width; x++, p += 4)
+          if (p[0] <= 4 && p[1] <= 4 && p[2] <= 4 && (!alpha || p[3] >= 250)) black++;
+      }
+      dark = int(black * 100 / (qint64(width) * rows));
+    }
+    f->glBindFramebuffer(GL_FRAMEBUFFER, GLuint(boundFrame));
+    f->glDeleteFramebuffers(1, &frame);
+    return dark;
+  }
+
+  // the copy drawn, its window having been seen no more for `away` ms: counted, looked at, and timed from here
+  void copied(QOpenGLFunctions *f, qint64 away) {
+    drawn = Copy();
+    drawn.times = ++kept->lost[Kept::Copied];
+    drawn.away = away;
+    drawn.dark = darkness(f);
+    if (drawn.dark >= copyBlack) drawn.black = ++kept->black;
+    drawnAt = lossClock().elapsed();
+    QMetaObject::invokeMethod(qApp, [id = id, k = kept, c = drawn] { saidCopied(id, k, c); }, Qt::QueuedConnection);
+  }
+
+  // the delegate has a picture of the page's again, in the copy's place
+  void drewAgain() {
+    drawn.stood = lossClock().elapsed() - drawnAt;
+    if (drawn.stood >= copySlow) drawn.slow = ++kept->slow;
+    if (drawn.stood > kept->longest) kept->longest = drawn.stood;   // (one render thread alone writes it)
+    QMetaObject::invokeMethod(qApp, [id = id, k = kept, c = drawn] { saidDrawn(id, k, c); }, Qt::QueuedConnection);
   }
 
   // one more of `why`
@@ -1921,11 +2023,6 @@ bool lacks(const Guest *g) {
 // how long a guest has to keep its picture for its losses to be said over
 constexpr int lossesOver = 60000;
 
-QElapsedTimer &lossClock() {
-  static QElapsedTimer clock = [] { QElapsedTimer t; t.start(); return t; }();
-  return clock;
-}
-
 // the time of day, for a line of the log kept with no time of its own
 QByteArray timeOfDay() { return QTime::currentTime().toString("HH:mm:ss.zzz").toLatin1(); }
 
@@ -1941,28 +2038,56 @@ void endLost(uint64_t id, const std::shared_ptr<Kept> &kept, int after) {
     const int copied = kept->lost[Kept::Copied], unseeing = kept->lost[Kept::Unseeing], none = kept->lost[Kept::NoTexture],
               another = kept->lost[Kept::Another];
     fprintf(stderr, "[everyui] %s a web guest's picture (%s, %llu) has been let go no more for a minute: %d in all (%d with "
-            "a copy drawn, %d not copied, %d no texture's, %d another guest's)\n", timeOfDay().constData(),
-            qPrintable(g->name), (unsigned long long)id, copied + unseeing + none + another, copied, unseeing, none, another);
+            "a copy drawn, %d not copied, %d no texture's, %d another guest's); of the copies %d nearly all black, %d stood "
+            "half a second or more, the longest %lld ms\n", timeOfDay().constData(),
+            qPrintable(g->name), (unsigned long long)id, copied + unseeing + none + another, copied, unseeing, none, another,
+            kept->black.load(), kept->slow.load(), (long long)kept->longest.load());
   });
 }
 
-// guest `id`'s picture lost, as `why` says, `times` times by now: said the first time and then each time the count has
-// doubled, and once more when they are over
-void saidLost(uint64_t id, const std::shared_ptr<Kept> &kept, int why, int times) {
+// guest `id` has lost its picture just now, by whichever way: the look for the end of its losses set, where none is. The
+// guest, null where it is gone or has another delegate by now
+Guest *losing(uint64_t id, const std::shared_ptr<Kept> &kept) {
   Guest *g = guests.value(id);
-  if (!g || g->kept != kept) return;
+  if (!g || g->kept != kept) return nullptr;
   kept->last = lossClock().elapsed();
   if (!kept->watched) {
     kept->watched = true;
     endLost(id, kept, lossesOver);
   }
-  if ((times & (times - 1)) != 0) return;
-  if (why == Kept::Copied) {
-    fprintf(stderr, "[everyui] %s a web guest's picture (%s, %llu) was let go by Qt WebEngine as its window was given no "
-            "frame: a copy of it is drawn (%d so far)\n", timeOfDay().constData(), qPrintable(g->name),
-            (unsigned long long)id, times);
-    return;
-  }
+  return g;
+}
+
+// whether the `n`th of something is said: the first, and then each time the count has doubled
+bool doubled(int n) { return n > 0 && (n & (n - 1)) == 0; }
+
+// a copy drawn in place of guest `id`'s picture: said as the count of them doubles, and as that of those nearly all black
+void saidCopied(uint64_t id, const std::shared_ptr<Kept> &kept, const Copy &copy) {
+  Guest *g = losing(id, kept);
+  if (!g || !(doubled(copy.times) || doubled(copy.black))) return;
+  const QByteArray dark = copy.dark < 0 ? QByteArray("the copy could not be read") : QByteArray::number(copy.dark) + "% of the copy is black";
+  fprintf(stderr, "[everyui] %s a web guest's picture (%s, %llu) was let go by Qt WebEngine as its window was given no "
+          "frame: a copy of it is drawn (%d so far); the window was away %lld ms, %s (%d nearly all black so far)\n",
+          timeOfDay().constData(), qPrintable(g->name), (unsigned long long)id, copy.times, (long long)copy.away,
+          dark.constData(), kept->black.load());
+}
+
+// guest `id`'s page has drawn again, and its copy is let go: said for each copy said (`saidCopied`), and as the count of
+// those that stood half a second or more doubles
+void saidDrawn(uint64_t id, const std::shared_ptr<Kept> &kept, const Copy &copy) {
+  Guest *g = guests.value(id);
+  if (!g || g->kept != kept || !(doubled(copy.times) || doubled(copy.black) || doubled(copy.slow))) return;
+  fprintf(stderr, "[everyui] %s a web guest's page (%s, %llu) has drawn again: copy %d of its picture stood %lld ms, %d%% "
+          "black (%d stood half a second or more so far, the longest %lld ms)\n", timeOfDay().constData(),
+          qPrintable(g->name), (unsigned long long)id, copy.times, (long long)copy.stood, copy.dark, kept->slow.load(),
+          (long long)kept->longest.load());
+}
+
+// guest `id`'s picture lost with no copy of it to draw, as `why` says, `times` times by now: said the first time and
+// then each time the count has doubled, and once more when they are over
+void saidLost(uint64_t id, const std::shared_ptr<Kept> &kept, int why, int times) {
+  Guest *g = losing(id, kept);
+  if (!g || !doubled(times)) return;
   fprintf(stderr, "[everyui] %s a web guest's picture (%s, %llu) was let go while it was shown: its ground stands in until "
           "its page draws again (%s; %d so far)\n", timeOfDay().constData(), qPrintable(g->name), (unsigned long long)id,
           why == Kept::Unseeing ? "its window was given no frame, and it was not copied"
@@ -2048,6 +2173,43 @@ void tileShown(Guest *g) {
   emitEvent(0, EUI_WEB_CALL, 5, double(g->id));
 }
 
+// the process that draws a view's page (raster's view, or the quick renderer's item), 0 where it has none
+qint64 processOf(QWebEngineView *view, QQuickItem *item) {
+  if (view && view->page()) return view->page()->renderProcessPid();
+  return item ? item->property("renderProcessPid").toLongLong() : 0;
+}
+qint64 callProcess();
+
+// whether process `pid` still runs (one that has ended and is not yet taken note of by its parent does not)
+bool runs(qint64 pid) {
+  if (pid <= 0 || ::kill(pid_t(pid), 0) != 0) return false;
+#ifdef __linux__
+  QFile stat("/proc/" + QString::number(pid) + "/stat");
+  if (!stat.open(QIODevice::ReadOnly)) return false;
+  const QByteArray said = stat.readAll();
+  return said.mid(said.lastIndexOf(')') + 2, 1) != "Z";
+#else
+  return true;
+#endif
+}
+
+// The pages let go, their processes waited for, a third of a second at the most: each ends by itself once its page has
+// gone, as the loop is given a turn. The application's end stops the engine, and its compositor lets go of what draws
+// each page still joined to it, where one that played a stream could be freed twice (viz::FrameSinkManagerImpl's end,
+// through FrameSinkBundleImpl: a program that quit with its camera's preview live ended on SIGABRT, once in some
+// hundreds): none is joined to it once its process has gone.
+constexpr int pagesEndMs = 300;
+void pagesEnded(const QSet<qint64> &pids) {
+  QElapsedTimer since;
+  since.start();
+  while (since.elapsed() < pagesEndMs && std::any_of(pids.begin(), pids.end(), runs)) {
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents, 10);
+    QThread::msleep(2);
+  }
+  if (!pids.isEmpty()) QThread::msleep(5);   // (the end of the last heard by the compositor's thread)
+}
+
 // the views (their pages with them) let go as the loop ends, before the application, whose end stops the engine
 void letGoCall();
 
@@ -2056,6 +2218,9 @@ void letGoAll() {
     std::lock_guard<std::mutex> held(replying);
     repliesTaken = false;
   }
+  QSet<qint64> pids{callProcess()};
+  for (Guest *g : guests) pids.insert(processOf(g->view, g->item));
+  pids.remove(0);
   for (Guest *g : guests) {
     delete g->view;
     g->view = nullptr;
@@ -2086,11 +2251,13 @@ void letGoAll() {
   component = nullptr;
   delete engine;
   engine = nullptr;
+  pagesEnded(pids);
 }
 
 // the web engine started with the first guest: the embeds' scheme, and its files asked of the program
 void start(bool quick) {
   if (files) return;
+  holdDriver();
   registerScheme();
   files = new Files;
   {
@@ -2619,6 +2786,8 @@ void startCall(const QString &url) {
 }
 
 // the call's page let go as the loop ends, with the views (before the application, whose end stops the engine)
+qint64 callProcess() { return call ? processOf(call->view, call->item) : 0; }
+
 void letGoCall() {
   if (!call) return;
   delete call->view;   // (its page with it)

@@ -18,15 +18,15 @@ import everyui.ui
   * <true|false> in <ms> ms` and, once Qt Multimedia's own answer is in, `startup microphone known <true|false> after <ms>
   * ms`, and `startup embed shown, plays known <true|false>` as the guest is put in (whether the web engine had been started and asked what it plays).
   * With `--warm=0`, the web engine is not started ahead of the guest (`WebGuest.warmUp`). With `--content=<seconds>`, the
-  * app says it will tell when its first content is drawn (`FirstContent.expect`) and tells it that long after the window
-  * is built, on the clock as a server's answer, logging `startup content drawn`: as a chat app whose transcript waits for
+  * app says it will tell when its first content is drawn (`FirstContent.expect`) and tells it that long after the first
+  * paint, on the clock as a server's answer, logging `startup content drawn`: as a chat app whose transcript waits for
   * its server, the web engine's start and Qt Multimedia's backend held back until then. */
 object StartupDemo {
   def run(): Unit = {
     ui.backgroundColor := Theme.background()
     // `--warm=0`: no web engine until the first guest asks for it
     if (Host.args.get("warm").contains("0")) everyui.render.WebGuest.warmUp = false
-    // `--content=<seconds>`: the first content drawn that long after the window is built, as a transcript its server sent
+    // `--content=<seconds>`: the first content drawn that long after the first paint, as a transcript its server sent
     val content = Host.args.get("content").flatMap(_.toDoubleOption)
     if (content.nonEmpty) everyui.app.FirstContent.expect()
     val dir = Host.args.get("pictures").map(new java.io.File(_)).filter(_.isDirectory)
@@ -110,12 +110,15 @@ object StartupDemo {
       look()
     }
     // (on the clock, as a server's answer comes: a client starved of the CPU does not make its server slower, and the
-    // backend's own wait for it, `QtDesktop.contentWait`, is on the clock too)
+    // backend's own wait for it, `QtDesktop.contentWait`, is on the clock too; from the first paint, which that wait and
+    // the engine's start are counted from: from the window built, a machine busy enough painted it later than this, and
+    // there was nothing left to hold)
     content.foreach { seconds =>
-      Platform.after(seconds, () => {
+      def answer(): Unit = Platform.after(seconds, () => {
         Platform.log("startup content drawn")
         everyui.app.FirstContent.drawn()
       })
+      if (Host.firstPaint >= 0.0) answer() else Host.onWindow(Ids.FirstPaint, (_, _, _) => answer())
     }
     Platform.log("startup built")
   }

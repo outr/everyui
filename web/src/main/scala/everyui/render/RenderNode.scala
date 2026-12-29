@@ -3811,6 +3811,10 @@ object Platform {
   def localAddress(): String = ""
   def deviceSerial(): String = ""
 
+  /** Whether this is a build made to be tried, not one people are given (CONSUMING, "A build made to be tried"): one
+    * linked for development (`fastLinkJS`), wherever it is served from. */
+  def debugBuild: Boolean = scala.scalajs.LinkingInfo.developmentMode
+
   /** Where the app came from, and which build it is: nothing this platform can say. */
   def installStore(): String = ""
   def appVersion(): Int = 0

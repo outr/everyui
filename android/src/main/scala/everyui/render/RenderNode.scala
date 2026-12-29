@@ -4586,6 +4586,11 @@ object Platform {
   def localAddress(): String = ""
   def deviceSerial(): String = ""
 
+  /** Whether this is a build made to be tried, not one people are given (CONSUMING, "A build made to be tried"): one
+    * whose manifest says it can be debugged, which a store takes none of. Known from the activity's `onCreate` on. */
+  def debugBuild: Boolean =
+    (Host.activity.getApplicationInfo.flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+
   /** Where the app came from (a store's package name), and which build it is. */
   def installStore(): String =
     try Option(Host.activity.getPackageManager.getInstallerPackageName(Host.activity.getPackageName))

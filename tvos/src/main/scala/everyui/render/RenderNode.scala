@@ -1399,6 +1399,10 @@ object Platform {
   def localAddress(): String = ""
   def deviceSerial(): String = ""
 
+  /** Whether this is a build made to be tried, not one people are given (CONSUMING, "A build made to be tried"): one
+    * whose Swift was compiled with `-D EVERYUI_DRIVE` or `-D DEBUG`. */
+  def debugBuild: Boolean = uiDebugBuild()
+
   /** Where the app came from: nothing this platform can say. Which build it is: the Info.plist's, as AppleApp.version
     * wrote it from the app's release, CFBundleVersion as the build's number (Android's versionCode) and
     * CFBundleShortVersionString as the release (its versionName, "2.0.0"). */

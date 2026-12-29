@@ -138,6 +138,9 @@ object Host {
 
   /** How many calls asked for later (`after`) have not come yet. */
   private[qt] def timersWaiting: Int = timers.synchronized(timers.size)
+  /** How many calls threads other than the one that draws have asked for, and the last such thread's name. */
+  @volatile private[qt] var askedElsewhere: Int = 0
+  @volatile private[qt] var lastElsewhere: String = ""
 
   /** How many nodes have handlers of each sort, and how many timers wait: what the idle audit watches for growth. */
   def census: String = {
@@ -153,12 +156,17 @@ object Host {
       if (ms <= 0.0) everyui.debug.DebugEvents.later() else everyui.debug.DebugEvents.after(ms / 1000.0)
     }
     // asked on the thread that draws, told in the window acting then (`Window.current`), whatever acts as it comes
-    val in = if (Thread.currentThread() eq drawing) Window.asked else null
+    val here = Thread.currentThread() eq drawing
+    val in = if (here) Window.asked else null
     val told: () => Unit = if (in == null) f else () => if (in.isOpen) in.within(f()) else f()
     val token = timers.synchronized {
       val t = nextToken
       nextToken += 1
       timers(t) = told
+      if (!here) {
+        askedElsewhere += 1
+        lastElsewhere = Thread.currentThread().getName
+      }
       t
     }
     Abi.eui_after(ms, token)

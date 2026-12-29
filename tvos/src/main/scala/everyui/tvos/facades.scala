@@ -479,6 +479,10 @@ class SGNode
 @native object uiErrorsSeen {
   def apply(): Int = native.value
 }
+/** Whether the Swift was compiled with `-D EVERYUI_DRIVE` or `-D DEBUG`: a build made to be tried. */
+@native object uiDebugBuild {
+  def apply(): Boolean = native.value
+}
 /** Whether this build takes a test's input (compiled with `-D EVERYUI_DRIVE` and launched with `--drive=<port>`), and
   * the program's answer to each line it is sent. */
 @native object uiDriveOn {

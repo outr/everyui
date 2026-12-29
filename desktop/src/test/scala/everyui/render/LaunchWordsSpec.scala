@@ -40,5 +40,12 @@ class LaunchWordsSpec extends AnyWordSpec with Matchers {
       stop()
       heard shouldBe List(Map("path" -> "/b"))
     }
+    "all be answered by a build made to be tried, where the app says so, and by no other" in launched("debug" -> "perf") {
+      Platform.launchWords = name => Platform.debugBuild || name == "path"
+      Platform.launchArg("debug") shouldBe ""
+      System.setProperty("everyui.debugBuild", "true")
+      try Platform.launchArg("debug") shouldBe "perf"
+      finally System.clearProperty("everyui.debugBuild")
+    }
   }
 }

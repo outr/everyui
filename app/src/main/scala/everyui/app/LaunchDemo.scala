@@ -18,7 +18,8 @@ object LaunchDemo {
     words.position.left @= 40.0
     words.position.top @= 40.0
     ui.children += words
-    show("start open=" + Platform.launchArg("open") + " contentId=" + Platform.launchArg("contentId"))
+    show("start open=" + Platform.launchArg("open") + " contentId=" + Platform.launchArg("contentId") +
+      " debugBuild=" + Platform.debugBuild)
     asked()
     Platform.onLaunch { params =>
       show("later " + params.toList.sortBy(_._1).map(p => p._1 + "=" + p._2).mkString(" ") +

@@ -1536,6 +1536,10 @@ object Platform {
   def localAddress(): String = uiLocalAddress()
   def deviceSerial(): String = uiDeviceSerial()
 
+  /** Whether this is a build made to be tried, not one people are given (CONSUMING, "A build made to be tried"): one
+    * sideloaded, not the channel store's. */
+  def debugBuild: Boolean = uiInstallStore() == "dev"
+
   /** Where the app came from ("roku", the channel store, or "dev", sideloaded), and which build it is: the release in
     * the manifest, and the build's number as the app's other platforms count it, which the build writes there too. */
   def installStore(): String = uiInstallStore()

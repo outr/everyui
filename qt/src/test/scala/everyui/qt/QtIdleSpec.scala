@@ -29,15 +29,20 @@ class QtIdleSpec extends AnyWordSpec with Matchers with BeforeAndAfterAll with O
 
   /** The layer's report over `ms` of its loop, after a settling pump of its own: its first line, and the events. Taken
     * again where a call asked for before came in them and asked for no other (fewer wait than did: `Host.timersWaiting`),
-    * which can be no more times than there were calls waiting. */
+    * which can be no more times than there were calls waiting. And once more, over ten seconds, where another thread
+    * asked for one (an answer that came late on a busy machine to what was begun before): what asks again is there then. */
   @scala.annotation.tailrec
-  private def quiet(ms: Double): (String, List[String]) = {
+  private def quiet(ms: Double, answered: Boolean = false): (String, List[String]) = {
     Abi.eui_test_pump(300.0)
     val waiting = Host.timersWaiting
+    val elsewhere = Host.askedElsewhere
     Abi.eui_audit_report()
     Abi.eui_test_pump(ms)
     val lines = Abi.eui_audit_report().split('\n').toList.filter(_.nonEmpty)
-    if (Host.timersWaiting < waiting) quiet(ms) else (lines.head, lines.tail)
+    if (Host.askedElsewhere != elsewhere && !answered) {
+      info("measured again: the thread \"" + Host.lastElsewhere + "\" asked for a call")
+      quiet(10000.0, answered = true)
+    } else if (Host.timersWaiting < waiting) quiet(ms, answered) else (lines.head, lines.tail)
   }
   /** The report once it says `motions`, looked at for as long as a busy machine needs: a window shown or hidden is so
     * only once the display server has done it, which is another process's work. And still so half a second after. */
