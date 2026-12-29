@@ -140,6 +140,12 @@ class Transcript(val entries: Var[Vector[ChatEntry]],
     * (in the room its last line leaves, else beside its words or on a line of its own), once its words are whole:
     * `Transcript.defaults.footTimes` (on) until it is given its own. Changed, its rows are drawn again. */
   val footTimes: Policy[Boolean] = own(Policy.follow(Transcript.defaults.footTimes))
+  /** Where a message's mark (`ChatEntry.Message.mark`) stands: after its time (`MarkPlace.Beside`), or just under its
+    * bubble's bottom corner on the message's own side (`MarkPlace.Under`), the time staying where it is. Under, a
+    * message takes the room for a mark only while it has one; one that comes or goes while somebody's finger is on the
+    * rows, or they are being scrolled, takes it or gives it back once they are still. `Transcript.defaults.markPlace`
+    * (beside) until it is given its own. Changed, its rows are drawn again. */
+  val markPlace: Policy[MarkPlace] = own(Policy.follow(Transcript.defaults.markPlace))
   /** Whether a note with a time (`ChatEntry.Marker.time`) shows it after its words ("… restarted while idle · 7:02 AM"):
     * `Transcript.defaults.markerTimes` (on) until it is given its own. Changed, its rows are drawn again. */
   val markerTimes: Policy[Boolean] = own(Policy.follow(Transcript.defaults.markerTimes))
@@ -343,8 +349,13 @@ class Transcript(val entries: Var[Vector[ChatEntry]],
       val across = list.size.width() - gutter()
       val look = conversationLook()
       val guessed = if (look.estimate eq ConversationLook.noEstimate) None else look.estimate(e, across)
-      guessed.getOrElse(Transcript.estimate(e, across, bodyLines()))
+      guessed.getOrElse(Transcript.estimate(e, across, bodyLines())) + markGuess(e)
     }
+  // the room a mark under its bubble takes, near enough (`markPlace`)
+  private def markGuess(e: ChatEntry): Double = e match {
+    case m: ChatEntry.Message if markPlace() == MarkPlace.Under && m.markNow.nonEmpty => 15.0
+    case _ => 0.0
+  }
   list.semantics := Semantics("list", label = ChatWords.conversation)
   size.width @= 400.0
   size.height @= 400.0
@@ -580,7 +591,8 @@ class Transcript(val entries: Var[Vector[ChatEntry]],
         () => toBar(m), () => row.resay(), (c: Component) => revealIn(m.id, c), () => Platform.later(() => regroup()),
         highlighted = false, tone = bubbleTone(), over = over, under = under, context = Some(ctx),
         unavailable = reactionsUnavailable(), refused = (why: String) => Transcript.refuse(why),
-        footTime = footTimes(), conversation = conversationLook(), pieces = messageParts)
+        footTime = footTimes(), conversation = conversationLook(), pieces = messageParts,
+        markPlace = markPlace(), still = (change: () => Unit) => list.whenStill(change))
     case _ => throw new IllegalArgumentException("not a message: " + ctx.entry.id)
   }
 
@@ -1654,6 +1666,7 @@ class Transcript(val entries: Var[Vector[ChatEntry]],
   follow(under.items, redrawn)
   follow(bubbleTone, redrawn)
   follow(footTimes, redrawn)
+  follow(markPlace, redrawn)
   follow(markerTimes, redrawn)
   // a message's pieces, the app's and this one's, as they change (each part heard alone: one changed remakes the rows
   // in view, nothing else)
@@ -1900,6 +1913,8 @@ object Transcript {
     /** Whether a message in a group, not its first, shows its own time at its bubble's foot in every transcript (a
       * transcript's own `footTimes` follows it): on. */
     val footTimes: Policy[Boolean] = new Policy[Boolean](true)
+    /** Where a message's mark stands in every transcript (a transcript's own `markPlace` follows it): after its time. */
+    val markPlace: Policy[MarkPlace] = new Policy[MarkPlace](MarkPlace.Beside)
     /** Whether a note with a time shows it after its words in every transcript (a transcript's own `markerTimes`
       * follows it): on. */
     val markerTimes: Policy[Boolean] = new Policy[Boolean](true)

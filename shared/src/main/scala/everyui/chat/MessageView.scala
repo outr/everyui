@@ -58,6 +58,10 @@ import reactify.*
   * On a phone (`width` under `Transcript.narrow`) everybody else's avatar goes small at the start of the name's line,
   * and the bubble under them takes all the width but the side margins.
   *
+  * Its mark (`ChatEntry.Message.mark`) goes after its time, or under the bubble's bottom corner before everything else
+  * there (`markPlace`), the room for it taken and given back through `still`, which may keep that until nobody's finger
+  * is on the rows.
+  *
   * What it is drawn of are pieces (`pieces`, `MessageView.parts` by default: its face, header, words, bubble and foot,
   * `MessageParts`), each its conversation's look's (`conversation`, `ConversationLook`) unless the app gives a part its
   * own, and where they go is the look's layout (`MessageLayout`). Whatever draws them, what it does stays its own: its
@@ -76,7 +80,8 @@ class MessageView(m: ChatEntry.Message, leads: Boolean, width: => Double, now: V
                   context: Option[MessageCtx] = None, unavailable: => Option[String] = None,
                   refused: String => Unit = (_: String) => (), footTime: Boolean = false,
                   conversation: ConversationLook = Transcript.conversationLook(),
-                  pieces: MessageParts = MessageView.parts) extends Container {
+                  pieces: MessageParts = MessageView.parts, markPlace: MarkPlace = MarkPlace.Beside,
+                  still: (() => Unit) => Unit = change => change()) extends Container {
   // the sizes it is drawn at, and the room of the transcript it is in (`MessageView.defaults.look`) as its
   // conversation's look has it (`ConversationLook.room`), read as it is made
   private val messageLook: MessageViewLook = {
@@ -219,7 +224,7 @@ class MessageView(m: ChatEntry.Message, leads: Boolean, width: => Double, now: V
 
   // ---- its mark (`ChatEntry.Message.mark`): nothing made or bound for a message with none ----
 
-  // drawn, once it has had one: in its header's row after the time there, else at the foot
+  // drawn, once it has had one: in its header's row after the time there, else at the foot; or under the bubble
   private var marked: Option[MessageMarkView] = None
   private def markMade(holds: Boolean): MessageMarkView = {
     val v = new MessageMarkView(m, messageLook.markGlyph, holds,
@@ -229,7 +234,14 @@ class MessageView(m: ChatEntry.Message, leads: Boolean, width: => Double, now: V
   }
   // the header's row its mark goes in, where its header piece said one that is in it (`PieceCtx.markAfter`)
   private def markRow: Option[(Container, Component)] =
-    piece.markRow.filter(r => header.exists(h => Focus.within(r._1, h)))
+    if (marksUnder) None else piece.markRow.filter(r => header.exists(h => Focus.within(r._1, h)))
+  private def marksUnder: Boolean = markPlace == MarkPlace.Under
+  // its mark under the bubble, and whether it shows there, with room of its own: while the message has one and its words
+  // are whole
+  private var markBelow: Option[MessageMarkView] = None
+  private lazy val markShows: Var[Boolean] = own(Var(false))
+  // whether the view is made: until then the room for a mark is taken at once
+  private var built = false
   /** Its mark as drawn, once it has had one. */
   private[chat] def markView: Option[MessageMarkView] = marked
 
@@ -240,7 +252,7 @@ class MessageView(m: ChatEntry.Message, leads: Boolean, width: => Double, now: V
     * in its header. Hidden while its words are still arriving, whatever draws it. */
   private[chat] def foot: Option[Component] = footNow
   private var footNow: Option[Component] =
-    if (m.markNow.isEmpty || markRow.nonEmpty) footTimed
+    if (m.markNow.isEmpty || marksUnder || markRow.nonEmpty) footTimed
     else {
       val f = footOf(footTimed)
       f.take(markMade(holds = false))
@@ -358,14 +370,37 @@ class MessageView(m: ChatEntry.Message, leads: Boolean, width: => Double, now: V
   private def marks(now: Option[MessageMark]): Unit = {
     if (now.nonEmpty && marked.isEmpty) markRow match {
       case Some((row, time)) => headerMarked(row, time)
-      case None => footMarked(markMade(holds = false))
+      case None => if (marksUnder) belowMarked() else footMarked(markMade(holds = false))
     }
+    if (marksUnder) markRoomed()
     markStops()
+  }
+  // its mark under the bubble's bottom corner on the message's own side, a little in from it where there is a bubble
+  private def belowMarked(): Unit = {
+    val v = markMade(holds = true)
+    val inset = math.min(messageLook.gap, rowsLook.padX)
+    v.visible := markShows()
+    v.position.left := underAt(v.size.width() + inset * 2.0) + inset
+    markBelow = Some(v)
+    follow(m.streaming, (_: Boolean) => markRoomed())
+    children += v
+    place()
+  }
+  // the room under the bubble taken as a mark comes and given back as it goes, the glyph showing once it has it
+  private def markRoomed(): Unit = if (markBelow.nonEmpty) {
+    def wanted: Boolean = m.markNow.nonEmpty && !m.streaming()
+    def take(): Unit = if (!takenApart && markShows() != wanted) {
+      markShows @= wanted
+      markStops()
+    }
+    if (markShows() != wanted) {
+      if (built) still(() => take()) else take()
+    }
   }
   // the mark in the focus chain while it shows, the focus on one gone back to the message
   private var markWired = false
   private def markStops(): Unit = marked.foreach { v =>
-    val on = m.markNow.nonEmpty && (footShown() || markRow.nonEmpty)
+    val on = m.markNow.nonEmpty && (if (marksUnder) markShows() else footShown() || markRow.nonEmpty)
     val was = piece.stops.exists(_ eq v)
     if (on && !was) {
       if (markWired) piece.stops = piece.stops :+ v
@@ -694,7 +729,12 @@ class MessageView(m: ChatEntry.Message, leads: Boolean, width: => Double, now: V
   // each place under the bubble under the one before it (where that shows), and the view as tall as the last: bound
   // again as one of EveryUI's own is made
   private def place(): Unit = {
-    var above: () => Double = () => box.position.top() + box.size.height()
+    val foot = () => box.position.top() + box.size.height()
+    var above: () => Double = foot
+    markBelow.foreach { v =>
+      v.position.top := foot() + messageLook.markGap
+      above = () => if (v.visible()) v.position.top() + v.size.height() else foot()
+    }
     underItems.foreach { item =>
       shownUnder(item).foreach { c =>
         val (before, after) = gapsOf(item)
@@ -1017,6 +1057,7 @@ class MessageView(m: ChatEntry.Message, leads: Boolean, width: => Double, now: V
   m.made = watcher :: m.made
   onDispose(() => m.made = m.made.filterNot(_ eq watcher))
   watch()
+  built = true
 
   override def kind: String = "MessageView(" + m.id + ")"
 }
@@ -1031,7 +1072,7 @@ object MessageView {
   final val FootUnder = 3
 
   /** What a message's key commands act on: the message, and the part of it with the focus (`from`): "attention" its
-    * note over the words, "actions" one of its actions under them, "mark" its mark beside its time. */
+    * note over the words, "actions" one of its actions under them, "mark" its mark. */
   final class KeyCtx(val view: MessageView, val from: String)
 
   /** Every message's keys (`everyui.seam.Keys`), a transcript's following them (`Transcript.messageKeys`): Enter on its

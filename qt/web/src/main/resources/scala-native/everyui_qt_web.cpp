@@ -54,6 +54,8 @@
 #include <csignal>
 #include <cmath>
 #include <memory>
+#include <QRunnable>
+#include <QSGRectangleNode>
 #include <QThread>
 #include <QTime>
 #include <QTimer>
@@ -1655,8 +1657,24 @@ struct Kept {
   qint64 last = 0;
   bool watched = false;
   int ends = 0;
+  // whether it has had a picture of its page's own
+  std::atomic<bool> had{false};
+  // how many times it was back in the window with its last picture drawn, its page having none yet
+  std::atomic<int> backs{0};
+  // and with none, held or its page's, where it had left with one
+  std::atomic<int> empties{0};
+  // Its last picture, held while its item is out of the window (`leaving`) and until its page draws again: the texture
+  // (0 for none), its size, and how the delegate drew it. Under `KeptNodes::lock`
+  GLuint held = 0;
+  QOpenGLContextGroup *heldBy = nullptr;
+  QSize heldSize;
+  QRectF heldSource, heldRect;
+  bool heldAlpha = false, heldFlipped = false;
+  ~Kept();
 };
 void saidLost(uint64_t id, const std::shared_ptr<Kept> &kept, int why, int times);
+void saidBack(uint64_t id, const std::shared_ptr<Kept> &kept, int times);
+void saidEmpty(uint64_t id, const std::shared_ptr<Kept> &kept, int times);
 
 // a copy drawn in a guest's picture's place, for the log: which it is of the guest's, how long its window had been seen
 // no more (ms), how much of it is black (percent; -1 where it could not be read), which nearly all black one it is (0
@@ -1696,11 +1714,38 @@ struct KeptNodes {
   QMutex lock;
   QList<KeptNode *> all;
   QHash<std::pair<QOpenGLContextGroup *, GLuint>, KeptNode *> newest;
+  // the guests whose last picture is held, the first to leave first, and the textures to let go of once a context of
+  // theirs is current (a guest goes on the GUI thread, which has none)
+  QList<Kept *> holding;
+  QList<std::pair<QOpenGLContextGroup *, GLuint>> spent;
 };
 KeptNodes &keptNodes() {
   static auto *nodes = new KeptNodes;
   return *nodes;
 }
+
+// what `kept` holds let go of (under the lock)
+void letGoHeld(Kept *kept) {
+  if (!kept->held) return;
+  keptNodes().spent.append({kept->heldBy, kept->held});
+  keptNodes().holding.removeAll(kept);
+  kept->held = 0;
+}
+Kept::~Kept() {
+  QMutexLocker lock(&keptNodes().lock);
+  letGoHeld(this);
+}
+// the textures of `gl`'s let go of (under the lock, `gl` current)
+void sweep(QOpenGLContext *gl) {
+  auto &spent = keptNodes().spent;
+  for (qsizetype i = spent.size() - 1; i >= 0; i--)
+    if (spent[i].first == gl->shareGroup()) {
+      gl->functions()->glDeleteTextures(1, &spent[i].second);
+      spent.removeAt(i);
+    }
+}
+// the most the pictures held may take together, in bytes of the graphics card's: the first to have left go first
+constexpr qint64 heldMost = 256ll * 1024 * 1024;
 
 class KeptNode : public QSGNode {
 public:
@@ -1713,6 +1758,8 @@ public:
     keptNodes().all.removeAll(this);
     auto &newest = keptNodes().newest;
     for (auto it = newest.begin(); it != newest.end();) it = it.value() == this ? newest.erase(it) : std::next(it);
+    // (its item left while the window was given no frame, when no job is run (`HostItem`): the copy made as that began)
+    if (stopped || drawn.times) hand(QOpenGLContext::currentContext());
     dropCopy();
   }
   QQuickWindow *const window;   // (which it is in, never read through: it may be let go before its nodes)
@@ -1749,11 +1796,104 @@ public:
     if (wrapped) take(gl);
   }
 
+  bool isOf(const std::shared_ptr<Kept> &k) const { return kept == k; }
+
+  // Its item about to leave the window, its delegate not told yet (`HostItem`): its picture held by its guest, as the
+  // delegate and this node have none to put back. One held already, its page not having drawn since, stays
+  void leaving(QOpenGLContext *gl) {
+    if (kept->held || !image) return;
+    if (wrapped && !stopped) take(gl);
+    hand(gl);
+  }
+
+  // its copy, where it has one, held by its guest
+  void hand(QOpenGLContext *gl) {
+    if (!copy || !gl || kept->held) return;
+    kept->held = copy;
+    kept->heldBy = gl->shareGroup();
+    kept->heldSize = copySize;
+    kept->heldAlpha = alpha;
+    kept->heldSource = copySource;
+    kept->heldRect = copyRect;
+    kept->heldFlipped = copyFlipped;
+    copy = 0;   // (the guest's now; still a texture, should this node be drawn again)
+    auto &holding = keptNodes().holding;
+    holding.append(kept.get());
+    qint64 bytes = 0;
+    for (const Kept *k : std::as_const(holding)) bytes += qint64(k->heldSize.width()) * k->heldSize.height() * 4;
+    while (bytes > heldMost && !holding.isEmpty()) {
+      Kept *first = holding.first();
+      bytes -= qint64(first->heldSize.width()) * first->heldSize.height() * 4;
+      letGoHeld(first);
+    }
+  }
+
+  // Back in the window with no picture of its page's yet: the one held drawn, as large as it was, from the box's top
+  // left and no further than the box, over the ground where it does not fill it. Whether there is one
+  bool standsIn(QQuickWindow *w, QOpenGLContext *gl) {
+    if (!kept->held || kept->heldBy != gl->shareGroup()) {
+      dropStand();
+      return false;
+    }
+    if (stand && standBox == box) return true;
+    const bool again = stand != nullptr;
+    dropStand();
+    const QSizeF shown(std::min(box.width(), kept->heldRect.width()), std::min(box.height(), kept->heldRect.height()));
+    if (shown.isEmpty()) return false;
+    QSGTexture *in = QNativeInterface::QSGOpenGLTexture::fromNative(kept->held, w, kept->heldSize,
+        kept->heldAlpha ? QQuickWindow::TextureHasAlphaChannel : QQuickWindow::TextureIsOpaque);
+    if (!in) return false;
+    stand = new QSGNode;
+    const QColor under = QColor::fromRgba(kept->ground);
+    if (shown != box && under.alpha() > 0) {
+      QSGRectangleNode *ground = w->createRectangleNode();
+      ground->setRect(QRectF(QPointF(0, 0), box));
+      ground->setColor(under);
+      ground->setFlag(QSGNode::OwnedByParent);
+      stand->appendChildNode(ground);
+    }
+    // (upside down, the page's top is at the source's end)
+    const QRectF from = kept->heldSource;
+    const QSizeF part(from.width() * shown.width() / kept->heldRect.width(), from.height() * shown.height() / kept->heldRect.height());
+    QSGImageNode *held = w->createImageNode();
+    held->setTexture(in);
+    held->setOwnsTexture(true);
+    held->setRect(QRectF(QPointF(0, 0), shown));
+    held->setSourceRect(QRectF(QPointF(from.x(), kept->heldFlipped ? from.bottom() - part.height() : from.y()), part));
+    if (kept->heldFlipped) held->setTextureCoordinatesTransform(QSGImageNode::MirrorVertically);
+    held->setFlag(QSGNode::OwnedByParent);
+    stand->appendChildNode(held);
+    stand->setFlag(QSGNode::OwnedByParent);
+    appendChildNode(stand);
+    standBox = box;
+    if (!again) {
+      const int times = ++kept->backs;
+      QMetaObject::invokeMethod(qApp, [id = id, k = kept, times] { saidBack(id, k, times); }, Qt::QueuedConnection);
+    }
+    return true;
+  }
+
+  // the box its guest is drawn in, as KeptItem last synced
+  QSizeF box;
+
   // the texture kept where it is its own, else its copy, else the ground in its place
   void judge(QQuickWindow *w, QOpenGLContext *gl) {
-    if (!image || !texture) return say(Kept::Nothing);
+    if (!image || !texture) {
+      const bool stands = standsIn(w, gl);
+      if (!judged && !stands && kept->had) {
+        const int times = ++kept->empties;
+        QMetaObject::invokeMethod(qApp, [id = id, k = kept, times] { saidEmpty(id, k, times); }, Qt::QueuedConnection);
+      }
+      judged = true;
+      return say(stands ? Kept::Ground : Kept::Nothing);
+    }
+    judged = true;
+    if (!kept->held) dropStand();
     if (texture == ground) return say(Kept::Ground);
-    if (!name) return say(Kept::Own);
+    if (!name) {
+      drewBack();
+      return say(Kept::Own);
+    }
     QOpenGLFunctions *f = gl->functions();
     // (a copy drawn is the layer's own, which Qt WebEngine cannot let go of)
     const int asked = kept->lose.exchange(0), losing = name == copy ? 0 : asked;
@@ -1764,7 +1904,15 @@ public:
     const qint64 away = stopped ? lossClock().elapsed() - stoppedAt : 0;
     stopped = false;
     const bool none = !gone && !f->glIsTexture(name);
-    if (!gone && !none && keptNodes().newest.value({gl->shareGroup(), name}, this) == this) return say(Kept::Own);
+    if (!gone && !none && keptNodes().newest.value({gl->shareGroup(), name}, this) == this) {
+      if (emptyYet(f) && standsIn(w, gl)) {
+        w->update();   // (looked at again in the next frame, whether or not the page draws)
+        return say(Kept::Ground);
+      }
+      drewBack();
+      return say(Kept::Own);
+    }
+    drewBack();
     if (gone && copy) {
       if (QSGTexture *in = QNativeInterface::QSGOpenGLTexture::fromNative(copy, w, copySize,
               alpha ? QQuickWindow::TextureHasAlphaChannel : QQuickWindow::TextureIsOpaque)) {
@@ -1807,10 +1955,49 @@ private:
   GLuint copy = 0;
   QSize copySize;
   bool alpha = false;
+  // how the delegate drew it
+  QRectF copySource, copyRect;
+  bool copyFlipped = false;
   // when the window was last seen no more, and when the copy drawn now was first, by `lossClock`, and what is said of it
   // (its `times` 0 where none is drawn)
   qint64 stoppedAt = 0, drawnAt = 0;
   Copy drawn;
+  // what is drawn of the picture held while its page has none (`standsIn`), and the box it was made for
+  QSGNode *stand = nullptr;
+  bool judged = false;   // (looked at before: a node is made as its item comes into a window)
+  QSizeF standBox;
+
+  // the page has drawn since it was put back: the picture held let go of
+  void drewBack() {
+    dropStand();
+    letGoHeld(kept.get());
+    emptySince = -1;
+  }
+
+  // Whether its first pictures since it was put back are empty: Chromium's first can be black all over, before it has put
+  // the page in it (several pages back at once, 50 ms for a large one, 2026-12-29). Looked at only while its last picture
+  // is held, and that was not black itself, and for half a second at most: a page may have gone black meanwhile
+  bool emptyYet(QOpenGLFunctions *f) {
+    if (!kept->held) return false;
+    const qint64 now = lossClock().elapsed();
+    if (emptySince < 0) {
+      emptySince = now;
+      heldBlack = darkness(f, kept->held, kept->heldSource.size().toSize().boundedTo(kept->heldSize), true) >= copyBlack;
+    }
+    if (heldBlack || now - emptySince >= copySlow) return false;
+    return darkness(f, name, image->sourceRect().size().toSize().boundedTo(texture->textureSize()), true) >= copyBlack;
+  }
+  // when it was first looked at since it was put back (-1 where it was not), by `lossClock`, and whether its last
+  // picture was black
+  qint64 emptySince = -1;
+  bool heldBlack = false;
+
+  void dropStand() {
+    if (!stand) return;
+    removeChildNode(stand);
+    delete stand;
+    stand = nullptr;
+  }
 
   // the picture copied, where it is there and its own
   void take(QOpenGLContext *gl) {
@@ -1819,6 +2006,9 @@ private:
     if (!f->glIsTexture(name) || keptNodes().newest.value({gl->shareGroup(), name}, this) != this) return;
     copySize = texture->textureSize();
     alpha = texture->hasAlphaChannel();
+    copySource = image->sourceRect();
+    copyRect = image->rect();
+    copyFlipped = image->textureCoordinatesTransform().testFlag(QSGImageNode::MirrorVertically);
     if (copySize.isEmpty()) return;
     GLint boundTexture = 0, boundFrame = 0;
     f->glGetIntegerv(GL_TEXTURE_BINDING_2D, &boundTexture);
@@ -1848,28 +2038,30 @@ private:
     copy = 0;
   }
 
-  // How much of the copy is black, in percent: nine rows of it read back. The GPU is waited for, so at a loss alone,
+  // How much of texture `of`, its first `size`, is black, in percent (`through`: what is seen through too): nine rows of
+  // it read back. The GPU is waited for, so at a loss alone,
   // never as a frame is drawn. -1 where it cannot be read
-  int darkness(QOpenGLFunctions *f) const {
+  static int darkness(QOpenGLFunctions *f, GLuint of, QSize size, bool through) {
+    if (size.isEmpty()) return -1;
     GLint boundFrame = 0;
     f->glGetIntegerv(GL_FRAMEBUFFER_BINDING, &boundFrame);
     GLuint frame = 0;
     f->glGenFramebuffers(1, &frame);
     f->glBindFramebuffer(GL_FRAMEBUFFER, frame);
-    f->glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, copy, 0);
+    f->glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, of, 0);
     int dark = -1;
     if (f->glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE) {
       constexpr int rows = 9;
-      const int width = copySize.width();
+      const int width = size.width();
       QByteArray row(qsizetype(width) * 4, char(0xff));
       qint64 black = 0;
       for (int i = 0; i < rows; i++) {
-        f->glReadPixels(0, int(qint64(copySize.height()) * (2 * i + 1) / (2 * rows)), width, 1, GL_RGBA, GL_UNSIGNED_BYTE,
+        f->glReadPixels(0, int(qint64(size.height()) * (2 * i + 1) / (2 * rows)), width, 1, GL_RGBA, GL_UNSIGNED_BYTE,
                         row.data());
         const auto *p = reinterpret_cast<const uint8_t *>(row.constData());
-        // (what is seen through is not black)
+        // (what is seen through is not black, else)
         for (int x = 0; x < width; x++, p += 4)
-          if (p[0] <= 4 && p[1] <= 4 && p[2] <= 4 && (!alpha || p[3] >= 250)) black++;
+          if (p[0] <= 4 && p[1] <= 4 && p[2] <= 4 && (through || p[3] >= 250)) black++;
       }
       dark = int(black * 100 / (qint64(width) * rows));
     }
@@ -1883,7 +2075,7 @@ private:
     drawn = Copy();
     drawn.times = ++kept->lost[Kept::Copied];
     drawn.away = away;
-    drawn.dark = darkness(f);
+    drawn.dark = darkness(f, copy, copySize, !alpha);
     if (drawn.dark >= copyBlack) drawn.black = ++kept->black;
     drawnAt = lossClock().elapsed();
     QMetaObject::invokeMethod(qApp, [id = id, k = kept, c = drawn] { saidCopied(id, k, c); }, Qt::QueuedConnection);
@@ -1915,7 +2107,10 @@ private:
 
   void say(int has) {
     kept->has = has;
-    if (has == Kept::Own) kept->told = false;
+    if (has == Kept::Own) {
+      kept->told = false;
+      kept->had = true;
+    }
     else if (!kept->told.exchange(true))
       QMetaObject::invokeMethod(qApp, [id = id, k = kept] { missing(id, k); }, Qt::QueuedConnection);
   }
@@ -1948,6 +2143,7 @@ void checked(QQuickWindow *w) {
   QOpenGLContext *gl = QOpenGLContext::currentContext();
   if (!picturesChecked() || !gl || !r || r->graphicsApi() != QSGRendererInterface::OpenGL) return;
   QMutexLocker held(&keptNodes().lock);
+  sweep(gl);
   for (KeptNode *k : std::as_const(keptNodes().all))
     if (k->window == w) k->note(gl->shareGroup());
   for (KeptNode *k : std::as_const(keptNodes().all))
@@ -1962,6 +2158,53 @@ void unseen(QQuickWindow *w) {
   QMutexLocker held(&keptNodes().lock);
   for (KeptNode *k : std::as_const(keptNodes().all))
     if (k->window == w) k->unseen(gl);
+}
+
+// A guest leaving window `w`: its picture held, on the window's render thread before its delegate lets go of it
+class Leaving : public QRunnable {
+public:
+  Leaving(QQuickWindow *w, std::shared_ptr<Kept> kept) : w(w), kept(std::move(kept)) {}
+  void run() override {
+    QSGRendererInterface *r = w->rendererInterface();
+    QOpenGLContext *gl = QOpenGLContext::currentContext();
+    if (!gl || !r || r->graphicsApi() != QSGRendererInterface::OpenGL) return;
+    QMutexLocker lock(&keptNodes().lock);
+    sweep(gl);
+    for (KeptNode *k : std::as_const(keptNodes().all))
+      if (k->window == w && k->isOf(kept)) k->leaving(gl);
+  }
+
+private:
+  QQuickWindow *const w;
+  const std::shared_ptr<Kept> kept;
+};
+
+// What a guest's item hangs in. Taken out of the window its delegate lets go of its picture, and put back it has none
+// until its page draws again: nothing of it was drawn meanwhile, a tenth of a second and more, for every page in the
+// window at once as an app puts a whole workspace of them back (Voidcraft, 2026-12-29). An item is told before those in
+// it, so the picture is held here before the delegate hears of it (jobs run in the order they were asked for)
+class HostItem : public QQuickItem {
+public:
+  explicit HostItem(uint64_t id) : id(id) {}
+
+protected:
+  void releaseResources() override {
+    Guest *g = guests.value(id);
+    QQuickWindow *w = window();
+    if (g && g->kept && w && w->isExposed() && picturesChecked())
+      w->scheduleRenderJob(new Leaving(w, g->kept), QQuickWindow::NoStage);
+  }
+
+private:
+  const uint64_t id;
+};
+
+// guest `g` is on another document while out of the window: the picture held is not its page's any more
+void staleHeld(Guest *g) {
+  if (!g || !g->kept || !g->item || g->item->window()) return;
+  QMutexLocker lock(&keptNodes().lock);
+  letGoHeld(g->kept.get());
+  g->kept->had = false;
 }
 
 // Window `w` watched, once. It has to be before a delegate is put in it: a signal's slots run in the order they were
@@ -1987,7 +2230,9 @@ public:
 
 protected:
   QSGNode *updatePaintNode(QSGNode *old, UpdatePaintNodeData *) override {
-    return old ? old : new KeptNode(id, window(), kept);
+    auto *node = old ? static_cast<KeptNode *>(old) : new KeptNode(id, window(), kept);
+    if (QQuickItem *in = parentItem()) node->box = in->size();
+    return node;
   }
   void itemChange(ItemChange change, const ItemChangeData &value) override {
     QQuickItem::itemChange(change, value);
@@ -2016,6 +2261,8 @@ void keep(Guest *g) {
     auto *item = new KeptItem(g->id, g->kept);
     item->setParent(k);
     item->setParentItem(k);
+    QObject::connect(k, &QQuickItem::widthChanged, item, &QQuickItem::update);
+    QObject::connect(k, &QQuickItem::heightChanged, item, &QQuickItem::update);
   }
 }
 
@@ -2115,6 +2362,23 @@ void saidLost(uint64_t id, const std::shared_ptr<Kept> &kept, int why, int times
           : why == Kept::NoTexture ? "its name is no texture's" : "its name is another guest's", times);
 }
 
+// guest `id` back in its window with its last picture drawn until its page draws: said as the count of them doubles
+void saidBack(uint64_t id, const std::shared_ptr<Kept> &kept, int times) {
+  Guest *g = guests.value(id);
+  if (!g || g->kept != kept || !doubled(times)) return;
+  fprintf(stderr, "[everyui] %s a web guest (%s, %llu) is back in its window: the picture it left with is drawn until its "
+          "page draws (%d so far)\n", timeOfDay().constData(), qPrintable(g->name), (unsigned long long)id, times);
+}
+
+// guest `id` back in its window with nothing to draw until its page draws, where it left with a picture: said as the
+// count of them doubles
+void saidEmpty(uint64_t id, const std::shared_ptr<Kept> &kept, int times) {
+  Guest *g = guests.value(id);
+  if (!g || g->kept != kept || !doubled(times)) return;
+  fprintf(stderr, "[everyui] %s a web guest (%s, %llu) is back in its window with no picture: its box is empty until its "
+          "page draws (%d so far)\n", timeOfDay().constData(), qPrintable(g->name), (unsigned long long)id, times);
+}
+
 // guest `id` without its picture: a frame asked for, and again after longer each time, five times at most
 void mend(uint64_t id, int tries) {
   Guest *g = guests.value(id);
@@ -2143,7 +2407,7 @@ void mend(uint64_t id, int tries) {
 void missing(uint64_t id, const std::shared_ptr<Kept> &kept) {
   Guest *g = guests.value(id);
   if (!g || g->kept != kept || g->mending || !lacks(g)) return;
-  if (kept->has == Kept::Ground) return mend(id, 0);
+  if (kept->has == Kept::Ground || kept->had) return mend(id, 0);
   g->mending = true;
   QTimer::singleShot(250, [id] { mend(id, 0); });
 }
@@ -2340,6 +2604,7 @@ bool makeQuick(uint64_t id, Guest *g, View *v) {
         if (!to.isEmpty() && to.scheme() != "about" && !taken(id, to, QWebEnginePage::NavigationTypeOther)) replaced(id, to);
       });
     }
+    if (key == "loading") staleHeld(guests.value(id));
     if (key == "loading" && v.size() >= 2 && v[1].toInt() >= 1) {
       tellAddress(id);
       loaded(id, v[1].toInt() == 2);
@@ -2361,7 +2626,7 @@ bool makeQuick(uint64_t id, Guest *g, View *v) {
     return false;
   }
   // what it hangs in, in the embed's item: a key its page leaves unhandled comes back to it, and is the app's
-  g->host = new QQuickItem;
+  g->host = new HostItem(id);
   g->host->setProperty("euiEmbedHost", QVariant::fromValue<qulonglong>(id));
   g->item->setParentItem(g->host);
   g->item->setProperty("euiEmbed", g->name);

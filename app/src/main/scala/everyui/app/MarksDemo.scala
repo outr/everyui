@@ -11,7 +11,8 @@ import reactify.*
 /** Marks beside messages' times (`ChatEntry.Message.mark`): one at each stage over a group's first message and at the
   * foot of the rest, one alone on a message with no time, one under words that wrap, and the last message's mark moving
   * on a stage every `step` seconds (1.5), moving until it is read (`still=1` leaves it). `look=rows` or `look=compact` draws them in that look,
-  * `times=0` with no times at the foot, `rtl=1`, `theme=light`. Logs `marks ok`, and `marks read` once the last is read. */
+  * `times=0` with no times at the foot, `place=under` with the marks under the bubbles, `under=1` with a reaction and
+  * answers under two of them, `rtl=1`, `theme=light`. Logs `marks ok`, and `marks read` once the last is read. */
 object MarksDemo {
   private val stages: List[(MessageStage, String)] = List((MessageStage.Sending, "Sending"),
     (MessageStage.Sent, "Sent, 2:12 PM"), (MessageStage.Delivered, "Delivered, 2:13 PM"),
@@ -47,6 +48,14 @@ object MarksDemo {
       case _ => ()
     }
     if (Platform.launchArg("times") == "0") chat.transcript.footTimes @= false
+    if (Platform.launchArg("under") == "1") {
+      entries().collect { case m: ChatEntry.Message => m }.foreach { m =>
+        if (m.id == "m2") m.reactions @= List(ChatReaction("👍", 2, mine = false))
+        if (m.id == "m4") m.replies @= List(QuickReply("Yes, a coat", () => ()), QuickReply("No need", () => ()))
+      }
+      chat.transcript.reactionsEnabled @= true
+    }
+    if (Platform.launchArg("place") == "under") chat.transcript.markPlace @= MarkPlace.Under
     chat.size.width := ui.size.width()
     chat.size.height := ui.size.height()
     ui.children += chat

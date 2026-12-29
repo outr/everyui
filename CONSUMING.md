@@ -4003,6 +4003,13 @@ by default, made the first time it is read or set, so a message without one cost
 - **Where.** After the time: in the header of a group's first message, at the bubble's foot in the rest. Where no time
   shows (`footTimes` off, plain rows, a message with no time) the mark is there alone. Not while the message's words are
   still arriving, at the foot.
+- **Under the bubble** (0.1.139). `Transcript.markPlace` (every transcript's: `Transcript.defaults.markPlace`) is
+  `MarkPlace.Beside`, as above, or `MarkPlace.Under`: the mark alone just under the bubble's bottom corner on the
+  message's own side, before what else is under it (what it asks, its answers, its reactions, the app's line and
+  actions), the time where it was. Only a message with a mark takes the room (15), so where the app marks the last of a
+  group alone the rest stay as close as they were. A mark moving on moves nothing. One that comes to a message already
+  drawn, or is cleared, while a finger is on the rows or they are being scrolled shows, and its room is taken or given
+  back, once they are still. It shows once the message's words are whole. `MessageViewLook.markGap` (2) is over it.
 - **What it says.** `words` show in a tip as the pointer rests on it, at a press, a tap (for two and a half seconds) or
   Enter; and a screen reader hears them after the message's time, in its row's name. The forward arrow on the message
   comes to the mark first, then to what is under the bubble. A finger reaches it 48 across; it takes only the room it is
@@ -4024,9 +4031,10 @@ val mine = ChatEntry.message("m-9", me, self = true, text, time = Some(now),
   mark = Some(MessageMark(MessageStage.Sending, "Sending", moving = true)))
 mine.mark @= Some(MessageMark(MessageStage.Delivered, "Delivered, 2:13 PM", moving = true))
 mine.mark @= Some(MessageMark(MessageStage.Read, "Read, 2:14 PM"))
+Transcript.defaults.markPlace @= MarkPlace.Under               // under the bubble, in every transcript
 ```
 
-`demo=marks` shows each (`look=rows`, `look=compact`, `times=0`).
+`demo=marks` shows each (`look=rows`, `look=compact`, `times=0`, `place=under`).
 
 ### Times in a transcript (`groupGap`, `grouping`, `footTimes`, `markerTimes`; 0.1.107)
 
@@ -10645,6 +10653,17 @@ against the system's Qt with embeds checks it has them (`everyuiQtCheck`, and `e
   From 0.1.135 a copy's line also says how long the window was away and how much of the copy is black, and one more, as
   the page draws again, how long the copy stood; a copy nearly all black, or one that stood half a second, is counted and
   said on its own.
+  **Taken out of the window and put back (0.1.139).** A tab let go of by its group, or a whole workspace of them set aside,
+  came back as an empty box until its page next drew, 10 to 90 ms with one small page on an idle machine and longer with
+  several at once: a flicker at each switch. Now the picture a page left with is held and drawn the moment it is back, and
+  the page is asked for a frame at once. Of several put back together, some came back with a first picture that was black
+  all over, 5 to 100 ms of a black box: the picture held is drawn over such a one too, for half a second at most, unless
+  the page was black as it left. One whose page began another load while it was away starts empty, as before. The
+  pictures held take at most 256 MB of the graphics card's memory, the first to have left let go of first. Said on
+  stderr at 1, 2, 4, 8 and so on ("a web guest (page, 412) is back in its window: the picture it left with ..."); one back
+  with nothing to draw, which should not be, is said too ("... with no picture"). A view hidden by `visible` keeps
+  its picture and always has. An app that lays an embed out a pixel smaller to have it drawn as it is shown needs that
+  no more on the Qt desktop.
   `EVERYUI_WEB_PICTURES=unchecked` in the app's environment turns the looking and the copying off, and nothing else. On
   any version `QT_WAYLAND_FRAME_CALLBACK_TIMEOUT=0`, Qt's own setting, has it wait for the frame rather than take the
   window for hidden: the pictures stay, and a window covered is not known to be.

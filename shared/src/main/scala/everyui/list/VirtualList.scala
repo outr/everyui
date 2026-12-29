@@ -455,6 +455,29 @@ class VirtualList[T](val items: Var[Vector[T]], val keyOf: T => String, val labe
   private var rising = false
   // whether it is being scrolled: by the last of them a moment ago, its next on the way
   private def beingScrolled: Boolean = VirtualList.ticks() - scrolledAt < VirtualList.scrollRest
+  // whether a finger that went down on the rows is down still
+  private var touched = false
+  /** Whether the rows are under somebody's hand: a finger down on them, a glide, or a scroll a moment ago. */
+  private[everyui] def inHand: Boolean = touched || flick.gliding || beingScrolled
+  // what waits for the rows to be out of hand
+  private var untilStill: Vector[() => Unit] = Vector.empty
+  /** `change`, which makes a row taller or shorter, made now, or while the rows are in hand (`inHand`) once they no
+    * longer are, with all that waited: nothing moves under the finger. */
+  private[everyui] def whenStill(change: () => Unit): Unit =
+    if (!inHand) change()
+    else {
+      untilStill = untilStill :+ change
+      if (untilStill.length == 1) stillSoon()
+    }
+  private def stillSoon(): Unit = Platform.after(VirtualList.scrollRest / 1000.0, () => {
+    if (takenApart) untilStill = Vector.empty
+    else if (inHand) stillSoon()
+    else {
+      val due = untilStill
+      untilStill = Vector.empty
+      everyui.layout.LayoutPass.batch(due.foreach(f => f()))
+    }
+  })
   /** Whether it is being scrolled up (a wheel, a finger, a glide), what is above on its way into the view. */
   private[everyui] def scrollingUp: Boolean = rising && beingScrolled
 
@@ -862,7 +885,11 @@ class VirtualList[T](val items: Var[Vector[T]], val keyOf: T => String, val labe
       }
     }
     now.foreach(moved)
-    Pointers.track(moved, _ => if (!axis.across) flick.lift())
+    touched = true
+    Pointers.track(moved, _ => {
+      touched = false
+      if (!axis.across) flick.lift()
+    })
   }
   thumb.event.pointer.down.attach(e => if (e.button == PointerEvent.PrimaryButton) {
     e.consume()

@@ -83,6 +83,7 @@
 #include <atomic>
 #include <thread>
 #include <cmath>
+#include <csignal>
 #include <functional>
 #include <cstdio>
 #include <cstdlib>
@@ -4720,7 +4721,22 @@ static void takeMainThread() {
 #endif
 }
 
+// A write to a socket or a pipe whose reader has gone (a program started that has ended) fails and says so, as it does on
+// the JVM, which hears SIGPIPE itself; left to the system it ends the program. Heard by a handler rather than ignored:
+// ignored, it would be in every program started from here too.
+static void pipesHeard() {
+#if !defined(_WIN32)
+  struct sigaction now{};
+  if (sigaction(SIGPIPE, nullptr, &now) != 0 || (now.sa_flags & SA_SIGINFO) || now.sa_handler != SIG_DFL) return;
+  struct sigaction heard{};
+  heard.sa_handler = [](int) {};
+  heard.sa_flags = SA_RESTART;
+  sigaction(SIGPIPE, &heard, nullptr);
+#endif
+}
+
 int32_t eui_init(const char *name, int32_t width, int32_t height, eui_event_fn cb) {
+  pipesHeard();
   static int argc = 1;
   static QByteArray title = QByteArray(name && *name ? name : "everyui");
   // the id as the program's name: X11's WM_CLASS is made of it, and Wayland's app_id of the desktop file's name

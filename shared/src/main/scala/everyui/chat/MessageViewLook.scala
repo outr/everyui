@@ -16,7 +16,7 @@ final case class MessageViewLook(namePoints: Double, smallPoints: Double, header
                                  adderGlyph: Double, noteGlyph: Double, noteCorner: Double, metaGap: Double,
                                  endGap: Double, headerUnder: Double, repliesGap: Double, faceSize: Double,
                                  arrowGlyph: Double, directionGap: Double, directionRoom: Double,
-                                 rows: TranscriptLook, markGlyph: Double = 13.0)
+                                 rows: TranscriptLook, markGlyph: Double = 13.0, markGap: Double = 2.0)
 
 object MessageViewLook {
   /** EveryUI's own look under the tokens as they are, in the room every transcript has (`Transcript.defaults.look`). */
@@ -50,6 +50,7 @@ object MessageViewLook {
       directionGap = room.of(5.0),
       directionRoom = room.of(44.0),
       rows = Transcript.defaults.look(),
-      markGlyph = room.of(13.0))
+      markGlyph = room.of(13.0),
+      markGap = room.of(2.0))
   }
 }

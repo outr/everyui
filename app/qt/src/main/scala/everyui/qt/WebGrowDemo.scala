@@ -23,7 +23,8 @@ import everyui.ui
   * and `webgrow shown again`. F6 has the view lose its page's picture as Qt WebEngine loses one under the quick renderer,
   * and no frame asked of the page until F7 (`eui_web_lose`), logging `webgrow lost <1 where it had one>` and
   * `webgrow mending`; F5 has it lose the picture as F6 does but as its window is given no frame, when it is copied first,
-  * logging `webgrow dropped <1 where it had one>`. `--second=<address>` puts another page, 200 by 80, in a view of its
+  * logging `webgrow dropped <1 where it had one>`. F4 takes the view's box out of the window and puts it back a quarter of
+  * a second later, as an app does a tab's, logging `webgrow out` and `webgrow back`; F3 in one turn, logging `webgrow again`. `--second=<address>` puts another page, 200 by 80, in a view of its
   * own at 300, 20 over the band, logging `webgrow second heard <words>` for what it says. Logs `webgrow keyboard
   * <first|second|none>` as the page that has the keyboard changes (`WebView.focusedPage`). */
 object WebGrowDemo {
@@ -110,6 +111,19 @@ object WebGrowDemo {
     everyui.keymap.Keymap.global.add("webgrow.mend", "Mend", everyui.keymap.Chord.parse("F7")) {
       everyui.render.WebAbi.eui_web_lose(view.node.sg, 0)
       Platform.log("webgrow mending")
+    }
+    everyui.keymap.Keymap.global.add("webgrow.out", "Out and back", everyui.keymap.Chord.parse("F4")) {
+      scroll.content.children -= held
+      Platform.log("webgrow out")
+      Platform.after(0.25, () => {
+        scroll.content.children += held
+        Platform.log("webgrow back")
+      })
+    }
+    everyui.keymap.Keymap.global.add("webgrow.again", "Out and in", everyui.keymap.Chord.parse("F3")) {
+      scroll.content.children -= held
+      scroll.content.children += held
+      Platform.log("webgrow again")
     }
     ui.children += scroll
     if (arg("second").nonEmpty) {

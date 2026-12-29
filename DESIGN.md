@@ -2842,7 +2842,17 @@ renderers"; raster keeps everything below as it was).
   guest's) and said on stderr at 1, 2, 4, 8 and so on. Each copy is looked at as it is first drawn, nine rows of it read back,
   and timed until the delegate has a picture of the page's again (0.1.135): the line says how long the window was away
   and how much of the copy is black, a second one how long it stood, both at 1, 2, 4, 8 and so on of the copies, of those
-  nearly all black, and of those that stood half a second or more. `EVERYUI_WEB_PICTURES=unchecked` leaves the looking and the
+  nearly all black, and of those that stood half a second or more.
+  **Held while out of the window (0.1.139).** An item taken out of its window has its nodes deleted and its delegate lets
+  its texture go; put back it has no node (`Compositor returned null texture`) until Chromium draws again. `HostItem`, what
+  a guest hangs in, is told before the items in it (`releaseResources`), and asks for a job on the render thread that runs
+  before the delegate's own: the picture is copied, and the copy is the guest's (`Kept::held`), not its node's. Back in a
+  window with no picture yet, `KeptNode` draws it (`standsIn`), as large as it was and cut to the box, until the delegate
+  has one. That one can be black all over, before Chromium has put the page in it (three of eight pages put back in one
+  frame, at most returns), so while a picture is held each is looked at (nine rows read back, as a copy is), and an empty
+  one drawn over by it until there is another, for half a second at most (`emptyYet`). No job runs for a window that is given no frame just then, whose pictures were copied as that began (`unseen`):
+  the copy is handed on as the node goes. A load begun while away lets it go (`staleHeld`); at most 256 MB are held (`heldMost`); textures of a guest gone
+  meanwhile are deleted at the next sync that has their context (`sweep`). `EVERYUI_WEB_PICTURES=unchecked` leaves the looking and the
   copying out.
 - **A player's frame is a texture.** A video's frame (Qt Multimedia's video sink, made a picture as raster paints it)
   touches its node as it comes, and the view draws it as the node's picture, fitted in its box or covering it and cut

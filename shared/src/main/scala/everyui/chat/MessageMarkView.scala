@@ -16,7 +16,7 @@ import reactify.*
 
 import scala.concurrent.duration.*
 
-/** A message's mark (`MessageMark`) as it is drawn beside its time: one glyph, `glyph` across, that changes as the
+/** A message's mark (`MessageMark`) as it is drawn beside its time or under its bubble: one glyph, `glyph` across, that changes as the
   * message moves along (a clock, a check, a check in a circle, a check in a filled one in the accent), at once and in
   * the same place. It follows the message's mark by itself. With `holds` it keeps its width while it shows none, so
   * what is after it stays where it is.

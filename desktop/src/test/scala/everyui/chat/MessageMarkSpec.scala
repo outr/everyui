@@ -263,6 +263,98 @@ class MessageMarkSpec extends FxSpec {
       }
     }
 
+    "stand under the bubble's corner where it is asked to, over what else is under it, the time where it was" in {
+      val lead = said("a1", "Hello", Some(t0), sent)
+      val next = said("a2", "Short", Some(t0 + minute), sent)
+      val bare = said("a3", "Again", Some(t0 + 2 * minute))
+      next.reactions @= List(ChatReaction("👍", 1, mine = false))
+      val other = ChatEntry.message("b1", Participant("u-ann", "Ann"), self = false, "Theirs", time = Some(t0 + 3 * minute),
+        mark = read)
+      val t = transcript(lead, next, bare, other)
+      onScreen(t) {
+        fx(t.reactionsEnabled @= true)
+        settle(t)
+        val beside = fx(row(t, "a3").size.height())
+        val stamp = left(view(t, "a2").footStamp.get) - left(view(t, "a2").bubble)
+        fx(t.markPlace @= MarkPlace.Under)
+        settle(t)
+        List("a1", "a2").foreach { id =>
+          val (v, b) = (mark(t, id), view(t, id).box)
+          val under = fx(v.absoluteTop - (b.absoluteTop + b.size.height()))
+          under should (be >= 0.0 and be <= 4.0)
+          // by the end corner, one's own side, and inside its row
+          val end = left(b) + fx(b.size.width())
+          end - (left(v) + fx(v.size.width())) should (be >= 0.0 and be <= 6.0)
+          fx(v.absoluteTop + v.size.height()) should be <= fx(row(t, id).absoluteTop + row(t, id).size.height()) + 0.01
+          fx(Focus.within(v, view(t, id).bubble)) shouldBe false
+        }
+        // everybody else's by the start corner
+        left(mark(t, "b1")) - left(view(t, "b1").box) should (be >= 0.0 and be <= 6.0)
+        // the time alone at the foot, on its trailing edge; the message with no mark as tall as it was
+        val foot = fx(view(t, "a2").footStamp.get)
+        left(foot) + fx(foot.size.width()) should be > left(view(t, "a2").bubble) + stamp
+        fx(row(t, "a3").size.height()) shouldBe beside +- 0.5
+        fx(view(t, "a3").markView) shouldBe None
+        name(t, "a2") should endWith(", Sent, 2:12 PM")
+        fx(view(t, "a2").firstStop.exists(_ eq mark(t, "a2"))) shouldBe true
+        // the reactions under the mark: in it, nothing else over them
+        val pill = fx(view(t, "a2").childComponents.collectFirst { case c: everyui.component.Container
+          if c.visible() && c.position.top() > mark(t, "a2").position.top() => c.position.top() }.get)
+        pill should be >= fx(mark(t, "a2").position.top() + mark(t, "a2").size.height())
+      }
+    }
+
+    "take its room under a bubble only while there is a mark, and move on with nothing moved" in {
+      val m = said("a2", "Short", Some(t0 + minute))
+      val t = transcript(said("a1", "Hello", Some(t0)), m)
+      onScreen(t) {
+        fx(t.markPlace @= MarkPlace.Under)
+        settle(t)
+        def tall: Double = fx(row(t, "a2").size.height())
+        val bare = tall
+        val v = view(t, "a2")
+        fx(m.mark @= sending)
+        settle(t)
+        val marked = tall
+        marked - bare should (be > 10.0 and be <= 17.0)
+        List(sent, delivered, read).foreach { to =>
+          fx(m.mark @= to)
+          settle(t)
+          tall shouldBe marked
+        }
+        fx(m.mark @= None)
+        settle(t)
+        tall shouldBe bare
+        fx(mark(t, "a2").visible()) shouldBe false
+        fx(v.firstStop) shouldBe None
+        (view(t, "a2") eq v) shouldBe true
+      }
+    }
+
+    "come and go under a bubble with nothing moved while the rows are scrolled, its room taken once they are still" in {
+      val m = said("a1", "Hello", Some(t0))
+      val rest = (2 to 60).map(i => said("a" + i, "Line " + i, Some(t0 + i * minute)))
+      val t = transcript(m +: rest*)
+      onScreen(t) {
+        fx {
+          t.markPlace @= MarkPlace.Under
+          t.list.scrollTop(0.0)
+        }
+        settle(t)
+        def tall: Double = fx(row(t, "a1").size.height())
+        val bare = tall
+        fx {
+          t.list.scrollBy(1.0)
+          m.mark @= sent
+          (t.list.inHand, mark(t, "a1").visible(), row(t, "a1").size.height())
+        } shouldBe (true, false, bare)
+        eventually(mark(t, "a1").visible()) shouldBe true
+        fx(t.list.inHand) shouldBe false
+        settle(t)
+        tall should be > bare + 10.0
+      }
+    }
+
     "sit after the time in plain rows and in compact, the words after it where they were as it moves on" in {
       List(Transcript.looks.plainRows, Transcript.looks.compact).foreach { look =>
         val m = said("a1", "Hello", Some(t0), sending)

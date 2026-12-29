@@ -14,7 +14,9 @@ import java.io.File
   * showing it. F7 lets the page be asked for a frame, and the page is back with no input to
   * it. F5 loses it the same way but as Qt does when the window is given no frame for a tenth of a second, the page's
   * picture copied first: the page never stops being drawn, though it is asked for nothing (Voidcraft's pages flickered to
-  * their ground each time the compositor was late, 2026-12-27). A guest that has lost nothing says nothing of its picture. */
+  * their ground each time the compositor was late, 2026-12-27). F4 takes the view out of the window and puts it back, as an
+  * app does a workspace's tabs: the page's last picture is drawn at once, where the box was empty until the page drew
+  * again (Voidcraft, 2026-12-29). A guest that has lost nothing says nothing of its picture. */
 class QtWebPictureSpec extends AnyWordSpec with Matchers {
   QtLayerSpec.started
 
@@ -76,6 +78,28 @@ class QtWebPictureSpec extends AnyWordSpec with Matchers {
         lines.exists(l => l.contains("(1 so far)") && l.contains(" 0% of the copy is black (0 nearly all black so far)")) shouldBe true
         lines.exists(l => l.contains("has drawn again: copy 1 of its picture stood ")) shouldBe true
         lines.exists(l => l.contains(said) && l.contains("its ground stands in")) shouldBe false
+      }
+    }
+  }
+  // (on Wayland, where Chromium draws on the graphics card and lets its texture go as its view leaves the window; in
+  // software, as on a private X display, it keeps the picture itself, and nothing has to stand in)
+  "A web guest taken out of its window and put back" should {
+    "be drawn at once, with the picture it left with, until its page draws again" in {
+      assume(new File("/dev/dri").exists(), "Chromium draws on no graphics card here")
+      val dir = new File(root, "back")
+      val away = List("key:F4", "until:webgrow back:5", "wait:0.3")
+      // (out and in again in one turn, too soon for the page to have drawn: what is drawn is the picture held)
+      val again = List("key:F3", "until:webgrow again:5", "wait:0.3")
+      val ran = QtOnDisplay.run(SpecApps.example, Seq("--demo=webgrow", "--size=900x640", "--src=" + page.toURI.toString),
+        (up.take(2) ++ List("wait:0.5") ++ away ++ again ++ away ++ again ++ List("quit")).mkString(";"), "1", dir, renderer = "quick",
+        env = _ => QtWebFileSpec.silent, wayland = true)
+      withClue(ran.lines.takeRight(40).mkString("\n")) {
+        ran.code shouldBe 0
+        ran.lines.filter(_.contains("ran out")) shouldBe Nil
+        // (a page that drew before its box was wanted needs no picture held; one with neither would be said)
+        ran.lines.exists(l => l.contains(said) && l.contains("the picture it left with is drawn")) shouldBe true
+        ran.lines.filter(_.contains("with no picture")) shouldBe Nil
+        ran.lines.exists(_.contains("none came of five")) shouldBe false
       }
     }
   }
