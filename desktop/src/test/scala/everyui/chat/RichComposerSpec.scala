@@ -1,9 +1,10 @@
 package everyui.chat
 
 import everyui.async.Task
-import everyui.component.Component
+import everyui.component.{Component, ToggleButton}
 import everyui.focus.Focus
 import everyui.i18n.Words
+import everyui.menu.{MenuItem, MenuRow}
 import everyui.rich.{BlockKind, FormatBar, Mark, RichDoc, RichPos, RichRange, RichTextEditor}
 import everyui.text.TextArea
 import everyui.{FxSpec, ui}
@@ -264,6 +265,45 @@ class RichComposerSpec extends FxSpec {
       fx(bar.get.button(FormatBar.quote).get.on()) shouldBe true
       fx(c.formatting @= false)
       fx(under[FormatBar](c)) shouldBe empty
+      done(c)
+    }
+    "be turned over in the \"+\" menu where the app has it there, ticked while it shows, the caret left where it was" in {
+      val c = make(rich = true)
+      def button: Option[ToggleButton] = under[ToggleButton](c).headOption
+      def entry: Option[MenuItem] = c.plusEntries.find(_.label == FormatBar.formatting)
+      fx(button.nonEmpty) shouldBe true
+      fx(entry) shouldBe None
+      fx(c.text @= "one two")
+      fx(area(c).field.get.moveCaret(3))
+      eventually(caret(c) == 3) shouldBe true
+      // as the person writes: the field keeps the focus, its words and its caret
+      var left = 0
+      fx(c.input.inFocus.attach(on => if (!on) left += 1))
+      fx(c.formattingInMenu @= true)
+      fx(button) shouldBe None
+      fx(entry.map(_.checked)) shouldBe Some(Some(false))
+      fx(left) shouldBe 0
+      fx(caret(c)) shouldBe 3
+      // from the menu itself: the toolbar shows, and the words have the focus back
+      List(true, false).foreach { on =>
+        fx(everyui.menu.Menu.below(c, c.plusEntries))
+        eventually(!c.input.inFocus()) shouldBe true
+        val row = fx(ui.children().toVector.flatMap(k => under[MenuRow](k)).find(_.item.label == FormatBar.formatting).get)
+        fx(row.item.checked) shouldBe Some(!on)
+        fx(row.chosen @= (()))
+        eventually(c.input.inFocus()) shouldBe true
+        fx(c.formatting()) shouldBe on
+        fx(under[FormatBar](c).nonEmpty) shouldBe on
+        fx(caret(c)) shouldBe 3
+        fx(c.text()) shouldBe "one two"
+      }
+      fx(c.formattingInMenu @= false)
+      fx(button.nonEmpty) shouldBe true
+      fx(entry) shouldBe None
+      // a plain field has nothing to format
+      fx(c.formattingInMenu @= true)
+      fx(c.rich @= false)
+      fx(entry) shouldBe None
       done(c)
     }
     "float over the words chosen, within the window, and go once nothing is chosen" in {

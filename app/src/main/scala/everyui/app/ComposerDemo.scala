@@ -21,7 +21,9 @@ import reactify.*
   * `paste=ignore` lets none land. `theme=light` shows the light palette, `width=` sets the composer's width (a phone's
   * is about 400), and `disabled=1` starts it out of use. `files=1` starts it with a picture and a text file attached,
   * the picture's chip opening it whole when pressed; `preview=1` opens it a second in (for a screenshot,
-  * saved a second later with `--freeze`). */
+  * saved a second later with `--freeze`). `rich=1` makes the field a rich one, and `fold=1` has only "+" and Send beside
+  * the words while there are any, the formatting and emoji buttons in the "+" menu meanwhile, saying each change of the
+  * focus (`[ui] composer typing <whether>`). */
 class ComposerDemo {
   private val replies: Var[Int] = Var(0)
   private val model: Var[Int] = Var(0)
@@ -39,7 +41,14 @@ class ComposerDemo {
   composer.placeholder @= "Message the team"
   private val choose = Button.bound("Model: " + ComposerDemo.models(model()), () => model @= (model() + 1) % ComposerDemo.models.length,
     ButtonStyle.Text, Some(MaterialIcon.AutoAwesome), 12.0)
-  composer.leading.children += choose
+  private val folds = Platform.launchArg("fold") == "1"
+  if (Platform.launchArg("rich") == "1") composer.rich @= true
+  if (folds) {
+    composer.formattingInMenu := composer.text().nonEmpty
+    composer.emojiInMenu := composer.text().nonEmpty
+    composer.input.inFocus.attach(on => Platform.log("composer typing " + on.toString))
+  }
+  if (!folds) composer.leading.children += choose
   composer.trailing.children += new IconButton(MaterialIcon.Mic, "Dictate", () => Toast.show("Dictation is the app's"))
   composer.commands(Keymap.global)
   composer.pasted @= Some(text => pasted(text))

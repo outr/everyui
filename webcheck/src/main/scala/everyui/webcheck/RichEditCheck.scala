@@ -25,6 +25,10 @@ import scala.concurrent.duration.*
   * field's last line is within a pixel of Send's, empty, with one, two and three lines (Shift+Enter) and emptied again,
   * the card back to its height.
   *
+  * Then (Voidcraft, 2026-12-29) that the rich composer's formatting and emoji buttons leave its line for the "+" menu as
+  * it is written in, the field keeping the browser's focus and its caret, and that "Formatting" there, clicked, turns the
+  * toolbar over and gives both back.
+  *
   * Then (Voidcraft, 2026-12-25) that a suggestion in the rich composer stands where the same words do once typed, line for
   * line, read either way; and that a tab reached back from its own close button has the browser's focus.
   *
@@ -194,6 +198,63 @@ object RichEditCheck extends RapidApp {
           written(4) > 1.0 && offered.zip(written).forall((a, b) => math.abs(a - b) <= 1.0))
         _ <- js("everyuiComposers.empty()")
       } yield ()
+      // a click of the mouse in the middle of the element `what` is; whether it found anything
+      def click(what: String): Task[Boolean] = browser.value("var e = " + what + "; if (!e) return []; " +
+        "var r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]").map(_.asVector.map(_.asDouble))
+        .flatMap { at =>
+          def mouse(kind: String): Task[Unit] = browser.send("Input.dispatchMouseEvent", obj("type" -> str(kind),
+            "x" -> num(at(0)), "y" -> num(at(1)), "button" -> str(if (kind == "mouseMoved") "none" else "left"),
+            "clickCount" -> num(if (kind == "mouseMoved") 0 else 1))).map(_ => ())
+          if (at.isEmpty) Task.pure(false)
+          else all(List(mouse("mouseMoved"), mouse("mousePressed"), mouse("mouseReleased"), Task.sleep(300.millis))).map(_ => true)
+        }
+      // the rich composer's buttons gone into its "+" menu, and back, as it is written in
+      def folded: Task[Unit] = {
+        val field = "document.querySelectorAll('.everyui-rich')[1]"
+        val plus = "(function() { var card = " + field + "; while (card && !card.querySelector('[aria-label=\"Send\"]')) " +
+          "card = card.parentElement; return card.querySelector('[aria-label=\"Add\"]'); })()"
+        val beside = "(function() { var card = " + field + "; while (card && !card.querySelector('[aria-label=\"Send\"]')) " +
+          "card = card.parentElement; return card.querySelectorAll('[aria-label=\"Formatting\"]').length; })()"
+        val entry = "Array.from(document.querySelectorAll('[role=menuitemcheckbox]')).find(function(e) { " +
+          "return e.getAttribute('aria-label') === 'Formatting'; })"
+        def now: Task[(String, Boolean, Int)] = browser.value("return [everyuiComposers.written(), " +
+          field + ".contains(document.activeElement), window.everyuiLeft]").map(_.asVector)
+          .map(v => (v(0).asString, v(1).asBoolean, v(2).asInt))
+        for {
+          _ <- js("everyuiComposers.empty()")
+          _ <- js("everyuiComposers.focus(true)")
+          _ <- typed("hello world")
+          _ <- all((1 to 5).toList.map(_ => key("ArrowLeft", 37)))
+          _ <- js("window.everyuiLeft = 0; " + field + ".addEventListener('blur', function() { window.everyuiLeft++; })")
+          before <- browser.value("return " + beside).map(_.asInt)
+          _ <- js("everyuiComposers.fold(true)")
+          after <- browser.value("return " + beside).map(_.asInt)
+          _ <- typed("big ")
+          kept <- now
+          _ = check("the formatting button leaves the line for the \"+\" menu as one writes, the caret and focus kept (" +
+            before + " to " + after + "; " + kept + ")", before == 1 && after == 0 && kept == ("hello big world", true, 0))
+          opened <- click(plus)
+          off <- browser.value("var e = " + entry + "; return e ? e.getAttribute('aria-checked') : 'none'").map(_.asString)
+          chosen <- click(entry)
+          _ <- typed("new ")
+          on <- now
+          shown <- browser.value("return everyuiComposers.formatting()").map(_.asBoolean)
+          _ = check("\"Formatting\" in the \"+\" menu shows the toolbar and gives the words back their caret (" + off + "; " +
+            on + ")", opened && off == "false" && chosen && shown && on._1 == "hello big new world" && on._2)
+          _ <- click(plus)
+          ticked <- browser.value("var e = " + entry + "; return e ? e.getAttribute('aria-checked') : 'none'").map(_.asString)
+          _ <- click(entry)
+          _ <- typed("old ")
+          put <- now
+          hidden <- browser.value("return everyuiComposers.formatting()").map(b => !b.asBoolean)
+          _ = check("and, ticked, puts it away again (" + ticked + "; " + put + ")",
+            ticked == "true" && hidden && put._1 == "hello big new old world" && put._2)
+          _ <- js("everyuiComposers.fold(false)")
+          again <- browser.value("return " + beside).map(_.asInt)
+          _ = check("the button is back on the line (" + again + ")", again == 1)
+          _ <- js("everyuiComposers.empty()")
+        } yield ()
+      }
       def watchKeys: Task[Unit] = js("window.everyuiKept = null; " +
         "window.addEventListener('keydown', function(e) { window.everyuiKept = e.defaultPrevented; })")
       def pressed(name: String, code: Int, at: String, modifiers: Int): Task[(Int, Boolean)] = for {
@@ -260,6 +321,7 @@ object RichEditCheck extends RapidApp {
         _ <- js("everyuiComposers.rightToLeft(true)")
         _ <- suggested("ספר לי עוד על התוכנית לשבוע הבא ומי ביקש אותה ומה היא תעלה לנו אם נמשיך בה עד סוף השנה הבאה", "right to left")
         _ <- js("everyuiComposers.rightToLeft(false)")
+        _ <- folded
         // to a tab's close button and back: the browser's focus on the tab again, for a reader to hear
         _ <- js("everyuiTabs.focus()")
         tab <- browser.value(holding).map(_.asString)

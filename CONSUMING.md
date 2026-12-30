@@ -4854,7 +4854,11 @@ composer.formatting @= true      // the toolbar above the field; its Aa button t
   `FormatBar.formatting` names it. A button is on where its mark or block covers the whole selection, so a mixed one
   shows off and a press puts it on everywhere; marks combine. It scrolls sideways where it does not fit, and on a phone
   (`compactWidth`, a touch screen) it shows above the keyboard while words are chosen. `bar.button(name)` finds one,
-  `bar.maxWidth` caps it.
+  `bar.maxWidth` caps it. `composer.formattingInMenu @= true` (0.1.142) moves the Aa button into the "+" menu, as
+  `emojiInMenu` moves the emoji's: an entry "Formatting", ticked while `formatting` is on, that gives the words the focus
+  back with the caret where it was. Both may change as the person writes (`:= composer.compact() && composer.text().nonEmpty`,
+  so a phone's line leaves the words its room) with the field, its focus and its keyboard left as they are. An `Action` of
+  the app's own can have such a tick (`checked = Some(on)`).
 - **Floating toolbar**: while words are chosen in the field and the toolbar is not already shown, the same toolbar
   floats above the composer inside the window (`composer.floatingBar`, `Option[FormatBar]`), and goes a moment after
   the choice is gone or the field loses the focus, so a click on it lands.

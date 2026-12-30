@@ -140,7 +140,7 @@ class Composer(onSend: Draft => Unit,
   val held: Var[List[HeldDraft]] = own(Var(Nil))
   /** What the "+" menu at the start of the line offers (`Composer.addActions`, the app's, until it is given its own):
     * EveryUI's own ("composer": Upload files where files can go, Mention someone where the app completes mentions,
-    * Emoji where `emojiInMenu`), then the app's `plusItems` ("app"), a rule between one provider's and the next's. The
+    * Emoji where `emojiInMenu`, Formatting where `formattingInMenu`), then the app's `plusItems` ("app"), a rule between one provider's and the next's. The
     * "+" shows only where it would offer something. */
   val addActions: Actions[Composer] = Composer.addActions.derive(this)
   /** What a paused queue's line offers after Resume (`Composer.pausedActions`, the app's, until it is given its own):
@@ -214,7 +214,7 @@ class Composer(onSend: Draft => Unit,
     * default. */
   val emojiInMenu: Var[Boolean] = own(Var(false))
   /** The app's entries in the "+" menu at the start of the line, after its own (Upload files where files can go, Mention
-    * someone where the app completes mentions, Emoji where `emojiInMenu`): Import a chat, Add a web page, Start a poll.
+    * someone where the app completes mentions, Emoji where `emojiInMenu`, Formatting where `formattingInMenu`): Import a chat, Add a web page, Start a poll.
     * The "+" shows only where the menu would hold something. */
   val plusItems: Var[List[ComposerItem]] = own(Var(Nil))
   /** Whether a message sent while a reply is coming waits in `queue` for its own turn, rather than Enter doing nothing.
@@ -252,6 +252,11 @@ class Composer(onSend: Draft => Unit,
   /** Whether the rich field's toolbar shows over it (`rich`): its button beside Send turns it over. Off, the default; it
     * floats over words chosen in the field all the same, and on a phone shows while they are chosen. */
   val formatting: Var[Boolean] = own(Var(false))
+  /** Whether the rich field's toolbar is turned over in the "+" menu ("Formatting", ticked while `formatting` is on)
+    * rather than by a button of its own beside Send, as `emojiInMenu` is for the emoji (0.1.142). Choosing it gives the
+    * words the focus back, the caret where it was. It may change as the person writes: the field is left as it is. Off,
+    * the default. */
+  val formattingInMenu: Var[Boolean] = own(Var(false))
 
   /** Whether the controls are a phone's. */
   val compact: Val[Boolean] = own(Val(size.width() < compactWidth()))
@@ -402,7 +407,8 @@ class Composer(onSend: Draft => Unit,
   // the "+" at the start of the line, opening the menu of what can go with a message; on a phone, its entry in the tray
   private lazy val plusButton: IconButton = aside(new IconButton(addGlyph, words.add, () => openPlus(plusButton)))
   private val moreButton = aside(new IconButton(addGlyph, words.more, () => trayOpen @= !trayOpen()))
-  // beside Send while the field is the rich one: the toolbar shown over the line, or not (`formatting`)
+  // beside Send while the field is the rich one, unless `formattingInMenu`: the toolbar shown over the line, or not
+  // (`formatting`)
   private lazy val formatButton: ToggleButton = {
     val b = aside(new ToggleButton(formatting, FormatBar.formatting, MaterialIcon.TextFormat))
     b.disabled := !enabled()
@@ -667,6 +673,7 @@ class Composer(onSend: Draft => Unit,
   trailing.children.attach(_ => arrange())
   emojiPicker.attach(_ => arrange())
   emojiInMenu.attach(_ => arrange())
+  formattingInMenu.attach(_ => arrange())
   plusShown.attach(_ => arrange())
   attachments.attach { list =>
     // what left the draft (taken off, sent, or cleared by the app) lets its picture go, unless it waits in the queue
@@ -986,19 +993,26 @@ class Composer(onSend: Draft => Unit,
   def dismissSuggestion(): Unit = dismissed @= true
 
   /** What the "+" menu holds (`addActions`): Upload files where files can go (`attachable`, and a picker), Mention
-    * someone where the app completes mentions (an "@" trigger), Emoji where it is offered there (`emojiInMenu`), then
-    * the app's (`plusItems`), a rule between one provider's and the next's. */
+    * someone where the app completes mentions (an "@" trigger), Emoji where it is offered there (`emojiInMenu`),
+    * Formatting where that is (`formattingInMenu`), then the app's (`plusItems`), a rule between one provider's and the next's. */
   def plusEntries: List[MenuItem] = Composer.entries(addActions.providers().map(_.actions(this)))
 
   /** EveryUI's own entries in the "+" menu (`addActions`' "composer"): Upload files where files can go (`attachable`, and
     * a picker), Mention someone where the app completes mentions (an "@" trigger), Emoji where it is offered there
-    * (`emojiInMenu`). */
+    * (`emojiInMenu`), Formatting where that is (`formattingInMenu`, the field a rich one). */
   def ownAdds: List[Action] =
     (if (pickable && attachable()) List(Action.worded("upload", words.upload, attachGlyph)(() => pick()))
       else Nil) ++
       (if (mentions) List(Action.worded("mention", words.mention, MaterialIcon.AlternateEmail)(() => mention())) else Nil) ++
       (if (emojiPicker() && emojiInMenu()) List(Action.worded("emoji", everyui.emoji.EmojiWords.emoji,
-        MaterialIcon.InsertEmoticon)(() => everyui.emoji.EmojiPicker.open(plusAnchor, emoji => insert(emoji)))) else Nil)
+        MaterialIcon.InsertEmoticon)(() => everyui.emoji.EmojiPicker.open(plusAnchor, emoji => insert(emoji)))) else Nil) ++
+      (if (richOn() && formattingInMenu()) List(Action.worded("formatting", FormatBar.formatting,
+        MaterialIcon.TextFormat)(() => turnFormatting()).copy(checked = Some(formatting()))) else Nil)
+  // the toolbar shown or put away from the menu, and back to the words: on a phone, with its keyboard
+  private def turnFormatting(): Unit = {
+    formatting @= !formatting()
+    if (touch) current().edit() else focusField()
+  }
   // whether the "+" has anything to offer, as what it offers changes
   private lazy val plusShown: Val[Boolean] = own(Val {
     attachable()
@@ -1006,6 +1020,8 @@ class Composer(onSend: Draft => Unit,
     addActions.providers()
     emojiInMenu()
     emojiPicker()
+    formattingInMenu()
+    richOn()
     !remote && plusEntries.nonEmpty
   })
   // whether the app completes mentions: an "@" among its triggers
@@ -1162,7 +1178,7 @@ class Composer(onSend: Draft => Unit,
       if (plusShown()) start.children += plusButton
       if (leading.children().nonEmpty) start.children += leading
     }
-    if (richOn()) end.children += formatButton
+    if (richOn() && !formattingInMenu()) end.children += formatButton
     if (emojiPicker() && !emojiInMenu() && !remote) end.children += emojiButton
     if (trailing.children().nonEmpty) end.children += trailing
     // Stop and Send last, Send at the very end: the row grows to the left as Stop shows, so Send stays where it is

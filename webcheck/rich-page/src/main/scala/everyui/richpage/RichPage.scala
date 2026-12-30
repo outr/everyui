@@ -39,6 +39,8 @@ import scala.scalajs.js as sjs
   *  - `focus(rich)`: its field focused;
   *  - `suggest(words)`: a suggestion offered in the rich one, an empty one taking it away;
   *  - `empty()`: what is written in the rich one taken away;
+  *  - `fold(on)`: the rich one's formatting and emoji buttons in its "+" menu, or beside Send;
+  *  - `written()`: the rich one's words, and `formatting()`: whether its toolbar shows;
   *  - `rightToLeft(on)`: the app read from right to left.
   *
   * Beside them, a bar of two tabs that close. Through `window.everyuiTabs`: `focus()`, the tab shown focused. */
@@ -99,6 +101,12 @@ object RichPage {
       focus = ((rich: Boolean) => (if (rich) richComposer else plainComposer).focusField()): sjs.Function1[Boolean, Unit],
       suggest = suggestion,
       empty = (() => richComposer.text @= ""): sjs.Function0[Unit],
+      fold = ((on: Boolean) => {
+        richComposer.formattingInMenu @= on
+        richComposer.emojiInMenu @= on
+      }): sjs.Function1[Boolean, Unit],
+      written = (() => richComposer.text()): sjs.Function0[String],
+      formatting = (() => richComposer.formatting()): sjs.Function0[Boolean],
       rightToLeft = ((on: Boolean) => Direction.set(on)): sjs.Function1[Boolean, Unit])
     sjs.Dynamic.global.window.updateDynamic("everyuiComposers")(composersApi)
     val tabsApi = sjs.Dynamic.literal(focus = (() => one.focus()): sjs.Function0[Unit])

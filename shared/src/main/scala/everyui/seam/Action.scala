@@ -11,7 +11,8 @@ import everyui.menu.MenuItem
   * and the action says what it has `done` ("Copied"), that is shown and said. `placement` says where it is offered
   * (`Placement`: by default where the list it is in puts its actions),
   * `chord` the key that does it where the part has the focus, `danger` that it destroys something (drawn in the
-  * danger colour).
+  * danger colour), `checked` that it turns something on or off, and which it is now: ticked in a menu, or not
+  * (0.1.142).
   *
   * Its words follow a change of language where it is given them as words to read again (`words`, made by `worded`):
   * `said` reads them as they are shown, and what EveryUI draws for it binds to `said`. `label` is what they read when it
@@ -25,7 +26,7 @@ final case class Action(id: String, label: String, run: (Boolean => Unit) => Uni
                         icon: MaterialIcon = MaterialIcon.Empty, detail: String = "", done: String = "",
                         spoken: String = "", placement: Placement = Placement.Default, enabled: Boolean = true,
                         danger: Boolean = false, chord: Option[Chord] = None,
-                        words: Option[() => String] = None) {
+                        words: Option[() => String] = None, checked: Option[Boolean] = None) {
   /** Done, and `finished` not waited for. */
   def perform(): Unit = run(_ => ())
 
@@ -35,8 +36,9 @@ final case class Action(id: String, label: String, run: (Boolean => Unit) => Uni
     case None => label
   }
 
-  /** It as a menu's entry: its words as they read now, glyph, detail and chord, doing it when chosen. */
-  def toMenuItem: MenuItem = MenuItem(said, () => perform(), icon, enabled, chord, detail = detail, danger = danger)
+  /** It as a menu's entry: its words as they read now, glyph, detail, chord and tick, doing it when chosen. */
+  def toMenuItem: MenuItem =
+    MenuItem(said, () => perform(), icon, enabled, chord, detail = detail, checked = checked, danger = danger)
 }
 
 object Action {
