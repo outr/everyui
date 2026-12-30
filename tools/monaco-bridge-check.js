@@ -23,6 +23,7 @@ const sent = [];
 const warned = [];
 const providers = {};
 const commands = {};
+const grammar = { gone: 0 };
 const unhandled = [];
 process.on('unhandledRejection', err => unhandled.push(String(err && err.message || err)));
 
@@ -49,6 +50,9 @@ const monaco = {
   editor: { getModel: () => null, registerEditorOpener() {},
             registerCommand: (id, fn) => { commands[id] = fn; return { dispose() { delete commands[id]; } }; } },
   languages: {
+    register: named => { grammar.named = named; },
+    setMonarchTokensProvider: (id, tokens) => { grammar.tokens = tokens; return { dispose() { grammar.gone++; } }; },
+    setLanguageConfiguration: (id, c) => { grammar.configuration = c; return { dispose() { grammar.gone++; } }; },
     registerCompletionItemProvider: register('completion'), registerHoverProvider: register('hover'),
     registerSignatureHelpProvider: register('signatureHelp'), registerDefinitionProvider: register('definition'),
     registerReferenceProvider: register('references'), registerDocumentSymbolProvider: register('documentSymbols'),
@@ -332,6 +336,27 @@ const check = (what, ok) => { if (!ok) failures.push(what); };
   const unanswered = lenses.provideCodeLenses(model, null);
   check('code lenses never answered are none', (await unanswered).lenses.length === 0);
 
+  // ---- a language of the app's ----
+  const own = { languageId: 'x', extensions: ['.x'], tokens: { tokenizer: { root: [] } }, configuration: {
+    wordPattern: '[a-z]+', indentationRules: { increaseIndentPattern: { pattern: '^IN', flags: 'i' } },
+    onEnterRules: [{ beforeText: '^a', action: { indent: 'indent', appendText: '- ' } }],
+    folding: { markers: { start: '^b', end: '^e' } }, autoClosingPairs: [['(', ')'], { open: '"', close: '"', notIn: ['string'] }],
+    surroundingPairs: [['<', '>']], brackets: [['(', ')']] } };
+  bridge.invoke('languages.register', own);
+  const configured = grammar.configuration;
+  check('a language registered by its id and files, with its tokenizer', grammar.named.id === 'x' &&
+        grammar.named.extensions[0] === '.x' && grammar.tokens === own.tokens);
+  check('its patterns regular expressions', configured.wordPattern.source === '[a-z]+' && configured.folding.markers.end.source === '^e' &&
+        configured.indentationRules.increaseIndentPattern.flags === 'i' && configured.onEnterRules[0].beforeText.source === '^a');
+  check('its pairs and what Enter does as Monaco has them', configured.autoClosingPairs[0].close === ')' &&
+        configured.autoClosingPairs[1].notIn[0] === 'string' && configured.surroundingPairs[0].open === '<' &&
+        configured.brackets[0][1] === ')' && configured.onEnterRules[0].action.indentAction === 1 &&
+        configured.onEnterRules[0].action.appendText === '- ');
+  bridge.invoke('languages.register', own);
+  check('registered again, the one before let go', grammar.gone === 2);
+  bridge.invoke('languages.unregister', { languageId: 'x' });
+  check('unregistered, let go', grammar.gone === 4);
+
   // ---- a file's part of a workspace edit ----
   const lines = ['object A {', '  val x = 1', '}'];
   const pushed = [];
@@ -365,5 +390,5 @@ const check = (what, ok) => { if (!ok) failures.push(what); };
   }
   console.log('monaco bridge: ' + Object.keys(kinds).length + ' providers answer a timeout and an error as nothing, ' +
               'an answer as it was; suggestions, cancellation, commands, word suggestions, code actions, rename, formatting, ' +
-              'jumps, code lenses and file edits as Monaco and the app take them');
+              'jumps, code lenses, languages and file edits as Monaco and the app take them');
 })();

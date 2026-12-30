@@ -5,6 +5,23 @@ import everyui.monaco.*
 /** The same editor switched between languages, each with a sample of its own. */
 object LanguagesDemo {
   val samples: List[(String, String)] = List(
+    "blood" ->
+      """namespace shop.cart
+        |
+        |/// A line of the cart.
+        |@derive(Copy, Eq, Show)
+        |pub struct Line { sku: str, qty: u64 = 1 }
+        |
+        |pub fn Line.total(l: Line) -> u64 fails { Bad } {
+        |    if l.qty > 0 { l.qty * 3 } else { fail .Bad }
+        |}
+        |
+        |test "a line in words" {
+        |    let line = Line { sku: "tea", qty: 2 }
+        |    for i in 0..line.qty { print("$i: ${line.sku} costs $$3 ${note("each")}") }
+        |    let raw = r#"C:\new "$sku""#
+        |}
+        |""".stripMargin,
     "dart" ->
       """import 'dart:async';
         |

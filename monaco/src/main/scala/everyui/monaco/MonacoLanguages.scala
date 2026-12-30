@@ -27,6 +27,53 @@ object MonacoLanguages {
   // the app's commands, by id (registerCommand)
   private val commands = scala.collection.mutable.LinkedHashMap.empty[String, List[Json] => Unit]
 
+  // the languages of EveryUI's own, and the app's, by id (registerLanguage)
+  private val builtIn: List[MonacoLanguage] = List(BloodLanguage.language)
+  private val languages = scala.collection.mutable.LinkedHashMap.empty[String, MonacoLanguage]
+
+  /** `language` in every editor there is and every one made later: coloured, commented, indented and its brackets closed
+    * as it says, wherever its id is an editor's language. One registered again under an id takes the place of the one
+    * before; "blood" is EveryUI's own (`BloodLanguage`), there without registering it. The disposable takes it away
+    * (EveryUI's own coming back): its text is plain then, though Monaco keeps the name.
+    *
+    * It fails where Monaco does not take the tokenizer, saying why.
+    * {{{
+    *   MonacoLanguages.registerLanguage(MonacoLanguage("ini", List(".ini"), MonacoLanguage.monarch(
+    *     """{ "tokenizer": { "root": [["^\\[.*\\]$", "type"], ["^\\s*[;#].*$", "comment"], ["^[^=]+(?==)", "keyword"]] } }"""),
+    *     MonacoLanguageConfiguration(lineComment = Some(";"))))
+    * }}} */
+  def registerLanguage(language: MonacoLanguage): Future[MonacoDisposable] = {
+    import Monaco.uiThread
+    languages(language.id) = language
+    everywhere("languages.register", language.toJson).map { _ =>
+      new MonacoDisposable(() =>
+        if (languages.get(language.id).exists(_ eq language)) {
+          languages.remove(language.id)
+          builtIn.find(_.id == language.id) match {
+            case Some(own) => everywhere("languages.register", own.toJson)
+            case None => everywhere("languages.unregister", obj("languageId" -> str(language.id)))
+          }
+        }
+        else Future.unit)
+    }
+  }
+
+  private def everywhere(method: String, args: Json): Future[Unit] = {
+    import Monaco.uiThread
+    Future.sequence(Monaco.live.map(_.call(method, args))).map(_ => ())
+  }
+
+  // the languages given to a Monaco that loads: one it does not take is logged, and the editor there all the same
+  private def replayLanguages(bridge: MonacoBridge): List[Future[Json]] = {
+    import Monaco.uiThread
+    (builtIn.filterNot(l => languages.contains(l.id)) ++ languages.values).map { language =>
+      bridge.send("languages.register", language.toJson, Monaco.callTimeout).recover { case t: Throwable =>
+        Platform.log("[monaco] language " + language.id + " not taken: " + t.getMessage)
+        Null
+      }
+    }
+  }
+
   def registerCompletionProvider(languageId: String, provider: MonacoCompletionProvider): Future[MonacoDisposable] =
     register(languageId, "languages.registerCompletionProvider",
       obj("triggerCharacters" -> arr(provider.triggerCharacters.map(c => str(c))*),
@@ -342,7 +389,7 @@ object MonacoLanguages {
 
   /** What a copy of Monaco that has just loaded is given first. */
   private[monaco] def replay(bridge: MonacoBridge): List[Future[Json]] =
-    entries.toList.map { case (id, entry) => bridge.send(entry.method, registration(id, entry), Monaco.callTimeout) } ++
+    replayLanguages(bridge) ++ entries.toList.map { case (id, entry) => bridge.send(entry.method, registration(id, entry), Monaco.callTimeout) } ++
       commands.keys.toList.map(id => bridge.send("commands.register", obj("commandId" -> str(id)), Monaco.callTimeout)) ++
       resolver.toList.map(_ => bridge.send("models.setResolver", obj("enabled" -> bool(true)), Monaco.callTimeout))
 

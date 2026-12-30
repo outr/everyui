@@ -783,6 +783,68 @@
   };
 
   // ------------------------------------------------------------------------------------------------------------
+  // The app's own languages: a Monarch tokenizer and a configuration, by id. Monaco has no way to take a language's name
+  // away again, so one unregistered keeps it and loses its colours.
+  // ------------------------------------------------------------------------------------------------------------
+
+  var grammars = Object.create(null);
+  function forgetLanguage(id) {
+    (grammars[id] || []).forEach(function (d) { d.dispose(); });
+    delete grammars[id];
+  }
+  handlers['languages.register'] = function (a) {
+    forgetLanguage(a.languageId);
+    monaco.languages.register({ id: a.languageId, extensions: a.extensions, filenames: a.filenames, aliases: a.aliases });
+    var made = grammars[a.languageId] = [];
+    if (a.configuration) made.push(monaco.languages.setLanguageConfiguration(a.languageId, languageConfiguration(a.configuration)));
+    if (a.tokens) made.push(monaco.languages.setMonarchTokensProvider(a.languageId, a.tokens));
+    return null;
+  };
+  handlers['languages.unregister'] = function (a) { forgetLanguage(a.languageId); return null; };
+  // A text's tokens, a list a line of [offset, type]: how a language's tokenizer reads it.
+  handlers['languages.tokenize'] = function (a) {
+    return monaco.editor.tokenize(a.text, a.languageId).map(function (line) {
+      return line.map(function (t) { return [t.offset, t.type]; });
+    });
+  };
+
+  // A configuration as VS Code's language-configuration.json writes it, as Monaco takes one: a pattern (a string, or
+  // {pattern, flags}) a RegExp, a pair ([open, close]) an object.
+  function languageConfiguration(given) {
+    function regex(p) { return typeof p === 'string' ? new RegExp(p) : new RegExp(p.pattern, p.flags || ''); }
+    function patterns(o) {
+      var out = {};
+      Object.keys(o).forEach(function (k) { out[k] = k === 'action' ? o[k] : regex(o[k]); });
+      return out;
+    }
+    function pairs(list) {
+      return list.map(function (p) { return Array.isArray(p) ? { open: p[0], close: p[1] } : p; });
+    }
+    var c = Object.assign({}, given);
+    if (c.wordPattern) c.wordPattern = regex(c.wordPattern);
+    if (c.indentationRules) c.indentationRules = patterns(c.indentationRules);
+    if (c.onEnterRules) {
+      c.onEnterRules = c.onEnterRules.map(function (r) {
+        var rule = patterns(r);
+        if (r.action) rule.action = enterAction(r.action);
+        return rule;
+      });
+    }
+    if (c.folding && c.folding.markers) c.folding = Object.assign({}, c.folding, { markers: patterns(c.folding.markers) });
+    if (c.autoClosingPairs) c.autoClosingPairs = pairs(c.autoClosingPairs);
+    if (c.surroundingPairs) c.surroundingPairs = pairs(c.surroundingPairs);
+    return c;
+  }
+  // what Enter does, by its name in the file (indent: "none", "indent", "indentOutdent", "outdent")
+  function enterAction(a) {
+    var names = { none: 0, indent: 1, indentOutdent: 2, outdent: 3 };
+    var action = Object.assign({}, a);
+    action.indentAction = names[a.indent] !== undefined ? names[a.indent] : (a.indentAction || 0);
+    delete action.indent;
+    return action;
+  }
+
+  // ------------------------------------------------------------------------------------------------------------
   // Language providers: Monaco asks, the app answers (languages.respond)
   // ------------------------------------------------------------------------------------------------------------
 

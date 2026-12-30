@@ -63,7 +63,8 @@ object Highlight {
   }
 
   /** How code in a language is coloured where the lexer does not colour it, by the language's name in lower case (a
-    * fence's word): EveryUI's own are "diff" and "patch" (by their lines, `diffRuns`), and "ansi" and "terminal" (a
+    * fence's word): EveryUI's own are "diff" and "patch" (by their lines, `diffRuns`), "blood" (whose strings hold
+    * code, and whose words are often names: `BloodHighlight`), and "ansi" and "terminal" (a
     * terminal's output, its escapes' colours in the theme's terminal palette, as a Markdown code block draws it). An
     * app registers a colourer of its own for a language of its own, or in place of EveryUI's (the function returned
     * puts EveryUI's back).
@@ -72,7 +73,7 @@ object Highlight {
     * }}} */
   val languages: Registry[String => List[TextRun]] = new Registry(List(
     "diff" -> ((code: String) => diffRuns(code)), "patch" -> ((code: String) => diffRuns(code)),
-    "ansi" -> ((code: String) => everyui.markdown.CodeBlockView.terminalRuns(code)),
+    "blood" -> ((code: String) => new BloodHighlight(code).runs), "ansi" -> ((code: String) => everyui.markdown.CodeBlockView.terminalRuns(code)),
     "terminal" -> ((code: String) => everyui.markdown.CodeBlockView.terminalRuns(code))))
 
   /** `code` as runs, coloured for `language` (as `languages` says, else by the lexer); one plain run where the language
@@ -82,16 +83,23 @@ object Highlight {
     case None => lexed(code, language)
   }
 
+  // the theme's colours of code
+  private[kit] def keywordColour: String = Theme.extra("code.keyword", Theme.accentText()).toHex
+  private[kit] def stringColour: String = Theme.extra("code.string", Theme.successText()).toHex
+  private[kit] def commentColour: String = Theme.extra("code.comment", Theme.muted()).toHex
+  private[kit] def numberColour: String = Theme.extra("code.number", Theme.warningText()).toHex
+  private[kit] def typeColour: String = Theme.extra("code.type", Theme.infoText()).toHex
+
   // `code` coloured by the lexer for `language`
   private def lexed(code: String, language: String): List[TextRun] = {
     val known = words(language)
     if (known.isEmpty && language.trim.isEmpty) List(TextRun(code))
     else {
-      val keyword = Theme.extra("code.keyword", Theme.accentText()).toHex
-      val string = Theme.extra("code.string", Theme.successText()).toHex
-      val comment = Theme.extra("code.comment", Theme.muted()).toHex
-      val number = Theme.extra("code.number", Theme.warningText()).toHex
-      val kind = Theme.extra("code.type", Theme.infoText()).toHex
+      val keyword = keywordColour
+      val string = stringColour
+      val comment = commentColour
+      val number = numberColour
+      val kind = typeColour
       val hash = hashComments(language)
       val sql = language.toLowerCase == "sql"
       var out: List[TextRun] = Nil

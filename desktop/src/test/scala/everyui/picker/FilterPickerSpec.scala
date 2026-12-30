@@ -76,6 +76,60 @@ class FilterPickerSpec extends FxSpec {
       fx(picker.matches()) shouldBe Vector("File1.scala")
       fx(picker.answered()) shouldBe Some("Fil")
     }
+    "choose with Enter what the words typed find, not what the list still shows" in onScreen { _ =>
+      val all = Vector("Architecture", "Budget", "Email", "Emails")
+      var asked: List[String] = Nil
+      var answers: Map[String, Vector[String] => Unit] = Map.empty
+      var chose: List[String] = Nil
+      // (a pause no spec waits out: only Enter asks)
+      def opened(): Unit = fx {
+        asked = Nil
+        chose = Nil
+        val p = new FilterPicker[String](q => Task.async[Vector[String]] { done =>
+          asked = asked :+ q
+          if (q.isEmpty) done(all) else answers = answers + (q -> done)
+        }, identity, identity, debounce = 600.0)
+        p.chosen.attach(s => chose = chose :+ s)
+        p.open()
+        p.field.submitted @= ""
+      }
+      def typed(p: FilterPicker[String], w: String): Unit = fx {
+        p.field.value @= w
+        p.field.submitted @= w
+      }
+      opened()
+      fx(chose) shouldBe List("Architecture")
+      val second = fx(new FilterPicker[String](q => Task.async[Vector[String]] { done =>
+        asked = asked :+ q
+        answers = answers + (q -> done)
+      }, identity, identity, debounce = 600.0))
+      fx(second.chosen.attach(s => chose = chose :+ s))
+      fx { asked = Nil; chose = Nil; second.open() }
+      // asked for at once, once, and chosen as the answer comes
+      typed(second, "Email")
+      fx(second.field.submitted @= "Email")
+      fx(asked) shouldBe List("Email")
+      fx(chose) shouldBe Nil
+      fx(answers("Email")(all.filter(_.contains("Email"))))
+      fx(chose) shouldBe List("Email")
+      fx(Modal.showing) shouldBe false
+      // nothing found: still open, and Enter for these words is done with
+      fx { asked = Nil; chose = Nil; second.open("Emai") }
+      typed(second, "Emax")
+      fx(answers("Emax")(Vector.empty))
+      fx(chose) shouldBe Nil
+      fx(Modal.showing) shouldBe true
+      // typed on before the answer: the Enter was for the words before
+      typed(second, "Em")
+      fx(second.field.value @= "Ema")
+      fx(answers("Em")(all))
+      fx(chose) shouldBe Nil
+      // closed before the answer: nothing chosen
+      typed(second, "Bud")
+      fx(second.close())
+      fx(answers("Bud")(Vector("Budget")))
+      fx(chose) shouldBe Nil
+    }
     "hold tens of thousands of matches, making only what shows, and choose with the arrows and Enter" in onScreen { card =>
       // put up by the keys, its row lit at once, or by a click, nothing lit: the first arrow moves on either way, the
       // first match being what Enter chooses unlit (Matt's ruling of 2026-11-30; PickerLitSpec has the lighting)

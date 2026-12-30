@@ -28,8 +28,9 @@ import reactify.*
   * `focusField` says otherwise).
   *
   * Up and Down (and the page keys) move through the matches from the field, Enter or a click chooses one, which closes
-  * the picker and is heard on `chosen`; Escape, Back or a click outside closes it with nothing chosen. Where a pointer
-  * is used, the row under the cursor (the first match, or the one in use) is drawn lit only once the keys move the
+  * the picker and is heard on `chosen`; Enter pressed before the words typed are answered chooses the first match for
+  * them once they are, and with none leaves the picker open. Escape, Back or a click outside closes it with nothing
+  * chosen. Where a pointer is used, the row under the cursor (the first match, or the one in use) is drawn lit only once the keys move the
   * focus or the cursor (`lit`): one a click or a tap put up shows nothing lit, and Enter chooses that row lit or not,
   * so it counts as current, and the first arrow moves on from it and lights the row it comes to, as a quick open does
   * (a menu's first arrow, by contrast, only lights the entry the focus is on); typing lights nothing. One put up by a
@@ -114,6 +115,11 @@ class FilterPicker[T](query: String => Task[Vector[T]], keyOf: T => String, labe
   // an option's button's side, as the button draws it (`Theme.density`)
   private val optionSide = Theme.density().of(ToggleButton.side)
   private var asked = 0
+  // which asking the matches showing answer, which one Enter waits for (0 for none), and the one still to begin once the
+  // typing pauses
+  private var settled = 0
+  private var entered = 0
+  private var pausing: Option[() => Unit] = None
   private val keyboard = Platform.keyboardSupport()
   // whether an arrow in the field has moved the cursor, lighting its row (the field keeps the arrows, so they bring no
   // focus into sight: `Focus.visible`)
@@ -245,7 +251,7 @@ class FilterPicker[T](query: String => Task[Vector[T]], keyOf: T => String, labe
   }
   // the segment `by` along, where there are segments
   private[picker] def keySegment(by: Int): Option[() => Unit] = if (segments.size > 1) Some(() => step(by)) else None
-  field.submitted.attach(_ => list.currentItem.foreach(choose))
+  field.submitted.attach(_ => enter())
   list.activated.attach(choose)
   // one click chooses, with a mouse too: it is a choice to make and be done with, not a list to pick rows in (where a
   // click only puts the cursor on a row and a double click opens it)
@@ -266,7 +272,7 @@ class FilterPicker[T](query: String => Task[Vector[T]], keyOf: T => String, labe
       e.value.attach(v => if (f.text() != v) f.text @= v)
       follow(f.text, (v: String) => if (e.value() != v) e.value @= v)
       // Enter there chooses, as in the field; where a remote's keyboard hands the words back with Enter, it does not
-      if (Platform.nativeInput()) e.submitted.attach(_ => list.currentItem.foreach(choose))
+      if (Platform.nativeInput()) e.submitted.attach(_ => enter())
     }
     follow(f.text, (_: String) => ask(words()))
   }
@@ -342,8 +348,8 @@ class FilterPicker[T](query: String => Task[Vector[T]], keyOf: T => String, labe
     position.left := (window.root.size.width() - size.width()) / 2.0
     position.top := math.max(16.0, window.root.size.height() * 0.12)
     val first = if (focusField) field else list
-    if (Modal.top.exists(_.kind == kind)) Modal.show(this, first, dim = false, centre = false)
-    else Modal.over(this, first, dim = false, centre = false)
+    if (Modal.top.exists(_.kind == kind)) Modal.show(this, first, () => entered = 0, dim = false, centre = false)
+    else Modal.over(this, first, () => entered = 0, dim = false, centre = false)
     // or up as its presentation says (`OverlayForm`): a fifth of the way down by default, or dropped from its anchor
     val fits = anchor.forall(a => OverlayDrop.fits(a, size.height(), window.root, 0.0))
     val form = presentation()(OverlayAsk(OverlayForm.Centred, byTouch, fits, ui.size.width()))
@@ -384,14 +390,36 @@ class FilterPicker[T](query: String => Task[Vector[T]], keyOf: T => String, labe
   private def ask(w: String): Unit = {
     asked += 1
     val mine = asked
-    val run = () => if (mine == asked) query(w).map { found =>
-      if (mine == asked) {
-        answered @= Some(w)
-        matches @= found
-      }
-    }.start()
-    if (debounce <= 0.0) run() else Platform.after(debounce, run)
+    val run = () => if (mine == asked) {
+      pausing = None
+      query(w).map { found =>
+        if (mine == asked) {
+          settled = mine
+          answered @= Some(w)
+          matches @= found
+          if (entered == mine) {
+            entered = 0
+            list.currentItem.foreach(choose)
+          }
+        }
+      }.start()
+    }
+    if (debounce <= 0.0) run()
+    else {
+      pausing = Some(run)
+      Platform.after(debounce, () => if (mine == asked && pausing.nonEmpty) run())
+    }
   }
+
+  /** Enter in the field: the match under the cursor chosen, of those for the words as they are. While the list still
+    * shows what other words found, they are asked for at once and the first of the answer is chosen as it comes; with
+    * none, the picker stays open. (Where the platform's own keyboard hands the words back, Enter there ends the typing.) */
+  private def enter(): Unit =
+    if (settled == asked || !Platform.nativeInput()) list.currentItem.foreach(choose)
+    else {
+      entered = asked
+      pausing.foreach(run => run())
+    }
 
   /** An option's toggle button, shown for its segments, its chord in its tooltip. */
   private def button(t: PickerToggle): ToggleButton =

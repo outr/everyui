@@ -1957,7 +1957,9 @@ A field over the list of what matches it: go to a file, a symbol, a command. Eac
 `query` once the typing pauses (`debounce`, 0.12 s), and an answer for words that have since changed is dropped. The
 list is an `everyui.list.VirtualList`, so it makes only the rows that show, however many matches there are. Up, Down
 and the page keys move through the matches from the field, Enter or a click chooses (the picker closes and `chosen`
-hears it), and Escape, Back or a click outside closes it.
+hears it), and Escape, Back or a click outside closes it. Enter pressed before the words typed are answered asks for
+them at once and chooses their first match, never one still showing for the words before; with none, the picker stays
+open (0.1.145).
 
 ```scala
 import everyui.picker.{FilterPicker, HighlightRow, Match}
@@ -2197,7 +2199,7 @@ answer.content := message().text          // may grow token by token while the a
   Markdown.blocks.register("chart", spoken = code => Charts.summary(code))(f => new ChartView(f.code, f.width))
   ```
 - How a language is coloured is `Highlight.languages` (a `Registry`, by the language's name in lower case), which
-  `Highlight.runs` asks before its own lexer: EveryUI's own are `diff` and `patch` (below) and `ansi` and `terminal`
+  `Highlight.runs` asks before its own lexer: EveryUI's own are `diff` and `patch` (below), `blood` (0.1.145) and `ansi` and `terminal`
   (a terminal's output, below; a block holding escapes is coloured as `ansi` is, whatever its language). An app
   registers its own language, or its own colouring of one of these:
   `Highlight.languages.register("prql")(code => PrqlLexer.runs(code))`. Code is set in `Theme.monoFamily` (Roboto
@@ -14395,6 +14397,26 @@ lenses.changed @= ()                                         // out of date: eve
 pressed in the window (`place`; None from the keyboard). A title may hold Monaco's icons (`$(loading~spin) Running`). For
 titles that take work, answer lenses with an empty title and override `resolveCodeLens`: it is asked for each as it comes
 into view. A lens with no title and no resolver is left out.
+
+**A language of the app's own (0.1.145).** One Monaco does not have, or its own colours for one it has:
+
+```scala
+MonacoLanguages.registerLanguage(MonacoLanguage("ini", extensions = List(".ini"),
+  tokens = MonacoLanguage.monarch("""{ "tokenizer": { "root": [
+    ["^\\s*[;#].*$", "comment"], ["^\\[.*\\]$", "type"], ["^[^=]+(?==)", "keyword"]] } }"""),
+  configuration = MonacoLanguageConfiguration(lineComment = Some(";"), brackets = List("[" -> "]"))))
+new MonacoEditor(MonacoController(initialValue = text, language = "ini"))
+```
+
+- `tokens` is a [Monarch](https://microsoft.github.io/monaco-editor/monarch.html) definition as JSON, its patterns
+  strings. Its tokens (`keyword`, `string`, `comment`, `number`, `type`, `annotation`, …) take the theme's colours. A
+  TextMate grammar is not read. The Future fails, saying why, where Monaco does not take the definition.
+- `configuration` is what Toggle comment writes, the brackets, the pairs closed as they are typed, the words and the
+  indentation; `MonacoLanguageConfiguration.fromJson(text)` takes a VS Code `language-configuration.json` whole.
+- Every editor there is has it, and every one made later, on the web, Android and the desktop. Registered again, it
+  replaces the one before; its `MonacoDisposable` takes it away.
+- Blood (`.blood`) is there already, as `"blood"`, in Monaco and in code blocks (`Highlight`). An editor shows a language
+  by its id, so the app maps the file's ending to it.
 
 **Over a picture.** `MonacoThemes.followPalette(clear = true)` (or `MonacoTheme.transparent()`, with
 `new MonacoEditor(controller, transparent = true)`) clears the editor's own ground: its background, the gutter, the
