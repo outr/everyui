@@ -2015,6 +2015,42 @@ class RokuEmitter(
     /** A String, or a String seen through Scala's StringOps (`"12".toIntOption`). */
     def isStringLike(tp: TypeRepr): Boolean = Set("java.lang.String", "scala.collection.StringOps").contains(fqnOf(tp))
 
+    /** What `for (c <- s if …)` goes over: a String's characters kept (StringOps.WithFilter). */
+    def isStringFilter(tp: TypeRepr): Boolean = {
+      val name = fqnOf(tp)
+      name.startsWith("scala.collection.StringOps") && name.endsWith("WithFilter")
+    }
+    /** A call that takes a String as a sequence of its characters (StringOps), for [[emitStringSeqCall]]. */
+    def isStringSeqCall(recv: Term, op: String, args: Int): Boolean = (isStringLike(recv.tpe) || isStringFilter(recv.tpe) && (op == "map" || op == "flatMap")) && (op match {
+      case "map" | "flatMap" | "sorted" | "sortWith" | "zip" | "apply" | "mkString" | "toArray" | "++" | "concat" |
+        ":++" | "$colon$plus$plus" | "appendedAll" | ":+" | "$colon$plus" | "appended" | "+:" | "$plus$colon" | "prepended" => args == 1
+      case "sortBy" => args >= 1   // (its ordering with it)
+      case "patch" => args == 3
+      case _ => false
+    })
+    /** The collections' helpers given the String's characters; what answers with a String on the JVM (`joined`) is made
+      * one again. */
+    def emitStringSeqCall(recv: Term, op: String, args: List[Term], joined: Boolean): String = {
+      val items = s"_rtItems(${emitTerm(recv)})"
+      def arg = emitArgVal(args.head)
+      val done = op match {
+        case "apply" => s"_strAt($items, $arg)"
+        case "map" => s"_arrMap($items, $arg)"
+        case "flatMap" => s"_arrFlatMap($items, $arg)"
+        case "sorted" => s"_sortedPrim($items)"
+        case "sortBy" => s"_sortBy($items, $arg)"
+        case "sortWith" => s"_sortWith($items, $arg)"
+        case "patch" => s"_patch($items, ${emitTerm(args(0))}, _rtItems(${emitTerm(args(1))}), ${emitTerm(args(2))})"
+        case "zip" => s"_zip($items, _rtItems($arg))"
+        case "mkString" => s"_mkString($items, $arg)"
+        case "toArray" => items
+        case ":+" | "$colon$plus" | "appended" => s"_append($items, $arg)"
+        case "+:" | "$plus$colon" | "prepended" => s"_prepend($arg, $items)"
+        case _ => s"_concat($items, _rtItems($arg))"
+      }
+      if (joined && op != "mkString") s"_strJoin($done)" else done
+    }
+
     /** A Scala library method on a collection, a String or an Option that nothing above translated. Emitted as it is, it
       * is a member the BrightScript value does not have, found only when the device reaches it; as a tracked RtTodo it
       * is found by the build. */
@@ -2402,6 +2438,8 @@ class RokuEmitter(
             case _ if fn.symbol.exists && primitiveCompanions.contains(ownerFqn(fn.symbol))
                 && fn.symbol.name.matches("[a-z]+2[a-z]+") && args.size == 1 => emitTerm(args.head)
             case _ if fn.symbol.exists && fn.symbol.name == "augmentString" && args.size == 1 => emitTerm(args.head)
+            // a String made a sequence (WrappedString): its characters
+            case _ if fn.symbol.exists && fn.symbol.name == "wrapString" && args.size == 1 => s"_rtItems(${emitTerm(args.head)})"
             case Select(recv, "getMessage") if args.isEmpty => s"_getMessage(${emitTerm(recv)})"
             case Select(recv, "getSimpleName" | "getName") if args.isEmpty && getClassRecv(recv).isDefined =>
               s"_clsName(${emitTerm(getClassRecv(recv).get)})"
@@ -2552,6 +2590,8 @@ class RokuEmitter(
               else s"_mapPut(${emitTerm(recv)}, ${emitArgVal(args(0))}, ${emitArgVal(args(1))})"
             case Select(recv, "-" | "removed") if isMapTpe(recv.tpe) && args.size == 1 =>
               s"_mapRemove(${emitTerm(recv)}, ${emitArgVal(args.head)})"
+            // a String taken as a sequence of its characters
+            case Select(recv, op) if isStringSeqCall(recv, op, args.size) => emitStringSeqCall(recv, op, args, isStringLike(t.tpe))
             // a Map walked as its entries, as pairs: going over the map itself went over an assoc array's keys alone. A
             // map, flatMap or filter that answers with a Map is made one again from the pairs
             case Select(recv, op @ ("map" | "flatMap" | "filter" | "filterNot" | "foreach" | "exists" | "forall" | "find" | "count"))
@@ -3129,6 +3169,18 @@ class RokuEmitter(
         case sel @ Select(_, n @ ("PositiveInfinity" | "NegativeInfinity"))
             if Set("scala.Double", "scala.Float").contains(ownerFqn(sel.symbol)) =>
           emitConst(DoubleConstant(if (n == "PositiveInfinity") Double.PositiveInfinity else Double.NegativeInfinity))
+        // a String taken as a sequence of its characters, as in the calls above
+        case Select(q, "size") if isStringLike(q.tpe) => s"_strLen(${emitTerm(q)})"
+        case Select(q, "indices") if isStringLike(q.tpe) => s"_strIndices(${emitTerm(q)})"
+        case Select(q, "head") if isStringLike(q.tpe) => s"_strHead(_rtItems(${emitTerm(q)}))"
+        case Select(q, m @ ("last" | "headOption" | "lastOption" | "zipWithIndex")) if isStringLike(q.tpe) =>
+          s"_$m(_rtItems(${emitTerm(q)}))"
+        case Select(q, "distinct") if isStringLike(q.tpe) => s"_strJoin(_distinct(_rtItems(${emitTerm(q)})))"
+        case Select(q, "init") if isStringLike(q.tpe) => s"_dropRight(${emitTerm(q)}, ${emitConst(IntConstant(1))})"
+        case Select(q, "mkString") if isStringLike(q.tpe) => emitTerm(q)
+        case Select(q, "toList" | "toSeq" | "toVector" | "toIndexedSeq") if isStringLike(q.tpe) => s"_rtItems(${emitTerm(q)})"
+        case Select(q, "toSet") if isStringLike(q.tpe) => s"_distinct(_rtItems(${emitTerm(q)}))"
+        case TypeApply(Select(q, "toSet"), _) if isStringLike(q.tpe) => s"_distinct(_rtItems(${emitTerm(q)}))"
         // `Duration.Zero`: the runtime's FiniteDuration of no milliseconds (the module is nothing a Roku has)
         case z @ Select(_, "Zero") if ownerFqn(z.symbol) == "scala.concurrent.duration.Duration" =>
           s"RtDuration(${emitConst(IntConstant(0))})"
@@ -5296,7 +5348,36 @@ class RokuEmitter(
       |    end if
       |    return r
       |end function
-      |function _slice(xs as object, from as integer, until as integer) as object
+      |' a String's length, its places, the character at one, and characters joined into a String again
+      |function _strLen(s as dynamic) as integer
+      |    return Len(_str(s))
+      |end function
+      |function _strIndices(s as dynamic) as object
+      |    return _until(0, Len(_str(s)))
+      |end function
+      |function _strAt(items as object, i as integer) as dynamic
+      |    if i < 0 or i >= items.count() 
+      |        RtThrow({ _cls: "StringIndexOutOfBoundsException", message: "Index " + _str(i) + " out of bounds for length " + _str(items.count()) })
+      |    end if
+      |    return items[i]
+      |end function
+      |function _strHead(items as object) as dynamic
+      |    if items.count() = 0 then RtThrow({ _cls: "NoSuchElementException", message: "head of empty String" })
+      |    return items[0]
+      |end function
+      |function _strJoin(items as object) as string
+      |    s = ""
+      |    for each e in items
+      |        s = s + _str(e)
+      |    end for
+      |    return s
+      |end function
+      |function _slice(xs as dynamic, from as integer, until as integer) as dynamic
+      |    if _rtIsStr(xs)
+      |        if from < 0 then from = 0
+      |        if until <= from then return ""
+      |        return Mid(xs, from + 1, until - from)
+      |    end if
       |    r = [] : i = 0
       |    if xs <> invalid
       |        for each e in xs

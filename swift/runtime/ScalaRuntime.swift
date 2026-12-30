@@ -328,6 +328,25 @@ func _setField(_ o: V, _ k: V, _ v: V) -> V { o[rtS(k)] = v; return .vNull }
 
 func Map(_ o: V = .vNull) -> V { if case .vNull = o { return _mapEmpty() }; return o }
 
+/// A String's characters, its length, its places, the character at one, and characters joined into a String again.
+func _rtItems(_ xs: V) -> V { rtArr(rtItems(xs)) }
+func _strLen(_ s: V) -> V { rtLen(s) }
+func _strIndices(_ s: V) -> V { _until(.vInt(0), rtLen(s)) }
+func _strAt(_ items: V, _ i: V) throws -> V {
+    let all = rtItems(items), at = Int(rtDouble(i))
+    guard all.indices.contains(at) else {
+        return try RtThrow(rtException("StringIndexOutOfBoundsException", "Index \(at) out of bounds for length \(all.count)"))
+    }
+    return all[at]
+}
+func _strHead(_ items: V) throws -> V {
+    guard let first = rtItems(items).first else {
+        return try RtThrow(rtException("NoSuchElementException", "head of empty String"))
+    }
+    return first
+}
+func _strJoin(_ items: V) -> V { .vStr(rtItems(items).map(rtS).joined()) }
+
 func rtHas(_ o: V, _ key: String) -> Bool {
     if case .vObj(let obj) = o { return obj.fields[key] != nil }
     return false
@@ -2173,6 +2192,10 @@ func _dropRight(_ xs: V, _ n: V) -> V {
     return rtArr(Array(rtItems(xs).dropLast(k)))
 }
 func _slice(_ xs: V, _ from: V, _ until: V) -> V {
+    if case .vStr(let s) = xs {
+        let a = max(0, Int(rtDouble(from))), b = max(a, Int(rtDouble(until)))
+        return .vStr(rtStrSplit(rtStrSplit(s, b).0, a).1)
+    }
     let items = rtItems(xs)
     let a = min(max(0, Int(rtDouble(from))), items.count), b = min(max(a, Int(rtDouble(until))), items.count)
     return rtArr(Array(items[a..<b]))
