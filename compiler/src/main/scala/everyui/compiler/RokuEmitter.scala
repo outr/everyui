@@ -144,6 +144,7 @@ class RokuEmitter(
     // class of the same name exists, the object's members take an `Obj` infix.
     // Only where there IS a collision, so output for everything else is
     // unchanged.
+    // (in lower case, as BrightScript tells names apart by more than their case)
     val userClassNames = mutable.Set[String]()
     // Object-model state (see "object model" below). Declared up here, not
     // beside the defs that use them: Scala forbids a local def forward-
@@ -172,7 +173,8 @@ class RokuEmitter(
     val namesBeside = mutable.Map[Symbol, Set[String]]()
     // the simple names two or more of the program's classes share, and two or more of its objects (TextPick's `Track` and
     // everyui.motion's): each of those is written by its full name (fullIdent), as one flat namespace of functions held
-    // two `Track_new`s, which brighterscript refuses
+    // two `Track_new`s, which brighterscript refuses. Names that differ in their case alone are shared too, as they are
+    // one name in BrightScript (an app's `Trickplay` and everyui.trickplay's `TrickPlay`)
     val sharedClassNames = mutable.Set[String]()
     val sharedModuleNames = mutable.Set[String]()
     // the collections Scala reads as functions where they stand (scanCollectionsAsFunctions), by identity
@@ -219,7 +221,7 @@ class RokuEmitter(
     def modulePrefix(s: Symbol): String = {
       val raw = s.name.stripSuffix("$")
       val base = if (sharedModuleNames(raw)) fullIdent(s) else brIdent(raw)
-      if (userClassNames.contains(raw)) base + "Obj" else base
+      if (userClassNames.contains(raw.toLowerCase)) base + "Obj" else base
     }
     def isEnumLike(s: Symbol): Boolean =
       s.exists && (s.flags.is(Flags.Enum)
@@ -4497,7 +4499,8 @@ class RokuEmitter(
       // (a class or object of a package or of another, not a local or anonymous one, which is named after where it is)
       val named = allClassDefs.keys.filter(s => !isBuiltin(s) && !hasNative(s) && s.owner.exists && !s.owner.flags.is(Flags.Method) &&
         !s.name.startsWith("$anon") && (try s.owner.isPackageDef || s.owner.isClassDef catch case _: Throwable => false)).toList
-      def shared(ss: List[Symbol]): Iterable[String] = ss.groupBy(_.name.stripSuffix("$")).collect { case (n, g) if g.size > 1 => n }
+      def shared(ss: List[Symbol]): Iterable[String] = ss.groupBy(_.name.stripSuffix("$").toLowerCase).values.filter(_.size > 1)
+        .flatMap(_.map(_.name.stripSuffix("$")))
       sharedClassNames ++= shared(named.filterNot(_.flags.is(Flags.Module)))
       sharedModuleNames ++= shared(named.filter(_.flags.is(Flags.Module)))
     }
@@ -4529,7 +4532,7 @@ class RokuEmitter(
       typeNameOverride(mc) =
         if (mc.companionClass.exists && userTypeDefs.contains(mc.companionClass)) qualified + "Obj" else qualified
     }
-    userClassNames ++= userTypeDefs.keys.filterNot(modelModules.contains).map(_.name)
+    userClassNames ++= userTypeDefs.keys.filterNot(modelModules.contains).map(_.name.toLowerCase)
     for ((_, cd) <- userTypeDefs)
       cd.body.foreach { case dd: DefDef => userMethodSyms += dd.symbol; case _ => () }
     locally {
@@ -4728,6 +4731,11 @@ class RokuEmitter(
     write("components/AppScene.brs", sceneBrs)
     val appCode = out.toString + "\n' ── defunctionalised closures ──\n" + closures.toString
     val program = RokuEmitter.wrap(RokuEmitter.compact(injectGa(appCode), runtimeFnNames))
+    // two functions of one name are a compile error on the device, whose refused install takes the channel there, and its
+    // sign-in, with it: a gap like any other, which a strict emit fails on
+    val runtime = runtimeBrs + "\n" + shimsBrs + enumShimsBrs + collectionShimsBrs + codecShimsBrs + bytesShimsBrs
+    todos ++= RokuEmitter.doubled(List(sceneBrs, program, runtime)).map(names => "unsupported: functions of one name on a " +
+      "Roku, which tells no upper case from lower: " + names.mkString(", ") + " (give one of the two a name of its own)")
     val parts = RokuEmitter.split(appBrsHeader + program, RokuEmitter.partBytes)
     // a part from a larger build before this one would still be listed nowhere, but it would ship
     val components = outDir.resolve("components")
@@ -4740,7 +4748,7 @@ class RokuEmitter(
     parts.zipWithIndex.foreach { case (code, i) => write("components/" + RokuEmitter.partName(i), code) }
     write("components/AppScene.xml", sceneXml.replace(RokuEmitter.appScript(0),
       parts.indices.map(RokuEmitter.appScript).mkString("\n  ")))
-    write("components/ScalaRuntime.brs", runtimeBrs + "\n" + shimsBrs + enumShimsBrs + collectionShimsBrs + codecShimsBrs + bytesShimsBrs)
+    write("components/ScalaRuntime.brs", runtime)
   }
 
   // Facade access is emitted as `ga.<Module>.<member>` (see the Select case).
@@ -8910,6 +8918,12 @@ object RokuEmitter {
       }
       out.toString
     }
+
+  /** The functions of `scripts`, which one component loads together, that have one name to BrightScript, which reads names
+    * in any case: each such name as each of them is written. */
+  def doubled(scripts: List[String]): List[List[String]] =
+    scripts.flatMap(s => "(?im)^[ \\t]*(?:function|sub)[ \\t]+([a-z_][a-z0-9_]*)[ \\t]*\\(".r.findAllMatchIn(s).map(_.group(1)))
+      .groupBy(_.toLowerCase).toList.sortBy(_._1).collect { case (_, names) if names.size > 1 => names }
 
   /** The program's files: `App.brs`, then `App2.brs`, `App3.brs` and on. */
   def partName(i: Int): String = if (i == 0) "App.brs" else "App" + (i + 1) + ".brs"
