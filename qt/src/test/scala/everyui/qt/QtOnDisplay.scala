@@ -44,9 +44,10 @@ object QtOnDisplay {
     * With `scratch` its environment is built from nothing (PATH, HOME, LANG and what is given here), none of the spec's
     * own reaching it (QtCallSpec: no bus, sound server or device of the person's). How the Wayland compositor is lost is
     * `loss` (QtDisplaySpec): "stop" stops it; "restart" runs KWin behind kwin_wayland_wrapper, as Plasma does,
-    * and kills KWin (-9), which the wrapper starts again on the same socket; "stand-in" kills it and puts on its socket
-    * a stand-in that takes each connection and shuts it, as a compositor going away as the app reconnects. On "restart"
-    * KWin has a bus of its own, and `compositor` runs beside the app (as `alongside`, after it) given the app's log, that
+    * and kills KWin (-9), which the wrapper starts again on the same socket; "slow" the same, KWin away for 12 seconds, the
+    * wrapper held meanwhile (a driver that lets the screens go late); "stand-in" kills it and puts on its socket
+    * a stand-in that takes each connection and shuts it, as a compositor going away as the app reconnects. On the two with it
+    * started again KWin has a bus of its own, and `compositor` runs beside the app (as `alongside`, after it) given the app's log, that
     * bus's address (for `capture`) and the loss, which it makes itself, when it likes. With `ending`, the app is given
     * that many seconds of waiting from the line it logs with `endsFrom` in it, whatever `seconds` left it: the bound on
     * its end timed from where it should end (QtDisplaySpec: from its display going), not from its start. With `wm`, on X, i3 manages
@@ -62,13 +63,15 @@ object QtOnDisplay {
           loss: String = "stop", compositor: (File, String, () => Unit) => Unit = (_, _, _) => (),
           ending: Int = 0, endsFrom: String = "", wm: Boolean = false, timed: String = ""): Ran = {
     dir.mkdirs()
+    // (KWin behind the wrapper, which starts it again)
+    val again = loss == "restart" || loss == "slow"
     // (short: the lock's socket is in it, and a socket's path is at most 108 bytes; a lock and a socket, nothing more, and
     // on Wayland the compositor's)
     val runtime = java.nio.file.Files.createTempDirectory("eui-rt").toFile
     java.nio.file.Files.setPosixFilePermissions(runtime.toPath, java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"))
     val mark = "everyui-kwin-" + System.nanoTime()
-    val bus = if (wayland && loss == "restart") Some(dbus(runtime)) else None
-    val (display, server) = if (wayland) kwin(runtime, scale, dir, loss == "restart", mark, bus.map(_._1)) else xvfb()
+    val bus = if (wayland && again) Some(dbus(runtime)) else None
+    val (display, server) = if (wayland) kwin(runtime, scale, dir, again, mark, bus.map(_._1)) else xvfb()
     val manager = if (!wm || wayland) None else
       try Some(i3(display, dir))
       catch {
@@ -80,6 +83,14 @@ object QtOnDisplay {
     var standIn: Option[Process] = None
     def loseServer(): Unit = loss match {
       case "restart" => stop(holding(mark).filter(p => cmdline(p).startsWith("/usr/bin/kwin_wayland\u0000")))
+      case "slow" =>
+        // (the wrapper holds the socket as it stands still, and starts KWin again as it goes on)
+        def signal(which: String): Unit = new ProcessBuilder("kill", which, server.pid().toString).start().waitFor()
+        signal("-STOP")
+        try {
+          stop(holding(mark).filter(p => cmdline(p).startsWith("/usr/bin/kwin_wayland\u0000")))
+          Thread.sleep(12000L)
+        } finally signal("-CONT")
       case "stand-in" =>
         val socket = new File(runtime, display)
         socket.delete()

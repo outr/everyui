@@ -19,7 +19,7 @@ object WebDrive extends RapidApp {
     val screenshot = args.lift(2)
     val seconds = args.lift(3).flatMap(_.toIntOption).getOrElse(2)
     Profiles.around(RoboBrowser.withBrowser(RoboBrowserConfig(
-      browserConfig = BrowserConfig(noSandbox = true),
+      browserConfig = BrowserConfig(noSandbox = true, extraArgs = List("--disable-extensions")),
       tabSelector = TabSelector.FirstPage,
       virtualDisplay = Some(VirtualDisplayConfig(width = 1920, height = 1080))
     )) { browser =>

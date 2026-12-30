@@ -150,17 +150,69 @@ class QtDisplaySpec extends AnyWordSpec with Matchers {
     }
   }
 
+  "An app with a web page in it" should {
+    QtOnDisplay.renderers.foreach { renderer =>
+      s"come through its compositor away for longer than a restart takes, its page drawn again ($renderer)" in {
+        // KWin 27 s away (NVIDIA's driver holding the dead one's screens, 2026-12-30): the layer waited ten and ended
+        // the app. Here 12 s; the demo's guest paints magenta over a third of the window, as KWin shows it before and after
+        val dir = SpecTarget("everyui-qt-display-spec").getAbsoluteFile
+        val seen = new File(dir, "seen-slow-" + renderer)
+        seen.delete()
+        var shots = List.empty[Double]
+        // the part of what KWin shows of the window that is the guest's magenta (red and blue full, no green, either way round)
+        def magenta(bus: String): Double = QtOnDisplay.capture(bus).map { s =>
+          val all = s.length / 4
+          (0 until all).count(i => (s(i * 4) & 0xff) > 225 && (s(i * 4 + 1) & 0xff) < 40 && (s(i * 4 + 2) & 0xff) > 225)
+            .toDouble / all
+        }.getOrElse(0.0)
+        def drawn(bus: String): Double = {
+          var part = 0.0
+          Progress.patiently(60.0) {
+            part = magenta(bus)
+            part > 0.05
+          }
+          part
+        }
+        val (x, y) = AirspaceDemo.press("Show")
+        val (ran, left) = lost("slow-" + renderer, renderer, "until:airspace up;point:" + x + ":" + y +
+          ";until:airspace guest ready:90;log:up;await:" + seen.getPath + ":180;log:alive;quit", stop = false,
+          wayland = true, reconnect = true, loss = "slow", demo = Seq("--demo=airspace", "--size=900x640"),
+          compositor = (log, bus, away) => {
+            def said(line: String): Boolean = log.isFile &&
+              new String(java.nio.file.Files.readAllBytes(log.toPath), "UTF-8").contains(line)
+            Progress.patiently(120.0)(said("[walk] log:up"))
+            val before = drawn(bus)
+            away()
+            Progress.patiently(60.0)(said("the Wayland compositor went and another is there"))
+            shots = List(before, drawn(bus))
+            seen.getParentFile.mkdirs()
+            seen.createNewFile()
+          })
+        withClue(ran.lines.takeRight(20).mkString("\n") + "\n") {
+          ran.code shouldBe 0
+          ran.lines.exists(_.contains("[walk] log:alive")) shouldBe true
+          withClue("the guest's part of the window as KWin shows it, before and after: " + shots + " ") {
+            shots.length shouldBe 2
+            shots.foreach(_ should be > 0.05)
+            shots(1) shouldBe shots.head +- 0.02
+          }
+          left shouldBe Nil
+        }
+      }
+    }
+  }
+
   /** The example on a display of its own, drawn by `renderer`, walked by `walk`, its window system lost where `stop`
     * once the walk has logged `up` (on Wayland by `loss`: QtOnDisplay.run), asked to reconnect where `reconnect`, and
     * what hs_err files it left (the JVM's, in its working directory: the spec's own). */
   private def lost(name: String, renderer: String, walk: String, stop: Boolean, wayland: Boolean,
-                   reconnect: Boolean = false, loss: String = "stop",
+                   reconnect: Boolean = false, loss: String = "stop", demo: Seq[String] = Seq("--size=400x300"),
                    compositor: (File, String, () => Unit) => Unit = (_, _, _) => ()): (QtOnDisplay.Ran, List[String]) = {
     val began = System.currentTimeMillis()
     val dir = SpecTarget("everyui-qt-display-spec/" + name).getAbsoluteFile
     val env = if (reconnect) Map("QT_WAYLAND_RECONNECT" -> "1") else Map.empty[String, String]
-    val ran = QtOnDisplay.run(SpecApps.example, Seq("--size=400x300", "--assets=" + QtOnDisplay.assets), walk, "1", dir,
-      seconds = 120, renderer = renderer, env = _ => env, lose = if (stop) "[walk] log:up" else "", wayland = wayland,
+    val ran = QtOnDisplay.run(SpecApps.example, demo :+ ("--assets=" + QtOnDisplay.assets), walk, "1", dir,
+      seconds = if (loss == "slow") 300 else 120, renderer = renderer, env = _ => env, lose = if (stop) "[walk] log:up" else "", wayland = wayland,
       loss = loss, compositor = compositor, ending = 30, endsFrom = "[walk] log:up")
     val left = List(new File(".").getAbsoluteFile, dir).flatMap(d => Option(d.listFiles()).toList.flatten)
       .filter(f => f.getName.startsWith("hs_err_pid") && f.lastModified() >= began - 1000L).map(_.getPath)

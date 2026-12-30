@@ -50,7 +50,7 @@ object RingCheck {
     val shot = profile.resolve("rings.png")
     try {
       val query = "?demo=rings" + variant + (if (zoom != 1.0) "&zoom=" + zoom else "")
-      val p = new ProcessBuilder(chrome, "--headless=new", "--disable-gpu", "--no-sandbox", "--mute-audio",
+      val p = new ProcessBuilder(chrome, "--headless=new", "--disable-gpu", "--no-sandbox", "--mute-audio", "--disable-extensions",
         "--hide-scrollbars", "--user-data-dir=" + profile, "--force-device-scale-factor=" + ratio, "--window-size=900,400",
         "--virtual-time-budget=6000", "--screenshot=" + shot, page + query)
         .redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start()

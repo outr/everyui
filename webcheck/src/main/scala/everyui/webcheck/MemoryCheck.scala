@@ -78,7 +78,7 @@ object MemoryCheck extends RapidApp {
     val update = args.contains("--update")
     val only = args.collectFirst { case a if a.startsWith("--only=") => a.stripPrefix("--only=") }
     Profiles.around(RoboBrowser.withBrowser(RoboBrowserConfig(
-      browserConfig = BrowserConfig(noSandbox = true, extraArgs = List("--mute-audio", "--window-size=1920,1080")),
+      browserConfig = BrowserConfig(noSandbox = true, extraArgs = List("--mute-audio", "--disable-extensions", "--window-size=1920,1080")),
       tabSelector = TabSelector.FirstPage
     )) { browser =>
       for {

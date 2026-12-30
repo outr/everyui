@@ -240,7 +240,9 @@ object DevTools {
     val major = majorOf(binary)
     val port = { val s = new ServerSocket(0); try s.getLocalPort finally s.close() }
     val profile = Files.createTempDirectory("everyui-chrome-")
-    val flags = List("--remote-debugging-port=" + port, "--user-data-dir=" + profile, "--no-first-run",
+    // (no extensions: a desktop's own, named for every profile in Chrome's system directory, came to each new one, and
+    // Plasma's started its host, which crashed with no display of its own to reach, a crash report each)
+    val flags = List("--remote-debugging-port=" + port, "--user-data-dir=" + profile, "--no-first-run", "--disable-extensions",
       "--no-default-browser-check", "--password-store=basic", "--no-sandbox", "--mute-audio",
       "--disable-background-timer-throttling", "--disable-renderer-backgrounding", "--window-size=1920,1080",
       "--window-position=0,0") ++

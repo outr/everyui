@@ -160,7 +160,7 @@ web_build() {
 
 web_frame() {
   local page="file://$ROOT/web/out-js/index.html?freeze=$FREEZE"
-  local chrome=("$CHROME" --headless=new --disable-gpu --no-sandbox --force-device-scale-factor=1
+  local chrome=("$CHROME" --headless=new --disable-gpu --disable-extensions --no-sandbox --force-device-scale-factor=1
     --virtual-time-budget=3000)
   # The page lays out in the window minus 87px of browser UI, but a screenshot is taken at the full window size, and
   # the page re-lays out to that before it is captured. So the frame is logged from a 1920x1167 window (a 1080px
@@ -173,7 +173,7 @@ web_frame() {
 
 # web_hidden: what is made or changed in a hidden panel has its size when the panel shows (HiddenDemo)
 web_hidden() {
-  "$CHROME" --headless=new --disable-gpu --no-sandbox --force-device-scale-factor=1 --virtual-time-budget=4000 \
+  "$CHROME" --headless=new --disable-gpu --disable-extensions --no-sandbox --force-device-scale-factor=1 --virtual-time-budget=4000 \
     --window-size=1440,900 --enable-logging=stderr --v=0 --dump-dom "file://$ROOT/web/out-js/index.html?demo=hidden" \
     > /dev/null 2> "$LOGS/web-hidden-console.log"
   grep -o "\[ui\] hidden[^\"]*" "$LOGS/web-hidden-console.log"

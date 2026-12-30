@@ -3383,7 +3383,7 @@ one line that chooses it.
   an event filter on the application looks at Qt's calls posted to its Wayland display before they run (its reconnect
   among them), and where Qt's own connection has failed (its wl_display from the Wayland platform's native interface,
   called by name: the JVM's natives build against Qt 6.4, which has no QWaylandApplication) or a connection of the
-  layer's own (libwayland-client by `dlsym`) has heard the compositor go, it connects and waits up to ten seconds for
+  layer's own (libwayland-client by `dlsym`) has heard the compositor go, it connects and waits up to two minutes for
   a compositor offering `wl_compositor` (one restarting behind the wrapper's socket takes the connection as it
   starts). One there, it says so and Qt reconnects (that connection the next watch; the watch alone was a moment late
   now and then, KWin closing its sockets one by one as it died, one stand-in run in ten); none, the process ends as on
@@ -3395,7 +3395,15 @@ one line that chooses it.
   for ever (nvidia's egl-wayland2, `drmSyncobjTimelineWait` under `eglSwapBuffers`, explicit sync), holding the lock
   Qt's reconnect needs to let EGL go (`QWaylandIntegration::reset`). The quick renderer's windows now ask for Qt
   Quick's own default, an interval of 1 (`EuiQuickWindow`): the render thread is paced by the compositor (60 frames a
-  second there), meant to wait in its swap, and no longer hands the compositor every buffer; raster's windows keep 0. The program's
+  second there), meant to wait in its swap, and no longer hands the compositor every buffer; raster's windows keep 0.
+  The wait was ten seconds until 0.1.148: KWin went on a desktop with NVIDIA's driver, which held its screens for
+  six waits of three seconds ("Flip event timeout", once a screen and again), so the next KWin answered after 27 s, and
+  the app and its tray had ended (their exit held by the driver as long). Nothing is lost by a longer one: with the
+  socket held a compositor is on its way, and with nobody holding it the connection is refused at once.
+  Under raster a web page's view then stayed empty where its page does not change: its picture went with the window's
+  GPU context, and Chromium gives a new one for a change alone. Each embed's view is hidden and shown again, the keys
+  left where they were, once Qt has told it that its context is lost (`WindowChangeInternal`, at the window's first flush
+  after the reconnect: a picture made sooner goes with the old context); quick makes its pages' items again itself. The program's
   shutdown hooks do not run (they did not before: C's exit runs none of the JVM's, and on Scala Native Qt's statics
   went first). QtOnDisplay no longer passes the spec's QT_WAYLAND_RECONNECT on (a spec asks for it). QtDisplaySpec
   (both editions, both renderers): the X server stopped under the app, and the connection shut under a round trip of

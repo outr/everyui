@@ -11033,7 +11033,10 @@ hs_err. Qt's Wayland platform ends the same way by itself where the compositor g
 Where Qt is asked to reconnect (`QT_WAYLAND_RECONNECT=1`, which Plasma sets for every app), an EveryUI app outlives
 KWin restarting or crashing, as other Qt apps do: its windows come back on the new KWin and draw. Qt's reconnect
 trusts whatever answers on the socket and crashes where that compositor is itself going away, so the layer first
-waits (up to 10 s) for a compositor that offers what Qt needs; where none comes, the app ends as on X, saying so, 255.
+waits for a compositor that offers what Qt needs: up to 2 minutes while something holds the socket for the next one, as
+Plasma does (0.1.148; 10 s before), and not at all where nothing does. The app stands still meanwhile, then goes on with
+its windows and all it held; where none comes, it ends as on X, saying so, 255. (NVIDIA's driver has kept a KWin away
+for 27 s.)
 Shutdown hooks do not run where the app ends so, so an app must not count on one to save what matters.
 
 The floor is checked in containers of the distributions themselves (podman, no Qt on the host but its own): the

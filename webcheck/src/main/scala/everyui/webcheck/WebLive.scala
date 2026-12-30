@@ -25,7 +25,7 @@ object WebLive extends RapidApp {
     val screenshot = args.lift(2)
     val earlier = args.lift(3)   // a second before the last one, for the motion check
     Profiles.around(RoboBrowser.withBrowser(RoboBrowserConfig(
-      browserConfig = BrowserConfig(noSandbox = true),
+      browserConfig = BrowserConfig(noSandbox = true, extraArgs = List("--disable-extensions")),
       tabSelector = TabSelector.FirstPage,
       virtualDisplay = Some(VirtualDisplayConfig(width = 1920, height = 1080))
     )) { browser =>

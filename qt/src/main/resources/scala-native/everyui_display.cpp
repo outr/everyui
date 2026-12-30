@@ -20,10 +20,16 @@
 // QWaylandDisplay::reconnect, with Qt alone as well), or waits for ever on one that never answers. So where Qt is asked
 // to reconnect, the layer looks first: a connection of its own watches the compositor, and once it has gone, before Qt
 // acts on what it posted itself to reconnect, the layer connects and waits for a compositor that offers wl_compositor
-// (up to ten seconds, a KWin restarting). One there, Qt reconnects; none, the process ends as on X.
+// (a KWin restarting). One there, Qt reconnects; none, the process ends as on X. Where nobody holds the socket (the
+// session ended) that is at once. Where somebody does (kwin_wayland_wrapper, which starts KWin again) one is on its way,
+// and the wait is as long as it may take: 27 s, where NVIDIA's driver held the dead KWin's screens for six waits of its
+// own of 3 s (2026-12-30: "Flip event timeout", and Qt's other programs, which wait for ever, lived through it).
 #include "everyui_display.h"
 
-#include <QGuiApplication>
+#include <QApplication>
+#include <QPointer>
+#include <QTimer>
+#include <QWidget>
 #include <atomic>
 #include <chrono>
 #include <cstdint>
@@ -142,6 +148,9 @@ struct Wl {
   }
 };
 
+// how long a compositor whose socket is held, and which has yet to answer, is waited for
+constexpr double ReconnectSeconds = 120.0;
+
 Wl wl;
 void *watch = nullptr;   // the layer's own connection to the compositor Qt is on, which hears it go
 
@@ -206,6 +215,36 @@ void *qtConnectionFailed() {
   return display && wl.error(display) != 0 ? display : nullptr;
 }
 
+// Under raster an embed's view (a web page, named by its `euiEmbed`) draws what it was last given with the window's GPU
+// context, which went with the compositor, and a page that does not change gives nothing new: its place stayed empty.
+// Hidden and shown again it makes both anew, the keys left where they were. Not before Qt has found the context lost, at
+// the window's next flush, and told the views that drew with it (WindowChangeInternal): a picture made sooner went with
+// the old context. (Quick's pages are items, made again by it.)
+QList<QPointer<QWidget>> lostEmbeds;   // those in view as Qt reconnected, till their context is found lost
+
+void embedsLost() {
+  lostEmbeds.clear();
+  const auto all = QApplication::allWidgets();
+  for (QWidget *w : all)
+    if (w->property("euiEmbed").isValid() && w->isVisible()) lostEmbeds << w;
+}
+
+void contextChanged(QWidget *view) {
+  for (int i = 0; i < lostEmbeds.size(); i++) {
+    QPointer<QWidget> embed = lostEmbeds[i];
+    if (!embed || (embed != view && !embed->isAncestorOf(view))) continue;
+    lostEmbeds.removeAt(i);
+    QTimer::singleShot(0, embed, [embed] {   // (once the view has taken it in)
+      if (!embed->isVisible()) return;
+      QPointer<QWidget> keys = QApplication::focusWidget();
+      embed->hide();
+      if (embed) embed->show();
+      if (keys && QApplication::focusWidget() != keys) keys->setFocus(Qt::OtherFocusReason);
+    });
+    return;
+  }
+}
+
 void *probed = nullptr;   // Qt's failed connection a compositor was found for already (Qt has yet to reconnect)
 
 // Qt's own calls posted to its Wayland display (its reconnect among them), looked at before they run: where Qt's
@@ -213,15 +252,19 @@ void *probed = nullptr;   // Qt's failed connection a compositor was found for a
 class ReconnectGuard : public QObject {
 public:
   bool eventFilter(QObject *o, QEvent *e) override {
+    if (!lostEmbeds.isEmpty() && e->type() == QEvent::WindowChangeInternal && o->isWidgetType())
+      contextChanged(static_cast<QWidget *>(o));
     if (e->type() != QEvent::MetaCall || !watch || strncmp(o->metaObject()->className(), "QtWaylandClient::", 17) != 0)
       return false;
     void *failed = qtConnectionFailed();
     if (watchLost() || (failed && failed != probed)) {
       probed = failed;
       wl.disconnect(watch);
-      watch = compositor(10.0);
-      if (!watch) gone("the Wayland compositor went, and none came back within 10 s for Qt to reconnect to");
+      fprintf(stderr, "[everyui] the Wayland compositor went: another is waited for\n");
+      watch = compositor(ReconnectSeconds);
+      if (!watch) gone("the Wayland compositor went, and none came back for Qt to reconnect to");
       fprintf(stderr, "[everyui] the Wayland compositor went and another is there: Qt reconnects\n");
+      embedsLost();
     }
     return false;
   }
