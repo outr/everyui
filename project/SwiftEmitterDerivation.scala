@@ -70,11 +70,15 @@ object SwiftEmitterDerivation {
       val m = decl.matcher(read(f))
       Iterator.continually(m).takeWhile(_.find()).filter(_.group(1) == null).map(_.group(2)).toList
     }.distinct.sorted
+    val numbered = Pattern.compile("""(?m)^let rtFixedNames: \[String\] = \[(.*)\]$""")
+    val fixed = runtime.map(f => numbered.matcher(read(f))).find(_.find()).map(_.group(1))
+      .getOrElse(sys.error("the Swift runtime has no `let rtFixedNames: [String] = [...]` on one line"))
     val lines = names.grouped(8).map(_.map("\"" + _ + "\"").mkString("    ", ", ", ",")).mkString("\n")
     val src = "package everyui.compiler\n\n" +
       "/** Generated from the Swift runtime by project/SwiftEmitterDerivation.scala: what it declares for the\n" +
       "  * emitted Swift to name. */\nobject SwiftRuntimeNames {\n  val all: Set[String] = Set(\n" + lines +
-      "\n  )\n}\n"
+      "\n  )\n  /** The names the runtime numbers itself (rtFixedNames), first in every program's. */\n" +
+      s"  val fixed: Seq[String] = Seq($fixed)\n}\n"
     out.getParentFile.mkdirs()
     Files.write(out.toPath, src.getBytes(StandardCharsets.UTF_8))
     out

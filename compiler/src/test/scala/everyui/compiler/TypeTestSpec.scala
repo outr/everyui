@@ -96,7 +96,7 @@ class TypeTestSpec extends AnyWordSpec with Matchers {
       roku should include("RtTypeIs(x,\"i\")")
       roku should include("(RtIsA(x,\"|Episode|\")orRtIsA(x,\"|Badge|\"))")
       swift should include("RtTypeIs(x,V.vStr(\"s\"))")
-      swift should include("(RtIsA(x,V.vStr(\"|Episode|\"))||RtIsA(x,V.vStr(\"|Badge|\")))")
+      swift should include("((RtIsA(x,V.vStr(\"|Episode|\"))).rtTrue||(RtIsA(x,V.vStr(\"|Badge|\"))).rtTrue)")
     }
     "check a downcast to a program's class, and take an upcast as it is" in {
       roku should include("RtCast(x,\"|Pane|\")")

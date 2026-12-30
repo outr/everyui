@@ -77,8 +77,8 @@ class ShortCircuitSpec extends AnyWordSpec with Matchers {
       val notGuard = either.indexWhere(_.startsWith("ifnot_v"))
       notGuard should be >= 0
       either.indexWhere(_.contains("Probe_find(")) should be > notGuard
-      swift should include("if(try_v")
-      swift should include("if!(try_v")
+      swift should include("iftry_v")
+      swift should include("iftry!_v")
     }
     "write a plain one inline as before" in {
       roku should include("return(aandb)")

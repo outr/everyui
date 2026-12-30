@@ -172,7 +172,7 @@ class CapturedVarSpec extends AnyWordSpec with Matchers with BeforeAndAfterAll {
     }
     "be boxed alike for a Roku and for Swift" in {
       val rokuBoxed = boxed(read(roku._2, ".brs"), """^([A-Za-z_][A-Za-z0-9_]*) ?= ?\{ v: \1 \}$""".r)
-      val swiftBoxed = boxed(read(swift._2, ".swift"), """^([A-Za-z_][A-Za-z0-9_]*) = rtObj\(\["v": \1\]\)$""".r)
+      val swiftBoxed = boxed(read(swift._2, ".swift"), """^([A-Za-z_][A-Za-z0-9_]*) = rtMake\(rtShape\d+, \1\)$""".r)
       // every var of the program is captured, one box each, the lazy val's too: a local lazy val's initialiser is a
       // thunk worked out when it is first read (LocalLazyClassSpec)
       rokuBoxed.size shouldBe 15

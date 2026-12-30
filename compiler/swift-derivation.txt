@@ -1818,7 +1818,7 @@ class SwiftEmitter(
         case dd @ DefDef(name, pcs, _, Some(rhs))
             if userMember(dd.symbol) && name != "<init>" && !name.endsWith("_=") && keepMember(dd.symbol) =>
           val ps = termParams(pcs)
-          out.append(s"func ${base}_${memberName(dd.symbol, name)}(${ps.map(p => s"_ $p: V").mkString(", ")}) throws -> V {\n")
+          out.append(s"func ${base}_${memberName(dd.symbol, name)}(${ps.map(p => s"_ $p: V").mkString(", ")}) throws -> V {${kindsOf(dd)}\n")
           out.append(emitMethodBody(dd.symbol, rhs, true)).append("\n")
           out.append(s"  return $NULL\n}\n\n")
         case vd @ ValDef(name, _, Some(rhs)) if userMember(vd.symbol) && modelModuleOf(vd.symbol).isEmpty && liveLazy(vd.symbol) =>
@@ -1922,7 +1922,7 @@ class SwiftEmitter(
       cd.body.foreach {
         case dd @ DefDef(name, pcs, ret, Some(rhs)) if emittableMethod(dd) =>
           val ps = "_ this: V" :: termParams(pcs).map(p => s"_ $p: V")
-          out.append(s"func ${cn}_${memberName(dd.symbol, name)}(${ps.mkString(", ")}) throws -> V {\n")
+          out.append(s"func ${cn}_${memberName(dd.symbol, name)}(${ps.mkString(", ")}) throws -> V {${kindsOf(dd)}\n")
           val wantRet = !(ret.tpe =:= TypeRepr.of[Unit])
           out.append(emitMethodBody(dd.symbol, rhs, wantRet)).append("\n")
           out.append(s"  return $NULL\n")
@@ -2005,7 +2005,7 @@ class SwiftEmitter(
       cd.body.foreach {
         case dd: DefDef if emittableMethod(dd) =>
           val ps = "_ this: V" :: termParams(dd.paramss).map(p => s"_ $p: V")
-          sb.append(s"func ${modelImplName(dd.symbol)}(${ps.mkString(", ")}) throws -> V {\n")
+          sb.append(s"func ${modelImplName(dd.symbol)}(${ps.mkString(", ")}) throws -> V {${kindsOf(dd)}\n")
           val wantRet = !(dd.returnTpt.tpe =:= TypeRepr.of[Unit])
           sb.append(emitMethodBody(dd.symbol, dd.rhs.get, wantRet)).append("\n")
           sb.append(s"  return $NULL\n}\n\n")
@@ -2276,6 +2276,18 @@ class SwiftEmitter(
 @@ old
     val Packed = 30
 @@ new
+    /** Which of a method's parameters are numbers or truths, and whether what it gives is, for SwiftNumbers. */
+    def kindsOf(dd: DefDef): String = {
+      def kind(t: TypeRepr): Option[SwiftNumbers.Kind] = {
+        val is = t.widen.dealias
+        if (is =:= TypeRepr.of[Int] || is =:= TypeRepr.of[Long]) Some(SwiftNumbers.Kind.I)
+        else if (is =:= TypeRepr.of[Double]) Some(SwiftNumbers.Kind.D)
+        else if (is =:= TypeRepr.of[Boolean]) Some(SwiftNumbers.Kind.B)
+        else None
+      }
+      val params = dd.paramss.collect { case c: TermParamClause => c }.flatMap(_.params)
+      SwiftNumbers.notes(params.flatMap(p => kind(p.tpt.tpe).map(brLocal(p.name) -> _)), kind(dd.returnTpt.tpe))
+    }
     // Swift takes any number of parameters: nothing is packed
     val Packed = 1000000
 @@ old
@@ -2550,14 +2562,15 @@ class SwiftEmitter(
   def writeOutput(): Unit = {
     val declared = declareLocals(out.toString + "\n// ── defunctionalised closures ──\n" + closures.toString)
     checkNames(declared)
-    val code = declared + wideSlots(declared)
+    val code = SwiftNames(SwiftRuntimeNames.fixed)(new SwiftNumbers()(declared + wideSlots(declared)))
     split(code, SwiftEmitter.PartBytes).zipWithIndex.foreach { (part, i) =>
       write(SwiftEmitter.partName(i), SwiftEmitter.header + part)
     }
   }
 
   /** `rtFn` for a method of more than the ten parameters the runtime's overloads take (a constructor's defaults
-    * helper, a wide case class's `copy`): one overload per such arity, written beside the program. */
+    * helper, a wide case class's `copy`), and the call of one: one overload of each per such arity, written beside the
+    * program. */
   private def wideSlots(code: String): String = {
     val arity = """(?m)^func ([A-Za-z_][A-Za-z0-9_]*)\(([^)]*)\)""".r.findAllMatchIn(code)
       .map(m => m.group(1) -> m.group(2).split(",").count(_.trim.nonEmpty)).toMap
@@ -2566,7 +2579,10 @@ class SwiftEmitter(
     wide.map { n =>
       val args = (0 until n).map(i => s"rtArg(a, $i)").grouped(8).map(_.mkString(", ")).mkString(",\n        ")
       s"\nfunc rtFn(_ f: @escaping (${List.fill(n)("V").mkString(", ")}) throws -> V) -> V {\n" +
-        s"    .vFn(Fn { a in\n      try f($args)\n    })\n}\n"
+        s"    .vFn(Fn { a in\n      try f($args)\n    })\n}\n" +
+        s"extension V {\n  func callAsFunction(${(0 until n).map(i => s"_ p$i: V").mkString(", ")}) throws -> V {\n" +
+        s"    if case .vFn(let f) = self { return try f.call([${(0 until n).map(i => s"p$i").mkString(", ")}]) }\n" +
+        "    throw rtNotAFunction(self)\n  }\n}\n"
     }.mkString
   }
 

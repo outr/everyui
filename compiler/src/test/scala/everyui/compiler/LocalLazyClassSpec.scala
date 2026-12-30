@@ -145,7 +145,7 @@ class LocalLazyClassSpec extends AnyWordSpec with Matchers with BeforeAndAfterAl
       // each local lazy val a box, read through RtLazy
       val rokuBoxes = """(?m)^\s*([A-Za-z_][A-Za-z0-9_]*) ?= ?\{ v: invalid, ?done: false, ?th: invalid \}$""".r
         .findAllMatchIn(brs).map(_.group(1)).toList.sorted
-      val swiftBoxes = """(?m)^\s*([A-Za-z_][A-Za-z0-9_]*) = rtObj\(\["v": V\.vNull, "done": V\.vBool\(false\), "th": V\.vNull\]\)$""".r
+      val swiftBoxes = """(?m)^\s*([A-Za-z_][A-Za-z0-9_]*) = rtMake\(rtShape\d+, V\.vNull, V\.vBool\(false\), V\.vNull\)$""".r
         .findAllMatchIn(sw).map(_.group(1)).toList.sorted
       rokuBoxes.size shouldBe 11
       swiftBoxes shouldBe rokuBoxes

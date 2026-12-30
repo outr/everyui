@@ -1036,6 +1036,29 @@ laid out at a 1920x1080 viewport matches the shared golden (41 components,
 own 402x874 — where the TV layout simply overflows the screen (the header runs
 under the status bar), as expected until there is a phone layout.
 
+**What the emitted Swift costs, and where it went (2026-12-30).** Two small programs (a search over numbers, a tree of
+ten million nodes) ran 9 and 12 times slower than Scala Native's builds of them. An object was a dictionary from its
+fields' names, so each field read hashed a word, and each instance was given its class's every method, made anew: some
+thirty functions for a `Var`. Three changes, none asking anything of an app but to be built again:
+
+- **Names are numbers, and a class holds what its instances have alike** (`SwiftNames`, the emitter's last pass; `Obj`,
+  `Shape`, `Cls` in ScalaRuntime.swift). `this["fire"]` is `this[Name(41)]`; an object's fields are in slots, its shape
+  (the fields' names in the order they were written, shared by all objects written so) saying which is where; the
+  class's name, tag, field names and methods are its `Cls`'s, made once. An instance's own field comes before its
+  class's of that name. Data whose names are not the code's (JSON, a map by its keys) keeps a dictionary (`bag`), so no
+  shape is made for it.
+- **A call makes no array of its arguments** (`Fn.Code`, `callAsFunction`), where the method takes as many as it is given.
+- **Numbers and truths are Swift's own inside a function** (`SwiftNumbers`): a local only ever given whole numbers is an
+  `Int`, a condition a `Bool`. The emitter says which parameters and results are numbers in Scala; the rest is worked
+  out from what each local is given, and whatever is not certain, or stands in a line of a form the pass does not know,
+  stays a `V`. A parameter keeps `V` as its type, so slots, closures and callers are as they were.
+
+The runtime's own storage is not checked for overlapping access (`@exclusivity(unchecked)`), which was a third of what
+was left. On an M1 Pro, `swiftc -O` as apps are built, before and after: reactify's suite 0.55 s and 0.13 s for 300 runs,
+11 MB and 4 MB; the tree (200,000 nodes) 1.45 s and 0.45 s, 103 MB and 43 MB; the search 3.58 s and 1.02 s.
+Not taken: `-wmo`, which gave little more after this, and took more than eight minutes on one core and 5 GB for the
+example app, two minutes in parts. What is left is mostly reference counting, and lists, whose numbers are each a `V`.
+
 ### Deployment size, AnimationExample, as it stands
 
 | platform | what ships | size |
