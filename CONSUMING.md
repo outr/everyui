@@ -11613,6 +11613,10 @@ either way. What scales the view from outside is not counted, so in a `ZoomCanva
 `view.smooth := canvas.view().scale < 2.0`. A Roku and the JavaFX desktop smooth
 always: neither has a way to draw a picture otherwise.
 
+**A drag begun on a picture (0.1.147).** On the web a drag that starts on an `ImageView` is the app's, every move and the
+release, as on every other platform: the browser no longer takes it to carry the picture off. A right click on it still
+has the browser's own "Save image as…".
+
 **A picture out of sight.** An `ImageView` out of sight lets its decoded picture go and draws it again as it comes
 back, its `image` remembered either way: one in a tab not shown, in a group hidden by another maximized or set aside
 (`TabGroups`), or in a card scrolled out of a `ScrollContainer`'s view off the web, which draws them again as the

@@ -2808,6 +2808,9 @@ object Nodes {
     el.src = uri
     // decoration until the app says what it shows (`ImageView.alt`): a picture with no alt at all is read out by its file name
     el.setAttribute("alt", "")
+    // a drag begun on it is the app's: the browser took an `<img>`'s for its own (to carry the picture off), and the app
+    // heard one move of it and never the release
+    el.setAttribute("draggable", "false")
     el.style.position = "absolute"
     el.style.left = "0px"
     el.style.top = "0px"

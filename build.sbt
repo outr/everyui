@@ -2457,7 +2457,8 @@ lazy val switchPage = (project in file("webcheck/switch-page"))
 // Chrome with its fake camera and microphone, LiveKit's client beside it as sbt-everyui's everyuiWebGuests lays it out:
 //   sbt callPage/callCheck          fails where a device is named wrong (CallDevicesCheck) or a dialog's Return or
 //                                   Escape presses the wrong button (DialogReturnCheck), or ScaleControl's − or + is no
-//                                   step (ScaleClickCheck), or a call encrypted end to end does not seal, open
+//                                   step (ScaleClickCheck), or a drag begun on a picture is taken by the browser
+//                                   (PictureDragCheck, 0.1.147), or a call encrypted end to end does not seal, open
 //                                   with the same key, refuse another's or hide a sender in the clear, against a
 //                                   LiveKit server of its own where there is one (CallEncryptionCheck, 0.1.99), or a
 //                                   right click on a link in a transcript gives the wrong menu (LinkMenuCheck, 0.1.100), or a
@@ -2498,7 +2499,7 @@ lazy val callPage = (project in file("webcheck/call-page"))
       val conv = fileConverter.value
       val cp = (webcheck / Runtime / fullClasspath).value.map(e => conv.toPath(e.data).toAbsolutePath.toString)
       val root = (ThisBuild / baseDirectory).value
-      val failed = Seq("CallDevicesCheck", "DialogReturnCheck", "ScaleClickCheck", "CallEncryptionCheck",
+      val failed = Seq("CallDevicesCheck", "DialogReturnCheck", "ScaleClickCheck", "PictureDragCheck", "CallEncryptionCheck",
         "LinkMenuCheck", "PassageCheck", "TimeWheelCheck", "FrameFocusCheck").filter { check =>
         val command = Seq(sys.props("java.home") + "/bin/java") ++ forkedJvm ++ Seq("-cp",
           cp.mkString(java.io.File.pathSeparator), "everyui.webcheck." + check, page.getAbsolutePath)
