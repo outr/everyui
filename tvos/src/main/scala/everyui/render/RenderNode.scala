@@ -461,6 +461,8 @@ class RenderNode(val sg: SGNode) {
   /** Whether its picture moves, where it has more than one frame (a GIF, an animated PNG or WebP): stopped, it stays at
     * the frame it has come to, and goes on from there. Nothing moves until told to. */
   def setImagePlaying(on: Boolean): Unit = uiSetImagePlaying(sg, on)
+  /** Whether its picture is smoothed as it is drawn larger than it is, or each of its pixels a square. */
+  def setImageSmooth(on: Boolean): Unit = uiSetImageSmooth(sg, on)
   /** `f` told as the picture given is known to move, and false as another takes its place; told at once what is known. */
   def hearImageMoves(f: Boolean => Unit): Unit = uiHearImageMoves(sg, f)
   /** The picture in one colour (`"#rrggbb"`), its transparency kept, or as it is for `""`. */

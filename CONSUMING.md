@@ -11607,6 +11607,12 @@ default). A view the app sizes itself, such as an avatar or a picture fitted to 
 (`sizedByPicture @= false`) and keeps its size whatever picture comes. `Avatar`, `ImageViewer`, `AttachmentChip` and
 `ImageView(source, height)` do so.
 
+**A picture's own pixels (0.1.146).** A picture drawn larger than it is is smoothed. `view.smooth @= false` draws each of its
+pixels as a sharp square, for looking at them one by one or for pixel art. One in a box smaller than itself is smoothed
+either way. What scales the view from outside is not counted, so in a `ZoomCanvas` follow its zoom:
+`view.smooth := canvas.view().scale < 2.0`. A Roku and the JavaFX desktop smooth
+always: neither has a way to draw a picture otherwise.
+
 **A picture out of sight.** An `ImageView` out of sight lets its decoded picture go and draws it again as it comes
 back, its `image` remembered either way: one in a tab not shown, in a group hidden by another maximized or set aside
 (`TabGroups`), or in a card scrolled out of a `ScrollContainer`'s view off the web, which draws them again as the

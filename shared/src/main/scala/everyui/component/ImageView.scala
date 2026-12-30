@@ -215,6 +215,21 @@ class ImageView(node: RenderNode = Nodes.image("", 0.0, 0.0)) extends Component(
   lazy val tint: Prop[Option[everyui.Color]] =
     own(new Prop[Option[everyui.Color]](None, t => node.setTint(t.map(c => c.toHex).getOrElse(""))))
 
+  /** Whether a picture drawn larger than it is, is smoothed: on, as a photo should be. Off, each of its pixels is a sharp
+    * square, for looking at them one by one or for pixel art. One drawn in a box smaller than itself is smoothed either
+    * way. The box is what counts, not what the view is in: inside a `ZoomCanvas` that scales it, turn it off only once
+    * the canvas is past the picture's own size. A Roku and the JavaFX desktop smooth always.
+    * {{{
+    *   picture.smooth := canvas.view().scale < 2.0
+    * }}} */
+  lazy val smooth: Var[Boolean] = {
+    val v = own(Var(true))
+    val drawn = own(Var(true))
+    drawn.attach(on => node.setImageSmooth(on))
+    drawn := v() || size.width() < image().width || size.height() < image().height
+    v
+  }
+
   /** The picture at `source` (a site-absolute path, a relative path to the app's own file, an address with a scheme,
     * as `Image(source)` takes) shown once it has loaded, and asked for again by itself where it fails (`PictureLoad`:
     * after a wait that grows, as the network comes back, as the app comes back to the front), never once it has

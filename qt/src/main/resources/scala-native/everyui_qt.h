@@ -87,6 +87,7 @@ struct Node {
   QByteArray svg;   // an SVG picture's document, drawn at the node's size rather than scaled
   bool moves = false;     // it has more than one frame this Qt can play (EUI_IMAGE_MOVES)
   bool playing = false;   // and is to play them while it is seen (EUI_IMAGE_PLAYING)
+  bool smooth = true;     // smoothed as it is drawn larger than it is (EUI_IMAGE_SMOOTH)
   // meaning
   QString role, label, description;
   int headingLevel = 0;

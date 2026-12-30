@@ -1201,6 +1201,9 @@ class RenderNode(val el: html.Element) {
   /** Whether its picture moves, where it is one that does: the browser plays each it is given and rests those out of
     * sight, so a node untold plays, and only stopping one makes anything (`MovingImage`). */
   def setImagePlaying(on: Boolean): Unit = if (moving != null || !on) mover.foreach(_.play(on))
+  /** Whether its picture is smoothed as it is drawn larger than it is, or each of its pixels a square. */
+  def setImageSmooth(on: Boolean): Unit =
+    if (on) el.style.removeProperty("image-rendering") else el.style.setProperty("image-rendering", "pixelated")
   /** `f` told whether its picture is one that moves, now and as that changes: read from its bytes once it has come. */
   def hearImageMoves(f: Boolean => Unit): Unit = mover.foreach(_.hear(f))
   // what stops its picture, or finds out whether it moves, made as either is first asked

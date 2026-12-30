@@ -36,6 +36,9 @@ class EchoStage(dir: File) {
     }
   }
 
+  /** What it said where it does not run. */
+  def why: String = read(log).trim
+
   // its runtime directory, short as a socket's path is
   private lazy val runtime: String =
     read(log).linesIterator.find(_.startsWith("stage ready ")).map(_.drop("stage ready ".length).trim).getOrElse("")

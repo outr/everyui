@@ -132,6 +132,7 @@ QSGNode *EuiItem::updatePaintNode(QSGNode *old, UpdatePaintNodeData *) {
     n->setCut(look.own, look.cut);
     n->setTreated(look.tint, look.darken, look.multiply, look.fadeAcross, look.fadeStart, look.fadeEnd);
     n->setSnapped(look.snapped);
+    n->setSmooth(look.smooth);
     drawn->appendChildNode(n);
   }
   // and what of it inverts what is under it, over all of it (an editor's caret, painted last)

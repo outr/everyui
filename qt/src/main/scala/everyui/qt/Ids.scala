@@ -116,6 +116,8 @@ object Ids {
   // a picture of more than one frame: whether it plays them, and, read, whether it has them
   final val ImagePlaying = 130
   final val ImageMoves = 131
+  // whether a picture is smoothed as it is drawn larger than it is
+  final val ImageSmooth = 132
 
   final val Down = 1
   final val Up = 2

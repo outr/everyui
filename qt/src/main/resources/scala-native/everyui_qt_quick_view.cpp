@@ -612,7 +612,9 @@ void QuickView::lookOf(Node &n, EuiItem &it) {
     // rounded corners
     const double dpr = quick->devicePixelRatio();
     const QSize want = (n.ownF.size() * dpr).toSize();
-    const QString from = QString("%1 %2 %3x%4").arg(n.pixmap.cacheKey()).arg(qHash(n.svg)).arg(want.width()).arg(want.height());
+    // (its own pixels where they are many fewer, or not smoothed: the GPU stretches them)
+    const QSize made = n.svg.isEmpty() ? pictureAt(want, n.pixmap.size(), n.smooth) : want;
+    const QString from = QString("%1 %2 %3x%4").arg(n.pixmap.cacheKey()).arg(qHash(n.svg)).arg(made.width()).arg(made.height());
     if (from != it.contentMadeFrom || it.remake || (it.made.image.isNull() && !it.made.sent)) {
       QImage img;
       if (!want.isEmpty()) {
@@ -621,7 +623,7 @@ void QuickView::lookOf(Node &n, EuiItem &it) {
           img.fill(Qt::transparent);
           QPainter ip(&img);
           QSvgRenderer(n.svg).render(&ip, QRectF(QPointF(0, 0), QSizeF(want)));
-        } else img = n.pixmap.toImage().scaled(want, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+        } else img = n.pixmap.toImage().scaled(made, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
       }
       it.made = {img, QRectF(), ++pictures};
       it.contentMadeFrom = from;
@@ -629,6 +631,7 @@ void QuickView::lookOf(Node &n, EuiItem &it) {
     l.content = it.made;
     l.content.at = QRectF(QPointF(0, 0), n.ownF.size());
     l.cut = n.radius > 0 ? z * n.radius : -1;
+    l.smooth = n.smooth;
   } else if ((n.kind == EUI_VIDEO || n.kind == EUI_AUDIO) && media) {
     // a video's frame, a texture of its own each frame (DESIGN.md: "Embeds on Quick"): fitted in its box, or covering
     // it, cut to it, as raster's player paints it

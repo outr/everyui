@@ -21,7 +21,7 @@ class QtEchoSpec extends AnyWordSpec with Matchers {
     val dir = CallSpecs.fresh(SpecTarget("everyui-qt-echo-spec/" + name))
     val stage = new EchoStage(new File(dir, "stage"))
     try {
-      assume(stage.available, "no PipeWire, WirePlumber or pipewire-pulse: " + new File(dir, "stage").getPath)
+      assume(stage.available, "no PipeWire, WirePlumber or pipewire-pulse: " + stage.why)
       val voice = EchoStage.voice(new File(dir, "voice.wav"), 7, 90.0, 160.0, -20.0)
       val person = EchoStage.voice(new File(dir, "person.wav"), 11, 170.0, 290.0, -26.0)
       stage.ask("room speakers").trim shouldBe ""

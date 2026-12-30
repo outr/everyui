@@ -169,6 +169,10 @@ class SGNode
 @native object uiSetImagePlaying {
   def apply(node: SGNode, on: Boolean): Unit = native.value
 }
+/** Whether the node's picture is smoothed as it is drawn larger than it is. */
+@native object uiSetImageSmooth {
+  def apply(node: SGNode, on: Boolean): Unit = native.value
+}
 /** `f` told whether the picture the node has moves: at once, and as another takes its place. */
 @native object uiHearImageMoves {
   def apply(node: SGNode, f: Boolean => Unit): Unit = native.value

@@ -1217,6 +1217,12 @@ class RenderNode(val fx: Node) {
     imagePlaying = on
     if (player != null && movesTold) player.play(on)
   }
+  /** Whether its picture is smoothed as it is drawn larger than it is, or each of its pixels a square: asked of JavaFX,
+    * which smooths it either way (its NGImageView leaves the flag unread). */
+  def setImageSmooth(on: Boolean): Unit = if (Hop.needed(this)) Hop(() => setImageSmooth(on)) else fx match {
+    case i: ImageView => i.setSmooth(on)
+    case _ => ()
+  }
   /** `f` told whether its picture is one that moves (a GIF of more than one frame): now, as one that does comes, and as
     * another is asked for in its place. */
   def hearImageMoves(f: Boolean => Unit): Unit = if (Hop.needed(this)) Hop(() => hearImageMoves(f)) else {

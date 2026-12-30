@@ -45,6 +45,7 @@ public:
     Picture content;
     Picture inverted;         // what of its content inverts what is under it (an editor's caret: RasterOp_NotDestination)
     bool snapped = false;     // the content made on the screen's pixels: words, a widget's paint
+    bool smooth = true;       // its picture smoothed as it is drawn larger than it is (EUI_IMAGE_SMOOTH)
     double cut = -1;          // the content cut to its own box, its corners rounded by this (below 0: not cut)
     QColor tint, multiply;
     double darken = 0, fadeStart = 0, fadeEnd = 0;

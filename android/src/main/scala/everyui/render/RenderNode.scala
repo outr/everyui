@@ -2135,6 +2135,11 @@ class RenderNode(made: View) {
     imagePlaying = on
     if (movingPlayer != null) movingPlayer.play(on)
   }
+  /** Whether its picture is smoothed as it is drawn larger than it is, or each of its pixels a square. */
+  def setImageSmooth(on: Boolean): Unit = if (Hop.needed(this)) Hop(() => setImageSmooth(on)) else view match {
+    case p: PictureView => p.smooth(on)
+    case _ => ()
+  }
   /** `f` told whether its picture is one that moves and Android plays (a GIF or a WebP, from Android 9): now, as one
     * that does comes, and as another is asked for in its place. */
   def hearImageMoves(f: Boolean => Unit): Unit = if (Hop.needed(this)) Hop(() => hearImageMoves(f)) else {

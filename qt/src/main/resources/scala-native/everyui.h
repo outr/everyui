@@ -71,7 +71,9 @@ enum eui_prop {
   EUI_CUT = 120, EUI_ELIDED, EUI_DRAWN_WIDTH, EUI_DRAWN_HEIGHT,
   // a picture of more than one frame (an animated GIF, a WebP): whether it plays them while it is seen (a flag; off, it
   // keeps the one it shows), and, read only, whether it has them (a flag)
-  EUI_IMAGE_PLAYING = 130, EUI_IMAGE_MOVES
+  EUI_IMAGE_PLAYING = 130, EUI_IMAGE_MOVES,
+  // whether a picture is smoothed as it is drawn larger than it is (a flag; off, each of its pixels is a square)
+  EUI_IMAGE_SMOOTH = 132
 };
 
 enum eui_event {

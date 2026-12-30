@@ -29,6 +29,8 @@ public:
   void setTreated(const QColor &tint, double darken, const QColor &multiply, int fadeAcross, double fadeStart, double fadeEnd);
   // each corner put on the screen's nearest whole pixel: a picture made on the screen's pixels
   void setSnapped(bool snapped);
+  // its pixels smoothed as it is drawn larger than it is, or each a square
+  void setSmooth(bool smooth);
   // drawn as an inversion of what is under it, its alpha how far (a widget's raster op, RasterOp_NotDestination: an
   // editor's caret, as QTextLayout::drawCursor paints it), rather than over it
   void setInverts(bool inverts);

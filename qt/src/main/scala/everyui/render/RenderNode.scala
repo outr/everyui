@@ -468,6 +468,8 @@ class RenderNode(val sg: Long, val kind: Int) {
     * the layer itself while the node is seen, each frame decoded off the thread that draws at the size it is drawn; off,
     * it keeps the frame it shows, and goes on from there. */
   def setImagePlaying(on: Boolean): Unit = flag(Ids.ImagePlaying, on)
+  /** Whether its picture is smoothed as it is drawn larger than it is, or each of its pixels a square. */
+  def setImageSmooth(on: Boolean): Unit = flag(Ids.ImageSmooth, on)
   /** `f` told whether the picture drawn has more than one frame to play: at once, then as that changes. */
   def hearImageMoves(f: Boolean => Unit): Unit = {
     Host.onNodeEvent(sg, Ids.PictureMoves, (moves, _, _) => f(moves != 0.0))

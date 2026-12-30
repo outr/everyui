@@ -805,6 +805,12 @@ func uiSetImagePlaying(_ node: V, _ on: V) -> V {
     return .vNull
 }
 
+/// Whether the view's picture is smoothed as it is drawn larger than it is, or each of its pixels a square.
+func uiSetImageSmooth(_ node: V, _ on: V) -> V {
+    view(node)?.layer.magnificationFilter = rtB(on) ? .linear : .nearest
+    return .vNull
+}
+
 /// A picture decoded: its image (none where only its size was read), its natural size in pixels, the longer side in
 /// pixels it was decoded at, whether that is the most it is ever decoded at (its whole size, or Pictures.largest),
 /// an SVG's text, to draw it again larger, and the frames of one that moves, whose image is its first.

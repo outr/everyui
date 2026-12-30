@@ -556,6 +556,8 @@ class RenderNode(val sg: SGNode) {
   def imageComing(): Boolean = false
   /** Whether its picture moves: a Roku's Poster draws an animated picture's first frame, or none of it. */
   def setImagePlaying(on: Boolean): Unit = ()
+  /** A Poster is always smoothed. */
+  def setImageSmooth(on: Boolean): Unit = ()
   /** `f` told whether its picture is one that moves: never here. */
   def hearImageMoves(f: Boolean => Unit): Unit = f(false)
   /** The picture in one colour, its transparency kept (a Poster's blend colour on a white picture), or as it is. */

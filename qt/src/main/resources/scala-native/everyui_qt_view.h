@@ -110,6 +110,15 @@ EUI_SHARED extern QuickCounts quickCounts;
 // a move the quick window makes where a drag is let go, for the enter and leave it held back alone: no widget hears it
 EUI_SHARED extern bool releaseMove;
 
+// The pixels a picture of `own` is made at to be drawn on `want` of the screen's: scaled to them once, unless they are
+// many more than it has, or it is not to be smoothed. Its own are drawn stretched then (a photo of 4700 a side at its
+// full size on a screen of twice the pixels is 88 MB, and scaled up beforehand was 350)
+inline QSize pictureAt(QSize want, QSize own, bool smooth) {
+  if (!smooth && want.width() >= own.width() && want.height() >= own.height()) return own;
+  if (qint64(want.width()) * want.height() <= 1 << 20) return want;
+  return want.boundedTo(own);
+}
+
 inline void viewTouched(uint64_t id) {
   if (view && id)
     if (View *v = viewOf(id)) v->touched(id);

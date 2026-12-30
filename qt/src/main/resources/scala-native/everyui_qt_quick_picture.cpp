@@ -182,6 +182,13 @@ void EuiPictureNode::setSnapped(bool snapped) {
   markDirty(DirtyMaterial);
 }
 
+void EuiPictureNode::setSmooth(bool smooth) {
+  const auto filtering = smooth ? QSGTexture::Linear : QSGTexture::Nearest;
+  if (!material.texture || material.texture->filtering() == filtering) return;
+  material.texture->setFiltering(filtering);
+  markDirty(DirtyMaterial);
+}
+
 void EuiPictureNode::setInverts(bool inverts) {
   if (material.inverts == inverts) return;
   material.inverts = inverts;

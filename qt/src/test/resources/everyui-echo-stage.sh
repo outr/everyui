@@ -104,8 +104,16 @@ for i in $(seq 200); do pw-metadata 2> /dev/null | grep -q '"default" metadata' 
 [ -S "$run/pulse/native" ] || fail "no pipewire-pulse"
 device speakers Audio/Sink FL,FR 1000
 device mic Audio/Source/Virtual MONO 1000
-for i in $(seq 200); do pw-metadata | grep -q default.audio.sink && pw-metadata | grep -q default.audio.source && break; sleep 0.05; done
-pw-metadata | grep -q default.audio.source || fail "no session manager"
+# (each seen once is there: pw-metadata, asked again, may go before the session manager has answered it, and say none)
+sink= source=
+for i in $(seq 200); do
+  told=$(pw-metadata)
+  case $told in *default.audio.sink*) sink=1 ;; esac
+  case $told in *default.audio.source*) source=1 ;; esac
+  [ -n "$sink" ] && [ -n "$source" ] && break
+  sleep 0.05
+done
+[ -n "$source" ] || fail "no session manager"
 echo "stage ready $run"
 n=1
 while kill -0 $pw 2> /dev/null; do

@@ -893,6 +893,14 @@ std::vector<QRect> dirtyIn(QPainter *p, QWidget *w) {
   return parts;
 }
 
+// whether it is, or holds, a picture drawn with its pixels as squares (EUI_IMAGE_SMOOTH)
+bool unsmoothed(const Node &n) {
+  if (n.kind == EUI_IMAGE) return !n.smooth;
+  for (uint64_t c : n.children)
+    if (Node *k = node(c); k && k->visible && unsmoothed(*k)) return true;
+  return false;
+}
+
 // a node's pixels tinted, darkened, multiplied, faded at its edges and blurred, as it asks (an image drawn at `ratio`, its
 // widget's corner `at` in it)
 QPixmap treated(const Node &n, QPixmap px, QPointF at = QPointF()) {
@@ -1062,7 +1070,8 @@ private:
       // about its own box's middle, as the web and JavaFX turn it: not its widget's, which stands on whole pixels and holds
       // what spills from it too
       QPointF c = n.ownF.center();
-      p->setRenderHint(QPainter::SmoothPixmapTransform);
+      // (what holds a picture's pixels as squares, made larger, keeps them so)
+      p->setRenderHint(QPainter::SmoothPixmapTransform, rotationOf(n) != 0 || k.x() <= 1 || !unsmoothed(n));
       p->translate(c);
       p->rotate(rotationOf(n) * 180.0 / M_PI);
       p->scale(k.x(), k.y());
@@ -1483,7 +1492,8 @@ protected:
     Node *n = node(idOf(this));
     if (!n || (n->pixmap.isNull() && n->svg.isEmpty())) return;
     QSize want = (n->ownF.size() * devicePixelRatioF()).toSize();   // its own box, its fraction drawn too
-    if (scaled.size() != want) {   // drawn at its size once: an SVG from its document, sharp; a raster smoothly scaled
+    const QSize made = n->svg.isEmpty() ? pictureAt(want, n->pixmap.size(), n->smooth) : want;
+    if (scaled.size() != made) {   // drawn at its size once: an SVG from its document, sharp; a raster smoothly scaled
       picturesScaled++;
       if (!n->svg.isEmpty()) {
         QImage img(want, QImage::Format_ARGB32_Premultiplied);
@@ -1492,8 +1502,9 @@ protected:
         QSvgRenderer(n->svg).render(&ip, QRectF(QPointF(0, 0), QSizeF(want)));
         ip.end();
         scaled = QPixmap::fromImage(img);
-      } else scaled = n->pixmap.scaled(want, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
-      scaled.setDevicePixelRatio(devicePixelRatioF());
+      } else scaled = n->pixmap.scaled(made, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+      // (its own pixels are the picture's, not copied to say so)
+      if (made == want) scaled.setDevicePixelRatio(devicePixelRatioF());
     }
     QPainter p(this);
     p.setOpacity(paintOpacity(*n));
@@ -1503,8 +1514,9 @@ protected:
       clip.addRoundedRect(n->ownF, Z(n->radius), Z(n->radius));
       p.setClipPath(clip);
     }
-    p.setRenderHint(QPainter::SmoothPixmapTransform);
-    p.drawPixmap(n->ownF.topLeft(), scaled);
+    p.setRenderHint(QPainter::SmoothPixmapTransform, n->smooth);
+    if (made == want) p.drawPixmap(n->ownF.topLeft(), scaled);
+    else p.drawPixmap(n->ownF, scaled, QRectF(scaled.rect()));
   }
 };
 
@@ -2364,10 +2376,14 @@ double ratioAt(uint64_t id) {
   Node *n = node(id);
   return n ? n->widget->devicePixelRatioF() : 1.0;
 }
-// the screen's pixels a picture is drawn at: its own box's, as both renderers scale it to
+// the pixels a moving picture's frames are made at: its own box's on the screen, as both renderers scale a picture to,
+// or its own (pictureAt)
 QSize drawnPixels(uint64_t id) {
   Node *n = node(id);
-  return n ? (n->ownF.size() * ratioAt(id)).toSize() : QSize();
+  if (!n) return QSize();
+  const QSize want = (n->ownF.size() * ratioAt(id)).toSize();
+  const auto f = films.value(id);
+  return f && !f->natural.isEmpty() ? pictureAt(want, f->natural, n->smooth) : want;
 }
 
 // what the films hold, in kB: the frame each shows and the next, their readers' canvases, and the encoded bytes of
@@ -5328,6 +5344,12 @@ void eui_set_i32(uint64_t id, int32_t prop, int32_t v) {
         a->setHorizontalScrollBarPolicy(n->wrap ? Qt::ScrollBarAlwaysOff : Qt::ScrollBarAsNeeded);
       }
       place(id);
+      break;
+    case EUI_IMAGE_SMOOTH:
+      if (n->kind == EUI_IMAGE && n->smooth != (v != 0)) {
+        n->smooth = v != 0;
+        n->widget->update();
+      }
       break;
     case EUI_FONT_WEIGHT: if (n->weight != v) { n->weight = v; restyle(id); } break;
     case EUI_ITALIC: if (n->italic != (v != 0)) { n->italic = v != 0; restyle(id); } break;
