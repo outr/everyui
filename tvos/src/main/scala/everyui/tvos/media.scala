@@ -121,3 +121,45 @@ import everyui.compiler.api.native
 @native object uiMediaRelease {
   def apply(node: SGNode): Unit = native.value
 }
+
+// ---- what AVPlayer plays for the node instead (swift/runtime/PlayRuntime.swift) ----
+
+/** The next source kept on the device once it plays. */
+@native object uiMediaCached {
+  def apply(node: SGNode, on: Boolean): Unit = native.value
+}
+/** Listened to for its spectrum from the next source on, telling `bands` as it is heard. */
+@native object uiMediaSpectrum {
+  def apply(node: SGNode, on: Boolean): Unit = native.value
+}
+@native object uiMediaBands {
+  def apply(node: SGNode): List[Double] = native.value
+}
+@native object uiMediaPlaysThrough {
+  def apply(node: SGNode): Boolean = native.value
+}
+/** Whether what plays can have its listening aids, which are VLC's. */
+@native object uiMediaAidsReach {
+  def apply(node: SGNode): Boolean = native.value
+}
+/** The words on the screen where they are handed over, told by `cues`, and the same as AppleCues reads them. */
+@native object uiMediaCues {
+  def apply(node: SGNode): String = native.value
+}
+@native object uiMediaCueList {
+  def apply(node: SGNode): List[String] = native.value
+}
+/** Whether it is in a corner of the screen, or on its way there. */
+@native object uiMediaCornered {
+  def apply(node: SGNode): Boolean = native.value
+}
+@native object uiCorners {
+  def apply(): Boolean = native.value
+}
+@native object uiToCorner {
+  def apply(): Boolean = native.value
+}
+/** `found` told the kind, name, id and address of each media server that answered, in turn. */
+@native object uiFindMediaServers {
+  def apply(seconds: Double, found: List[String] => Unit): Unit = native.value
+}

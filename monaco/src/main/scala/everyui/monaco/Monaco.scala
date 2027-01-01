@@ -16,7 +16,7 @@ import scala.concurrent.ExecutionContext
   *   code.ready.foreach(_ => code.revealLineInCenter(40))
   * }}}
   *
-  * Where the editor runs: in the app's own page on the web, and in a web view of its own on Android and the desktop
+  * Where the editor runs: in the app's own page on the web, and in a web view of its own on Android, an iPhone, an iPad and the desktop
   * (everyui.component.Embed), from the files of `site`. Where no web engine can run it (a Roku, an Apple TV) it shows
   * its text read-only (everyui.kit.CodeView).
   *
@@ -28,7 +28,8 @@ object Monaco {
   val version: String = "0.57.0"
 
   /** Where the editor's files are: served next to the app's page on the web (`everyui-monaco/<version>/`, relative to
-    * it, or a whole address), read from the classpath on the desktop, and from the APK's assets on Android. */
+    * it, or a whole address), read from the classpath on the desktop, from the APK's assets on Android, and from the app's bundle
+    * on an iPhone and an iPad. */
   var site: EmbedSite = EmbedSite("monaco", "everyui-monaco/" + version, "host.html",
     List("bridge/monaco_bridge.js?v=ide-1"),
     warm = List("require.js", "vs/editor/editor.main.css", "bridge/everyui-monaco.css", "vs/editor/editor.main.js"))

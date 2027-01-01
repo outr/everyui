@@ -20,12 +20,9 @@ final class RootViewController: UIViewController {
         view.addSubview(root)
         UI.root = root
         #if os(iOS)
-        // an iPad's trackpad or mouse: its hover (enter, leave, moves) and its scrolling (two fingers, a wheel)
+        // an iPad's trackpad or mouse: its hover (enter, leave, moves), and its scrolling and its shape (PointerDesk)
         view.addGestureRecognizer(UIHoverGestureRecognizer(target: self, action: #selector(hovered(_:))))
-        let scroll = UIPanGestureRecognizer(target: self, action: #selector(scrolled(_:)))
-        scroll.allowedScrollTypesMask = .all
-        scroll.allowedTouchTypes = []
-        view.addGestureRecognizer(scroll)
+        PointerDesk.shared.install(view)
         #elseif os(tvOS)
         // a finger moved over the remote's touch surface (RemoteSwipe), which tvOS tells as touches and never as presses:
         // its own focus engine alone makes moves of them, and the app has none of its views in that
@@ -116,19 +113,26 @@ final class RootViewController: UIViewController {
     }
 
     @objc func hovered(_ hover: UIHoverGestureRecognizer) {
+        UI.modifiers = heldNow(hover.modifierFlags)
         switch hover.state {
         case .began, .changed: uiHover(hover.location(in: UI.root))
         default: uiHover(nil)
         }
     }
 
-    private var scrolledBy = CGPoint.zero
+    /// The app's shortcuts, which iPadOS lists while Command is held down, and one of them run by it (Shortcuts).
+    override var keyCommands: [UIKeyCommand]? {
+        presentedViewController == nil ? Shortcuts.all(#selector(commanded(_:))) : nil
+    }
 
-    @objc func scrolled(_ pan: UIPanGestureRecognizer) {
-        if pan.state == .began { scrolledBy = .zero }
-        let by = pan.translation(in: UI.root)
-        uiWheel(pan.location(in: UI.root), -(by.x - scrolledBy.x), -(by.y - scrolledBy.y))
-        scrolledBy = by
+    @objc func commanded(_ command: UIKeyCommand) { Shortcuts.ran(command) }
+
+    /// VoiceOver's two fingers drawn back and forth: Escape, which closes a dialog or goes back.
+    override func accessibilityPerformEscape() -> Bool {
+        UI.modifiers = (false, false, false, false)
+        let taken = uiKey("Escape", true)
+        uiKey("Escape", false)
+        return taken
     }
     #endif
 

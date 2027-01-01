@@ -2,7 +2,7 @@ package everyui.list
 
 import everyui.component.{Component, Container}
 import everyui.file.Files
-import everyui.event.{DragAxis, Flick, Key, KeyEvent, Modifiers, Pointer, PointerEvent, ScrollPress}
+import everyui.event.{DragAxis, Flick, Gliding, Key, KeyEvent, Modifiers, Pointer, PointerEvent, ScrollPress, Stretch}
 import everyui.i18n.Direction
 import everyui.render.Platform
 import everyui.i18n.Words
@@ -424,6 +424,15 @@ class VirtualList[T](val items: Var[Vector[T]], val keyOf: T => String, val labe
     scrollBy(d)
     offset() - was
   })
+  // the rows given past their ends as they are dragged, or flicked into one, where the platform's own lists do so (an
+  // iPhone's, an iPad's: `Stretch`), and how much further than the offset they are drawn
+  private val stretch: Option[Stretch] =
+    if (Stretch.on()) Some(new Stretch(() => size.height(), () => refresh(), v => flick.go(v))) else None
+  private def pulled: Double = if (stretch.isEmpty) 0.0 else stretch.get.pulled
+  stretch.foreach { s =>
+    flick.edge = v => s.hit(v)
+    Gliding.follow(node, flick, s)
+  }
   private var caught = false
 
   /** A flick still carrying the rows on stops where it is: the app scrolling them itself, its newest row brought into
@@ -849,7 +858,7 @@ class VirtualList[T](val items: Var[Vector[T]], val keyOf: T => String, val labe
   node.setTouchScrolls(true)
   event.pointer.down.attach { e =>
     // a finger put down on rows still gliding stops them, and is no tap on the row under it; any press stops them
-    caught = e.finger && flick.gliding
+    caught = e.finger && (flick.gliding || stretch.exists(_.springing))
     stopFling()
     // (a row that can be dragged is held a moment first, and scrolls only once the finger moves: see below)
     if (e.finger && e.button == PointerEvent.PrimaryButton && !dragsRow(e)) fingerScroll(e.x, e.y)
@@ -866,18 +875,19 @@ class VirtualList[T](val items: Var[Vector[T]], val keyOf: T => String, val labe
     val axis = new DragAxis(true)
     axis.down(pressX, pressY)
     flick.down(at)
+    stretch.foreach(_.hold())
     def moved(m: PointerEvent): Unit = {
       val was = axis.across
       axis.move(m.x, m.y)
       if (ScrollPress.beyond(pressX, pressY, m.x, m.y)) ScrollPress.scrolled()
       if (!axis.across) {
-        scrollBy(at - m.y)
+        dragBy(at - m.y)
         at = m.y
         flick.at(at)
       }
       else {
         if (!was) {
-          scrollBy(at - pressY)
+          dragBy(at - pressY)
           at = pressY
         }
         if (m.x != across) dragAcross @= across - m.x
@@ -888,8 +898,20 @@ class VirtualList[T](val items: Var[Vector[T]], val keyOf: T => String, val labe
     touched = true
     Pointers.track(moved, _ => {
       touched = false
-      if (!axis.across) flick.lift()
+      if (stretch.exists(_.pulled != 0.0)) stretch.foreach(_.release(if (axis.across) 0.0 else flick.thrown))
+      else if (!axis.across) flick.lift()
     })
+  }
+  // the rows dragged `by` on under a finger, and past an end by what they cannot go, where they give there
+  private def dragBy(by: Double): Unit = stretch match {
+    case None => scrollBy(by)
+    case Some(s) =>
+      val left = s.take(by)
+      if (left != 0.0) {
+        val to = offset() + left
+        scrollBy(left)
+        if (furthest > 0.5) s.more(if (to < 0.0) to else if (to > furthest) to - furthest else 0.0)
+      }
   }
   thumb.event.pointer.down.attach(e => if (e.button == PointerEvent.PrimaryButton) {
     e.consume()
@@ -1063,7 +1085,7 @@ class VirtualList[T](val items: Var[Vector[T]], val keyOf: T => String, val labe
       val start = if (i < 0) listLook.inset else placed.get(i).map(_.editStart).getOrElse(listLook.inset)
       dropLine.position.left @= ListRow.along(start, math.max(0.0, width - start - listLook.editAfter), width)
       dropLine.size.width @= math.max(0.0, width - start - listLook.editAfter)
-      dropLine.position.top @= y - offset() - 1.0
+      dropLine.position.top @= y - offset() - pulled - 1.0
       dropLine.visible @= true
     case _ => dropLine.visible @= false
   }
@@ -1536,7 +1558,7 @@ class VirtualList[T](val items: Var[Vector[T]], val keyOf: T => String, val labe
               row.drop @= dropHover().filter(_.target.contains(key)).map(_.position)
             if (sizedSource) VirtualList.sized(row.size.height, heightAt(at))
             else if (!ownHeights) VirtualList.sized(row.size.height, rowHeight)
-            VirtualList.placed(row.position.top, top(at) - offset())
+            VirtualList.placed(row.position.top, top(at) - offset() - pulled)
             if (row.restState != null) everyui.component.Activity.hide(row, everyui.component.RestCause.Hidden, false)
             VirtualList.flag(row.visible, true)
           }
@@ -1564,12 +1586,13 @@ class VirtualList[T](val items: Var[Vector[T]], val keyOf: T => String, val labe
     loadingView().foreach(_.visible @= blank)
     emptyView().foreach(_.visible @= count == 0 && !searching)
     val all = total
-    VirtualList.flag(thumb.visible, !blank && all > height + 0.5)
+    // (not where the platform marks where the rows are itself: `RenderNode.setScrolled`)
+    VirtualList.flag(thumb.visible, !blank && all > height + 0.5 && stretch.isEmpty)
     val length = math.max(24.0, height * height / math.max(1.0, all))
     VirtualList.sized(thumb.size.height, length)
     VirtualList.placed(thumb.position.left, if (Direction.rtl()) 2.0 else width - 8.0)
     VirtualList.placed(thumb.position.top, if (furthest <= 0.0) 0.0 else offset() / furthest * (height - length))
-    node.setScrolled(offset(), furthest)
+    node.setScrolled(offset() + pulled, furthest)
   }
 
   // the rows beyond the view made one a frame while it is scrolled (see `place`): whether this frame has made its one,
@@ -1793,7 +1816,7 @@ class VirtualList[T](val items: Var[Vector[T]], val keyOf: T => String, val labe
     if (i < 0) f.visible @= false
     else {
       val start = placed.get(i).map(_.editStart).getOrElse(listLook.inset) - listLook.editBefore
-      val y = top(i) - offset()
+      val y = top(i) - offset() - pulled
       f.visible @= y + heightAt(i) > 0.0 && y < height
       f.position.left @= ListRow.along(start, width - start - listLook.editAfter, width)
       f.position.top @= y

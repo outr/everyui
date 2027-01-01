@@ -29,11 +29,13 @@ Between releases, `sbt publishLocal` in this repository publishes the working tr
 | `"com.outr" %% "everyui-monaco" % "0.1.0"` | Monaco as EveryUI components | Scala.js |
 | `"com.outr" %% "everyui-monaco-desktop" % "0.1.0"` | the same, over everyui-desktop's web view | JVM (desktop) |
 | `"com.outr" %% "everyui-monaco-android" % "0.1.0"` | the same, over everyui-android's web view | JVM (Android) |
+| `"com.outr" %% "everyui-monaco-tvos" % "0.1.0"` | the same on an iPhone and an iPad, over everyui-tvos's WebKit view, for the compiler | JVM (TASTy) |
 | `"com.outr" %% "everyui-monaco-qt" % "0.1.0"` | the same, over everyui-qt-web's Qt WebEngine | Scala Native (Linux) |
 | `"com.outr" %% "everyui-monaco-qt-jvm" % "0.1.0"` | the same, over everyui-qt-jvm-web's Qt WebEngine | JVM 22+ (Linux) |
 | `"com.outr" %% "everyui-terminal" % "0.1.0"` | a terminal (xterm.js) as an EveryUI component | Scala.js |
 | `"com.outr" %% "everyui-terminal-desktop" % "0.1.0"` | the same, over everyui-desktop's web view | JVM (desktop) |
 | `"com.outr" %% "everyui-terminal-android" % "0.1.0"` | the same, over everyui-android's web view | JVM (Android) |
+| `"com.outr" %% "everyui-terminal-tvos" % "0.1.0"` | the same on an iPhone and an iPad, over everyui-tvos's WebKit view, for the compiler | JVM (TASTy) |
 | `"com.outr" %% "everyui-terminal-qt" % "0.1.0"` | the same, over everyui-qt-web's Qt WebEngine | Scala Native (Linux) |
 | `"com.outr" %% "everyui-terminal-qt-jvm" % "0.1.0"` | the same, over everyui-qt-jvm-web's Qt WebEngine | JVM 22+ (Linux) |
 | `"com.outr" %% "everyui-compiler" % "0.1.0"` | Scala 3 TASTy to BrightScript and Swift, run by the plugin | JVM |
@@ -287,9 +289,9 @@ override def createUI(): Task[Unit] = Task(header()).flatMap(_ => Screen.turn(th
 
 ### When frames run
 
-On the web, the desktop and Android (`Frames.onDemand`) the screen manager's frame loop runs only while something
-needs it. A screen showing what it last heard asks the platform for no frames at all, so a dashboard left open for
-days, or a laptop on battery, spends nothing on it. On a Roku and an Apple TV every frame runs, as before.
+On the web, the desktop, Android and, from 0.2.3, Apple devices (`Frames.onDemand`) the screen manager's frame loop
+runs only while something needs it. A screen showing what it last heard asks the platform for no frames at all, so a dashboard left open for
+days, or a laptop or a phone on battery, spends nothing on it. On a Roku every frame runs, as before.
 
 The loop wakes by itself, on the platform's next frame (the same one on the web), for:
 
@@ -1778,7 +1780,7 @@ as one made for its showing; `keep = true` leaves it whole, to be put up again.
 
 A context menu over a link knows which link it is: right-click it, or hold a finger on it on Android, and the menu is
 handed the link whose letters were under the pointer, with all its words, on either line of one that wraps. On the
-web, JavaFX, Qt and Android; a Roku and an Apple TV have no pointer, and the menu key or OK held finds no link.
+web, JavaFX, Qt, Android, an iPhone and an iPad; a Roku and an Apple TV have no pointer, and the menu key or OK held finds no link.
 
 - **Hit test**: `RichText.linkAt(x, y)` and `MarkdownView.linkAt(x, y)`, in the component's own box, give an
   `Option[TextLink]`: `TextLink(href, text, title)`, its address, all its words (a link wrapped over lines, or drawn in
@@ -2489,6 +2491,15 @@ cancelled before it lands (`beforeinput`) and reported instead. An input method'
 the browser can't be stopped there, so it is reported whole as it ends. `Platform.richEditing` says whether a platform
 has a surface. The desktop and Android have none yet; there the editor edits the document's Markdown in a `TextArea`,
 read back as it changes, with the same commands. Read-only ranges and annotations come next.
+
+On an iPhone and an iPad (0.2.3) it is a `UITextView`, with nothing for the app to do: the system's corrections, its
+dictation, its Scribble and its input methods write in it, and its edit menu has Bold, Italic and Underline. A tap puts
+the caret where it falls and brings the keyboard up; the focus leaving the editor puts it away. On an iPad's keyboard
+Command is the primary modifier (Command+B), and Undo is the editor's however it is asked for (Command+Z, a shake, three
+fingers). What differs from the web: a suggestion with words after the caret on its line is drawn under its block rather
+than between them; words dragged inside the editor are not moved (out of it, and into it from another app, they are
+copied); the ground of chosen words is the system's, in the accent colour, and not `RichLook.selection`; and words
+copied from an app that puts only RTF on the pasteboard come in plain. An Apple TV has no surface.
 
 ### Drawing (`everyui.draw`)
 
@@ -3793,8 +3804,8 @@ scramble: links, headings, lists and tables keep their look; code blocks, code s
 are. Screen readers have the real words throughout (`Access` names words by their content, and the node is named with
 them while it is scrambled), and a selection made into words still scrambling settles them at once. With less motion
 asked for (`ReduceMotion`) the words show at once. It runs on the platform's frames only while it plays, and words
-taken apart as it plays are let go. The web, Android and the desktop (Qt and JavaFX) play it; a Roku and an Apple
-device show the words at once.
+taken apart as it plays are let go. The web, Android, the desktop (Qt and JavaFX) and, from 0.2.3, Apple devices play
+it; a Roku shows the words at once.
 
 ### Busy ring (`Avatar.busy`, `everyui.kit.BusyRing`)
 
@@ -4833,8 +4844,8 @@ either still open), in a link or in an address. A Backspace straight after a con
 typed, and that spot is not converted again, by more typing or by sending. Only what the person types is converted:
 what the app sets (`text`, `insert`, a queued message taken back to edit) never is, nor is a paste or what it put in
 (0.1.91: see A paste never converts, under Emoji in a field), and a remote never converts. While a phone's keyboard is
-still composing a word (Android, and the web between `compositionstart` and `compositionend`) nothing is converted
-until it commits it.
+still composing a word (Android, an iPhone and an iPad from 0.2.3, and the web between `compositionstart` and
+`compositionend`) nothing is converted until it commits it.
 The converter is one pure function every field shares, `Emoji.convertTyped(was, now, caret, last)`, which answers an
 `EmojiTyped` (the words, the caret, the `EmojiConversion` a Backspace takes back, the spots taken back) to hand to the
 next call; `Emoji.convertSent(text, last)` is the send, `Emoji.faces` the table.
@@ -4905,7 +4916,7 @@ composer.formatting @= true      // the toolbar above the field; its Aa button t
   `TextArea.emojiListed`. `ComposerState.enterSends` and `inBlock` feed `ComposerKeys.action`.
 - `MarkdownView` (and `MarkdownRuns`, `MarkdownHtml`, `MarkdownPlain`) draws `<u>…</u>` underlined, the one tag it
   takes as more than words; any other tag shows as written.
-- Where a platform has no rich editing (`Platform.richEditing()`: everywhere but the web, for now) the field is its
+- Where a platform has no rich editing (`Platform.richEditing()`: Android, the desktop and a television, for now) the field is its
   Markdown, written as Markdown, the toolbar and keys putting the marks around the chosen words; what is sent is the
   same.
 
@@ -4938,8 +4949,8 @@ Composer.draftActions.add(ActionProvider("held", q => q.held.toList.flatMap(h =>
 ### Files (`everyui.file`)
 
 Files from the person: the platform's own picker, on the web, the desktop, Android and, from 0.1.122, an iPhone and an
-iPad (`Files.pickable`), and files dragged onto a component from outside the app, on the web, the desktop and Android
-(`Files.droppable`). A Roku, an Apple TV and an Android TV have neither.
+iPad (`Files.pickable`), and files dragged onto a component from outside the app, on the web, the desktop, Android, an
+iPad and an iPhone (`Files.droppable`). A Roku, an Apple TV and an Android TV have neither.
 
 ```scala
 import everyui.file.Files
@@ -4953,7 +4964,7 @@ Files.dropTargetAt(board)(at => marker.moveTo(at))(drop => pin(drop.files, drop.
 
 `Files.dropTargetAt` gives where the files are, in the target's own coordinates (its top left corner 0, 0): `Some` point
 as they come and at each move while held, `None` once they go or land, and a `FileDrop` (the files and the point) as
-they land, on the web, the desktop, Android and Qt. `dropTarget` is the same heard as it was: true as the files come,
+they land, on the web, the desktop, Android, Qt, an iPad and an iPhone. `dropTarget` is the same heard as it was: true as the files come,
 false as they go or land, once each.
 
 A `PickedFile` has its name, size, type (the platform's, or by extension: `FileTypes.of`), a `Task` reading its bytes,
@@ -5031,6 +5042,11 @@ from a press.
   times a file's size and more in memory there. `Composer`'s attach button shows on them now, as it follows
   `Files.pickable`.
 
+**Dropped on an iPad or an iPhone.** Files dragged from another app beside it (Files, Photos, Mail), or from one left with
+the drag still held, land as a pick's do: copied into the app's temporary directory, a HEIC picture as a JPEG, and told once all
+are in, so a large one comes a while after it is let go. Words and links dragged are no drop. It asks no leave. Nothing is
+dragged out of an app, here or on any platform: a file leaves by `Files.save`.
+
 **Saving.** `Files.save(bytes, name, mime)` hands the person a file to keep, and `Files.saveUrl(url, name, mime)` what a
 URL answers with; `mime` is an `Option` (by the name's extension when None). Each answers a `Task[SaveResult]`:
 `Saved(name)`, `Cancelled` (the picker closed), or `SaveFailed(message)`.
@@ -5056,6 +5072,12 @@ if (Files.savable) Files.save(csv.getBytes("UTF-8"), "report.csv", Some("text/cs
 - **Desktop**: JavaFX's save dialog; `Saved` has the whole path. A URL is fetched straight into the file.
 - **Android**: the system's document creator (ACTION_CREATE_DOCUMENT), answered through the activity's result as a pick
   is; `Saved` has the document's name. A document that could not be written is deleted again. Not on an Android TV.
+- **iPhone, iPad**: the system's sheet (UIDocumentPickerViewController), where the person chooses a place in Files: on
+  the device, in iCloud, or in any app that keeps files there. It asks no leave and needs no key in the Info.plist. The sheet
+  takes a file that is there, so the bytes come first and the sheet after: a URL's and a stream's go to the app's temporary
+  directory as they come, never held whole, and where they fail no sheet opens. `Saved` has the file's name where it was
+  put, `Cancelled` is the sheet closed, and the app's own copy is deleted after either. Saves asked for together open
+  one after another.
 - **Roku, Apple TV**: `Files.savable` is false and a save answers `SaveFailed`.
 
 A relative URL is found against `Platform.origin()`.
@@ -5073,7 +5095,13 @@ which a private picture need not be: **A picture held in memory**, below.
   without). A `data:` address is no way to hand one a PDF: Chromium shows none at the top of a page.
 - **Android**: a file in the app's cache, deleted on release (and what a process that was killed left, as the app starts). A `WebView` is
   handed what the file holds (`loadDataWithBaseURL`), because a sandboxed page reads no file.
-- **Roku, Apple TV**: "", which shows nothing.
+- **iPhone, iPad, Apple TV**: a file in the app's temporary directory (`file://`), deleted on release, and what an
+  earlier run left as the app starts. An `ImageView`, a `VideoView` and an `AudioPlayer` read the file. A `WebView`, sandboxed or not,
+  reads it at an address of EveryUI's own (`everyui-page://source-<token>/`, answered in the app, with ranges for a sound
+  or a video) that no other page can guess: each source is an origin of its own, and can read no other source or file. HTML is read
+  as UTF-8. The bytes cost sixteen times their size in memory while they are in an `Array`, so play a large video from
+  its own address.
+- **Roku**: "", which shows nothing.
 
 ```scala
 val source = Files.source(html.getBytes("UTF-8"), "text/html")
@@ -5254,7 +5282,7 @@ line between paragraphs, "- " and "1. " items, the marks gone, a link as "words 
 tabs). A chat's Copy message (`MessageAction.copyText`) copies a message so; `MessageAction.copyMarkdownSource` is
 Copy as Markdown, the text as it was written, for an app to add to `Transcript.messageActions`.
 
-On the web, words selected across components that say what they are when copied (`Component.copyAs`: "p", "h2",
+On the web, the desktop, an iPhone and an iPad, words selected across components that say what they are when copied (`Component.copyAs`: "p", "h2",
 "ul", "li", "pre", "table", "td", … or "none" to be left out) copy the same way, with Ctrl or Cmd+C or the browser's
 Copy, rather than as the page's styled HTML: a Markdown view's blocks and a `DataTable`'s rows and cells say so, so a
 selection in a chat's messages pastes as its paragraphs, lists and tables, cut to the words selected.
@@ -5599,8 +5627,8 @@ own, so a sort chosen before the change is not carried over.)
   it applied. `Stored.get[T]` and `Stored.put[T]` read and write once. `Store.delete(space, key)` and
   `Store.clear(space)` forget (the next start is from the default).
 - `Store.put` writes on the calling thread where files are written synchronously (Android, the desktop), so a large
-  document written from the drawing thread holds up the frames. `Store.putOff` writes it on a thread that does not
-  draw and completes back on the one that does; until it completes a read may find the old document, so keep a key to
+  document written from the drawing thread holds up the frames (on Apple devices it is written beside it,
+  0.2.3). `Store.putOff` writes it on a thread that does not draw and completes back on the one that does; until it completes a read may find the old document, so keep a key to
   one or the other.
 - Codecs are given for `String`, `Int`, `Long`, `Double`, `Boolean` and `Option` of any of them. `Codec.named` covers
   one of a fixed set (`Codec.named(Sort.values.toList)(_.toString)`), and `Codec.from(encode, decode)` covers
@@ -5977,19 +6005,21 @@ What is measured (`Perf`), counted into buckets as it comes, never logged per ev
   the time from **frame to frame**, with the share **dropped**: a frame that missed at least one vsync of the display's
   own refresh, come one and a half refresh periods or more after the one before by the loop's own signal (Android's
   Choreographer, the web's animation frames, a Roku's render Timer), the refresh being the platform's where it says
-  (`Platform.refreshRate`: Android's display, the web's animation frames, a Roku's video mode where it names a rate),
-  else 40 ms, clear of a 30 Hz display's 33 (`QualityPolicy.dropMs`); a Roku TV drawing at 30 is not dropping its
-  every frame. The same line counts the drops of the step down;
+  (`Platform.refreshRate`: Android's display, the web's animation frames, an Apple device's as it gives the app its
+  frames, a Roku's video mode where it names a rate), else 40 ms, clear of a 30 Hz display's 33
+  (`QualityPolicy.dropMs`); a Roku TV drawing at 30 is not dropping its every frame. The same line counts the drops of the step down;
 - **what went wrong**: errors nothing caught (a frame that failed; a thread's uncaught exception on the desktop and
   Android, the window's `error` and `unhandledrejection` on the web; on a Roku what RtGuard reports, its execution
   timeouts and stack overflows among them), and stalls: a change of screen not done in `ScreenManager.stallSeconds`, or
   a turn a Roku cut off. A run with either is judged no longer from then on (`quality: no longer judged in this run,
   which had 1 error`): its frames are of whatever was left on the screen, not of how the device copes;
 - **the platform's frames** where it times them: Android's FrameMetrics (`Platform.frameTimings`, which now takes more
-  than one listener). The web's frames are its `requestAnimationFrame`s;
+  than one listener), and an Apple device's main thread, to each frame's handing on to be drawn (0.2.3). The web's frames
+  are its `requestAnimationFrame`s;
 - **memory**: a Roku's general memory level (`roDeviceInfo.GetGeneralMemoryLevel`: normal, low, critical) and the share
   of its limit in use (`roAppMemoryMonitor.GetMemoryLimitPercent`); Android's low-memory state and heap; Chrome's
-  script heap. Read once a window, not per frame;
+  script heap; an Apple device's footprint in what the app may use, low under a seventh left, critical under a twentieth
+  and for a minute after the system's warning (0.2.3). Read once a window, not per frame;
 - **the device** at launch (`Perf.device`, a `DeviceHint`): a Roku's model number, kind (TV or STB) and name, its
   graphics platform and the memory the channel may use; Android's model, OpenGL ES version, RAM, memory class, cores and
   `isLowRamDevice`; the web's `navigator.deviceMemory` and `hardwareConcurrency`; the desktop's system, heap and
@@ -6326,7 +6356,8 @@ and downloads the file otherwise. A status that is not a success saves nothing a
 - **Roku**: the worker takes the answer into a file in `tmp:` (a string would stop at the first NUL) and hands it back
   whole, as hex, so `bytes` are exact, but an `Array[Byte]` on a Roku is an array of numbers: keep it to small files.
   There is nowhere to save, so `HttpFiles.save` answers `SaveFailed` without a request.
-- **Apple TV**: `URLSession`'s data, whole; nowhere to save either.
+- **iPhone, iPad, Apple TV**: `URLSession`'s data, whole. An iPhone or an iPad makes the request first and then opens its
+  sheet; an Apple TV has nowhere to save.
 
 ## Servers held to a key (`Network.origins`, 0.1.121; on Apple devices, 0.1.128, their videos 0.1.129)
 
@@ -6487,7 +6518,8 @@ gives a **strong ETag**:
 - **An iPhone, an iPad and an Apple TV** (0.1.128): calls, sockets and pictures as above (`Network.pins` is true). Videos
   too since 0.1.129, by a [relay in the app](#a-video-on-a-pinned-origin-on-apple-devices-01129), where the app is built
   with VLCKit: `Network.pinsVideo` is true there, and false in an app without it, which plays nothing. Ask `pinsVideo`
-  before offering one. The rest of this is under [Apple devices](#pinned-origins-on-apple-devices), below.
+  before offering one. From 0.2.3 `Files.saveUrl`, a file kept by `Downloads` and what a page in a `WebView` downloads go by the
+  key too. The rest of this is under [Apple devices](#pinned-origins-on-apple-devices), below.
 - **Everywhere else** (the web, the desktop and a Roku) `Network.pins` is false, and what is asked of a pinned origin is refused rather than sent. A call
   fails with `PinUnsupported(origin)` ("… cannot be pinned here"), `Network.webSocket` throws it, a picture fails
   (`RefusedUnpinned`), a video is an `error` with that `refusal`, and its captions and thumbnails are left out. Files the
@@ -9899,7 +9931,10 @@ draws them: its White a light grey (#B0B0B0) and Bright white white; Uniform an 
 Extra small to Extra large as 0.69 to 1.40 of Medium. The edge colour is black. A setting left at Default is the
 device's own: White words, opaque, on Black, opaque, with no window. It is None where every one is at Default, the
 video's own look. A Roku says nothing when the style changes, only the mode, so each call reads it again: read it as a
-video starts, on `listen` and as the app comes back. The Apple TV, the web and the desktop answer None.
+video starts, on `listen` and as the app comes back. An iPhone, an iPad and an Apple TV read MediaAccessibility's
+(Settings, Accessibility, Subtitles and Captioning, Style; 0.2.3): Uniform is an outline, Drop shadow a shadow, and the
+edge, which has no colour of its own there, is black; `Captions.listen` hears it change. The web and the desktop answer
+None.
 
 **A video's captions** are `captions: Prop[TextChoice]` on a `VideoView` (or an `AudioPlayer`):
 
@@ -10646,7 +10681,7 @@ cover, a dimming layer), covers the safe area alone. `demo=edges` shows each.
 | desktop | `"com.outr" %% "everyui-desktop" % everyuiVersion.value` | `EveryUILibraries.javafx()` |
 | Android | `"com.outr" %% "everyui-android" % everyuiVersion.value` | `EveryUILibraries.android`, from `EveryUILibraries.google`, and android.jar |
 | Roku | `"com.outr" %% "everyui-roku" % everyuiVersion.value` | nothing |
-| Apple TV | `"com.outr" %% "everyui-tvos" % everyuiVersion.value` | nothing |
+| Apple TV, iPhone, iPad | `"com.outr" %% "everyui-tvos" % everyuiVersion.value` | nothing |
 
 JavaFX and the Android archives are `provided` in the backends, because only the app's build knows the form it needs:
 JavaFX's jars are one per operating system (`javafx()` names base, graphics, controls and media for the machine the
@@ -10670,9 +10705,9 @@ The plugin's tasks, on every project:
 | `everyuiBackground`, `everyuiBackgroundRules` | what runs with the app closed on Android: the `BackgroundApp` object, none by default, and the shrinker's rules for it ([With the app closed](#with-the-app-closed-everyuibackground)) |
 | `everyuiSelfUpdate` | whether the app updates itself on Android, a setting, false by default: the permissions and the receiver that takes ([An app that updates itself](#an-app-that-updates-itself-01112), 0.1.112) |
 | `everyuiAndroidLibraries` | every Android archive among the project's dependencies, each once, opened: its classes (which the plugin puts on the compile classpath), its shrinker rules, and its resources where its classes read their own R class, for `AndroidApk.build`'s `libraries`, which dexes, applies and links them ([Android](#android)) |
-| `everyuiEmbedAssets` | the files of the embeds on the classpath (everyui-monaco-android's Monaco, everyui-terminal-android's xterm.js), out of their jars: a directory whose contents go into an APK's assets as they are |
+| `everyuiEmbedAssets` | the files of the embeds on the classpath (everyui-monaco-android's or -tvos's Monaco, everyui-terminal-android's or -tvos's xterm.js), out of their jars: a directory whose contents go into an APK's assets as they are, and into an iPhone app's bundle by `AppleApp.embeds` |
 | `everyuiCompiler` | the Roku and Swift compiler (everyui-compiler at `everyuiVersion`, fetched with the build's resolvers) and what it runs with |
-| `everyuiEmitLibraries` | what the compiler compiles through with the app: everyui-roku or everyui-tvos, reactify, and Spice's durable client |
+| `everyuiEmitLibraries` | what the compiler compiles through with the app: everyui-roku or everyui-tvos, reactify, Spice's durable client, and everyui-monaco-tvos and everyui-terminal-tvos where the app has them |
 | `everyuiRokuRuntime` | the Roku runtime (BrightScript and SceneGraph), out of everyui-roku, for `RokuChannel.assemble` |
 | `everyuiSwiftRuntime` | the Swift runtime and launcher, out of everyui-tvos, for `AppleApp.assemble` |
 | `everyuiAppleInfoPlist` | the Info.plist an Apple app is packaged with: EveryUI's template unless the app sets its own |
@@ -11931,8 +11966,8 @@ avatar keeps its letter and the others what stands in for the picture, as before
 for again.
 
 - **When**: after waits of 2, 5, 15, 30 and 60 s (`PictureLoad.waits`), then every 5 minutes (`PictureLoad.steady`),
-  and at once as the network comes back (`Platform.online`, where the platform follows it: the web, Android, Qt) and
-  as the app comes back to the front (`Platform.onResume`), each of which starts the waits over. An app that knows its server is back before the device
+  and at once as the network comes back (`Platform.online`, where the platform follows it: the web, Android, Apple
+  devices, Qt) and as the app comes back to the front (`Platform.onResume`), each of which starts the waits over. An app that knows its server is back before the device
   says anything (its socket connected again) calls `PictureLoad.again()`.
 - **Only on the screen**: a view at rest or hidden (a tab not in front, a screen kept for Back, `visible` off, the
   window away; `Component.isActive`) asks for nothing, and asks at once as it is shown again where a try fell due, the
@@ -12246,10 +12281,64 @@ Where UIKit differs from the web:
   such a view holds: there what is behind shows sharp (fade a pane by its colours rather than its `opacity`).
 - `blur` on a picture is a gaussian of its own; its edges stay where the picture's are. On a container it is the same
   blur as `backdropBlur`, over the container: it stops at the box's edge, and blurs what shows through the box too. A
-  label on its own is drawn sharp: blur the container it is in.
+  label on its own has its letters blurred by a gaussian that reaches past its box, as the web's does; a ground of its
+  own stays sharp.
 - `mask` and a scroll's `edgeFade` are one mask, as on the web; where both are asked for the fade is drawn.
 - Where a blur is not drawn (`Quality`), a picture and a box with a solid ground are darkened in its place, and a clear
   box is left as it is.
+
+### Links in words, and words selected, on an iPhone and an iPad (0.2.3)
+
+A tap on a link in a `RichText`, a Markdown view or a chat's message follows it (`RichText.follow`), and is no click of
+what the words are in, as on the web. A finger held on one opens the menu of what a link offers (`Link.menuActions`:
+Copy link address, and what the app adds), unless the app puts up a menu of its own there, which is handed the link
+(`ListPoint.link`). VoiceOver reads the paragraph and then each of its links; where a row that is read whole holds them,
+each is one of the row's actions.
+
+`Component.selectable` and `Component.copyAs` do there what they do on the web and the desktop, and `Platform.selectsText()`
+is true: a finger held on a word selects it, handles carry the selection on through every selectable text after or
+before it, and the system's edit menu has Copy and Select all (what is in the nearest `selectable`). An iPad's trackpad
+selects by a drag, and Command+C copies. Nothing is selected on an Apple TV. To know of it:
+
+- Where a hold opens a menu of the app's (a chat's messages), it still does: two taps on a word select it there, and the
+  menu's Copy and Select all are as on the web.
+- A tap elsewhere lets the selection go once the click it makes has been heard, so a button of the app's can read
+  `Platform.selectedText()`. Scrolling keeps it, as long as the rows it starts and ends in are made.
+- The edit menu has those two entries alone: Look Up, Translate and Share are offered by UIKit's own text views.
+
+A code word's ground (`TextRun.background`) has the web's padding and round corners; one that starts a wrapped line has
+no room before its first letter. A `tabSize` and a variable face's axes hold in a field of the platform's too.
+`demo=words` shows and checks it all.
+
+### A finger, a pointer, a keyboard and VoiceOver on an iPhone and an iPad (0.2.3)
+
+Nothing of this is asked for; `demo=hands` in the example has each of it to try. An Apple TV is as it was, but for what
+VoiceOver is told.
+
+- **Scrolling** is as UIKit's own. A `ScrollContainer` and every list follow the finger, go on by UIScrollView's rate as
+  it lifts, give past their ends and spring back (only where there is more than shows), and show a thin mark of where they
+  are while they move. `offset` never leaves the content while it is pulled past an end. The mark is dark over a light app
+  and light over a dark one, or the scroll's `scrollbar` colour where you set one; `bar @= false` leaves it out, and a list's
+  own standing thumb is not drawn in its place. A finger put down on a scroll still gliding stops it and taps nothing. A
+  drag that starts on a row's button scrolls the list; one a scroll cannot take (it is at that end, or has nothing to
+  scroll) is the scroll's around it. A tap on the status bar glides the screen's largest uncovered scroll, or web page, to
+  its top.
+- **120 frames a second**: scrolling asks for them on a ProMotion display. An iPhone gives an app more than 60 only where
+  its Info.plist has `CADisableMinimumFrameDurationOnPhone`, which EveryUI's template now has; a plist of your own needs it.
+- **A trackpad or a mouse** (an iPad's): a flick of two fingers carries on once they lift, a turn goes on from a scroll
+  that cannot take it to the one around it, and a trackpad's turn is `touchpadSpeed`'s, a wheel's `wheelSpeed`'s. `tooltip`
+  shows once the pointer has rested, `cursor` shapes it (`text`, the resizes, `move`, `crosshair`, `none`; any other,
+  `pointer` among them, is iPadOS's round one), and `event.pointer.over` follows what scrolls under a still pointer. Scrolling
+  by a trackpad stops at an end, without the spring.
+- **A keyboard**: shortcuts are made with Command (`Chord(primary = true)`, `KeyEvent.primary`), as they are in Safari
+  there; before, they were Ctrl's. Holding Command lists the commands of the keymaps in force that are made with it, by their
+  labels. A key held down repeats, after 0.4 s and then ten times a second, `Platform.keyRepeat()` true; not one held with
+  Command, and in a field the field's own repeats.
+- **VoiceOver**: a picture is read by its `alt`, and is part of the name of what holds it; `describedBy` and `labelledBy`
+  are read wherever VoiceOver goes, as their words are then, not only where the app's focus lands; the lit row of a field's
+  completions is read out as it is lit; three fingers page a scroll, and two drawn back and forth are Escape. Text size
+  (Dynamic Type) is `UiScale.system`'s, as before.
+- `Platform.openWindow` still opens nothing and answers false: an app has one window there.
 
 The same Swift builds for an iPhone and an iPad (`tools/tvos-run.sh --ios`): the runtime chooses what differs between
 them as it is compiled, with `#if os(iOS)`, so one emitted app serves both. A WebView is a WKWebView on iOS, and WebKit
@@ -12399,6 +12488,42 @@ printf 'press Sign in\ntype me@example.com\nkey enter\nlabels\n' | tools/apple-d
 tools/apple-drive.sh screenshot target/signed-in.png
 ```
 
+### What runs where on an iPhone, an iPad and an Apple TV (0.2.3)
+
+- **The app's own code runs on the main thread, all of it.** What the compiler writes may run on no other thread: its
+  objects are counted and collected by one. `Platform.offThread`, and so `Task.off`, puts the work off until the main
+  thread has nothing else to do, so the frame that says "Loading" is drawn first, and a touch or a frame comes between
+  two pieces of work; but a piece holds the frames up for as long as it runs. Parsing a long Markdown document,
+  highlighting a large block of code, reading a large JSON document into a case class and laying out a graph are the app's
+  code here, whether EveryUI's or yours. Cut long work into pieces and put each off as the one before is done:
+
+  ```scala
+  def index(left: List[Chunk]): Unit = if (left.nonEmpty) Task.off(indexed(left.head)).map { part =>
+    found @= found() ++ part
+    index(left.tail)
+  }.start()
+  ```
+- **The system's own work runs beside it**: requests and sockets, and a long body read into text or bytes; pictures read,
+  decoded, blurred and measured (one written into an SVG too, though the SVG's shapes are drawn on the main thread); what
+  is sealed, unsealed and kept so; a store's documents written (`Store.put`: in order, and a `get` after one waits for
+  it); files read; a snapshot's PNG; a component's motion.
+- **Frames** come from the display, and none while nothing moves: a screen at rest wakes the processor for nothing.
+  `Platform.nextFrame` is the next of them. On a display of 120 Hz they come as often: on an iPad as it is, and on an
+  iPhone where the app's Info.plist has `CADisableMinimumFrameDurationOnPhone` true (60 otherwise; EveryUI's template
+  leaves it out, as it costs battery while something moves). `Platform.refreshRate()` is what the display gives now, less
+  in Low Power Mode and on a hot device. `Platform.frameTimings` has each frame from when the display asked for it to when
+  it was handed on to be drawn; what the system's render server does after is told to no app.
+- **Its memory** is its footprint against what the system lets it have before it ends the app (`memoryUsedPct`,
+  `memoryLevel`, `memoryNote`); a simulator has no such end, and says only the footprint. `deviceProfile()` has Android's
+  names where there is the same, and `lowPower` and `thermal`.
+- **Where an exception was thrown**: `Platform.stackOf(t)`, and the stack `Platform.onError` hands over, have the app's
+  functions it was thrown under, a line each, `at TranscriptView_measure(App + 0x1a2b3c)`. A build that was stripped has
+  only the last of it: `atos -o App.app.dSYM/Contents/Resources/DWARF/App -offset 0x1a2b3c` reads it. A few of the latest
+  exceptions are remembered.
+- **Where the app came from**: `Platform.installStore()` is "com.apple.AppStore", "com.apple.TestFlight", or "".
+
+`demo=system` checks each and logs it (`[ui] system frames ok …`).
+
 ### Video and sound on Apple: VLCKit
 
 A `VideoView` and an `AudioPlayer` play through VideoLAN's VLCKit on the Apple TV (TVVLCKit 3.7.4) and on an iPhone
@@ -12421,9 +12546,9 @@ strip it with `xcrun bitcode_strip -r` should a later release have some.
 ```
 
 On the Mac, compile `MediaRuntime.swift` with the other runtime files (every `*Runtime.swift`: 0.1.128 has two more,
-`PinRuntime.swift` and `SealRuntime.swift`, 0.1.129 `RelayRuntime.swift`, and 0.2.0 `CollectionsRuntime.swift`,
+`PinRuntime.swift` and `SealRuntime.swift`, 0.1.129 `RelayRuntime.swift`, 0.2.3 `PagesRuntime.swift`, and 0.2.0 `CollectionsRuntime.swift`,
 `MutableRuntime.swift`, `TextRuntime.swift`, `NoticeKitRuntime.swift`, `NoticeRuntime.swift` and `SignInRuntime.swift`,
-without which the app does not build), and
+and 0.2.3 `PlayRuntime.swift`, without which the app does not build), and
 for the slice being built
 (`tvos-arm64`, `tvos-arm64_x86_64-simulator`, `ios-arm64_armv7_armv7s`, `ios-arm64_x86_64-simulator`):
 
@@ -12468,8 +12593,57 @@ What maps, against the Android player:
   Info.plist lists `audio` in `UIBackgroundModes`; EveryUI's template does not, since an app that plays nothing in the
   background must not.
 - **Listening aids**: voice clarity and night mode on VLC's equaliser and compressor; no centre mix (above).
-- **Not here**: `cues`/`spoken` (VLC draws its own subtitles), `spectrum`/`bands` (VLCKit lends no tap on the sound),
-  `keepClip`, `direct`, `retrying`.
+- **Not here**: `direct`, `retrying`, and `cues`/`spoken` of what VLC plays, which draws its own subtitles.
+
+**What AVPlayer plays instead (0.2.3).** VLC plays everything but what it cannot do, which the same `VideoView` or
+`AudioPlayer` has AVPlayer do in its place. Nothing on one of `Network.origins` is ever given to AVPlayer, nor is a
+source whose `headers` hold a `Cookie` or a `Referer` (AVPlayer has no public way to send them): those stay VLC's.
+
+- **A silent video behind a screen.** A `Backdrop`'s `videoSource` plays (`Platform.backdropVideo` is true in an app
+  built with VLCKit): an MP4 or a MOV by AVPlayer, its picture alone, with no gap as it goes round; what AVPlayer does
+  not play (WebM) and streams by VLC, with a moment's gap at each round of some. So does any `VideoView` with `muted`
+  and `loop` set before its source. It has no sound opened at all, so the app's audio session is not touched, music
+  from another app plays on, nothing shows as playing, and it does not keep the screen on. It stops out of sight, with
+  the app away and under Reduce Motion, as on the web. A muted video that does not loop opens no sound either until
+  `muted` is turned off; a loop is then opened again where it had reached, a moment's break.
+- **The spectrum.** With `spectrum` set before the source, a file's sound is AVPlayer's and `bands` follows it, 24
+  levels as on Android. AVPlayer lets nobody listen to a stream (HLS), so a stream plays by VLC and `bands` stays empty,
+  as does what AVPlayer cannot play. While AVPlayer plays it there are no listening aids (`voiceClaritySupported` is
+  false), its volume stops at 1, and its captions are not drawn: `said` and `spoken` hold them for the app to draw, as
+  on Android.
+- **Clips kept.** With `keepClip` set before the source, a server's file is fetched whole once it plays (so it is
+  downloaded twice the first time) and every opening after plays the copy: in the app's caches, which iOS empties when
+  it wants the room, 200 MB in all with the longest unplayed going first, and 100 MB at the most for one. Never a
+  stream, a file whose server does not say how long it is, or one on a pinned origin.
+- **A corner of the screen (picture in picture).** `Platform.toCorner()` sends the video on the screen to a corner, where
+  it plays on over other apps and over the rest of this one. The app's Info.plist must list `audio` in
+  `UIBackgroundModes`; without it `Platform.corners()` is false. `corners()` is also false while what plays cannot go:
+  only an address ending in `.m3u8`, `.mp4`, `.m4v` or `.mov` is promised, and none that stays VLC's (MKV, a pinned
+  origin). Call it from a button while the app is in front: unlike Android's, it takes a moment, and iOS starts none for
+  an app already left. `true` means it is on its way, and the player's `events` say the rest: `corner` once it is there,
+  `cornerback` as the viewer comes back from it (show its screen again), `cornerclosed` then `paused` as they close it,
+  `cornererror` where it could not go (it plays on in place), and `paused` and `resumed` for the corner's own buttons.
+  Leaving its screen in the app does not stop it while it is there; releasing it does. A new source goes on in the
+  corner where it can. In the corner the sound and the captions are the file's own in the language that was playing:
+  sidecars and the listening aids come back with VLC, which takes the video again after it.
+
+  ```scala
+  val corner = Button.bound("Corner", () => Platform.toCorner())
+  corner.visible := Platform.corners()   // asked as it is shown: it is not told as it changes
+  video.events {
+    case "cornerback" => showPlayer()
+    case "paused" => video.playing @= false
+    case "resumed" => video.playing @= true
+    case _ =>
+  }
+  ```
+- **Media servers nearby.** `Platform.findMediaServers(seconds, found)` finds Jellyfin, Emby and Plex as on Android.
+  It needs `NSLocalNetworkUsageDescription` in the Info.plist, the words the system shows as it asks the person for the
+  local network at the first search; without it nothing is looked for. It needs no entitlement: a broadcast would take
+  `com.apple.developer.networking.multicast`, which Apple grants on request, so each address of the network is asked by
+  itself (the 254 around the device's own on a larger network). Nothing is asked of anybody until the app calls it.
+
+`demo=corner` (CornerDemo) shows each: `part=corner`, `spectrum`, `silent`, `clip` or `servers`.
 
 `demo=player` (PlayerDemo) plays an MKV with two sound tracks and two subtitles, an MP4 and a sound alone (`src=`),
 with a bar for each control; `script=1` walks them all itself and logs each step and event.
@@ -13181,8 +13355,10 @@ These cover what a web app would otherwise reach the browser for directly, so th
   away since. A browser writes to the clipboard only for a focused page (`Clipboard.copyThen`).
 - **Closing.** `Platform.onClose(f)` is told as the window closes for good: the web's `pagehide`, the desktop window
   closed (JavaFX's stage hidden for good, Qt's window closed), or an Android activity finishing. A close is not
-  `onAway` on any desktop backend. Do only what can be done at once there, such as clearing a liveness mark.
-  A page the browser keeps in its back/forward cache may come back (`onResume`). Roku and Apple TV never tell it.
+  `onAway` on any desktop backend. On an Apple device (0.2.3) it is the system ending the app while it runs, as where the
+  person swipes it away in front: one asleep behind others is ended with no word, so keep what must be kept as it goes
+  away (`onAway`). Do only what can be done at once there, such as clearing a liveness mark.
+  A page the browser keeps in its back/forward cache may come back (`onResume`). A Roku never tells it.
 - **The network.** `Platform.online` (a `Val[Boolean]`) follows the network. False is certain: there is none. True only
   means a network exists, not that the server answers. Use it to reconnect a socket the moment the network returns
   instead of waiting for its backoff.
@@ -13192,7 +13368,11 @@ These cover what a web app would otherwise reach the browser for directly, so th
     NetworkManager, GLib's network monitor or ConnMan, whichever the system has; the bundle carries all three): false
     only where the system is disconnected, true where it has a network (the local one is enough), and true where nothing
     says. It was always true before 0.1.80.
-  - **JavaFX desktop, Roku and Apple TV**: always true.
+  - **Apple devices** (0.2.3): the system's path monitor, with no permission to ask for. Each open WebSocket's server is
+    asked whether it is there as the device comes to another network (Wi-Fi to mobile), and as the app is back after ten
+    seconds in the background: one that says nothing in 30 s is closed as a lost line (1006), and `Network.durable`
+    reconnects, where a line that went with its network could stay open and silent for minutes.
+  - **JavaFX desktop and Roku**: always true.
 - **A window's own settings.** `Platform.windowSetting(name)` and `saveWindowSetting(name, value)` are like `setting`,
   but for this window alone, and they survive a reload of it. On the web this is `sessionStorage`, so two windows of
   the app each keep their own layout. On the desktop each window of the one process keeps its own (`everyui.Window`),
@@ -13352,7 +13532,15 @@ These cover what a web app would otherwise reach the browser for directly, so th
   browser's (the Web Speech API: Chrome, Edge and Safari have one, Firefox none), and the browser asks for the
   microphone the first time, so call `dictate` from the press that starts it. Chrome's recognizer sends what is said
   to Google's servers to be turned into words, while Safari's may do it on the device: say so where the app tells people
-  what happens to what they say. Elsewhere `dictation()` is false.
+  what happens to what they say. On an iPhone and an iPad (0.2.3) it is the system's (`SFSpeechRecognizer`), on the device
+  where it has the language there, else by Apple's servers; the utterance is over after two seconds of silence, or eight
+  with nothing said. iOS asks the person for speech recognition and for the microphone the first time `dictate` is
+  called, never before, in the words of two Info.plist keys: `AppleApp.purposes(out, "NSMicrophoneUsageDescription" ->
+  "To write down what you say", "NSSpeechRecognitionUsageDescription" -> "To turn what you say into words")`, after
+  `assemble`. Without both, `dictation()` is false and the console says which is missing. While it listens, the app's
+  player and other apps play on, lowered, and the sound is put back as it was after; a call's or a voice's session is
+  used as it is, and a phone call coming in ends it. An app that never calls `dictate` or `dictation` has none of this
+  in it, and needs neither key. Elsewhere `dictation()` is false.
 - **A colour emoji face.** `Faces.colorEmoji(face)` adds a colour emoji font (its file in `fonts/`) as the very last
   fallback, after the system's own, for a machine whose system has none (Linux without Noto Color Emoji draws boxes).
   It is added only where the platform can draw it in colour: on the web where the browser takes
@@ -13907,9 +14095,9 @@ the credential.
 
 `everyui.component.Embed` is something the app does not draw itself, in a box the app lays out: a raw element the
 platform lends (on the web the element is `embed.node.el`), or, given an `EmbedSite`, a web guest (a code editor, a
-terminal) run from its files. On the web the guest runs in the app's own page; on Android and the desktop each embed is
-a web view of its own, served from a private origin; where nothing can run it (Roku, tvOS, a desktop built without
-javafx-web) the embed shows its `fallback` instead.
+terminal) run from its files. On the web the guest runs in the app's own page; on Android, an iPhone, an iPad and the
+desktop each embed is a web view of its own, served from a private origin; where nothing can run it (Roku, tvOS, a desktop
+built without javafx-web, an iPhone app whose bundle has no guest's files) the embed shows its `fallback` instead.
 
 ```scala
 val site = EmbedSite("terminal", root = "xterm/5.5.0", page = "host.html", scripts = List("bridge.js"))
@@ -14135,7 +14323,7 @@ process iOS ends to have its memory back is shown again rather than left blank, 
 logged (`[ui] web: …`). The view is not in the app's focus: touches reach it as UIKit gives them, and a field in the
 page takes the keyboard as it would in Safari. `Platform.tint` draws nothing on Apple devices, so there is no tint to
 reach the page. There is no title or navigation event to hear, on iOS as on every platform, beyond `painted` and
-`loaded`.
+`loaded`: `painted` as WebKit says the page first drew words or a picture, a sandboxed one as it has loaded.
 
 A YouTube embed (`https://www.youtube.com/embed/<id>`) loaded as the view's own address is refused by YouTube
 ("Error 153") on iOS, as it is wherever the request carries no referrer: show it from a page of the app's own server
@@ -14162,7 +14350,9 @@ hidden, leaves the window or is taken apart. Going from one page to another it m
 - **Qt** (with everyui-qt-web): Qt WebEngine's view has the focus.
 - **Android**: always None as EveryUI makes the view, since the keys are the app's and a page is not given them, unless by
   `focusPage` (below); an app that makes the platform's view focusable itself has it said.
-- **iOS**: always None, as WebKit's view does not say. The JavaFX desktop, a Roku and an Apple TV show no page: None.
+- **iOS**: WebKit's view in it is what UIKit gives the keys to: the person touched in the page, or the app gave it them
+  (`focusPage`). A touch on the app outside the page takes them back, and puts a keyboard on the screen away, as in a browser.
+  The JavaFX desktop, a Roku and an Apple TV show no page: None.
 
 **Giving a page the keyboard (0.1.140).** A page of another origin cannot take the keyboard by itself: its
 `window.focus()` is refused until the person has pressed in it. So where a press in the app itself is what brings a page
@@ -14188,8 +14378,7 @@ platform moves its focus with the press itself, after that. It answers false, an
   hidden. As on Qt the app hears each key first, so its shortcuts still run, and Back is its own. The keyboard on the
   screen comes only as the person touches a field in the page.
 - **iOS**: a hardware keyboard's keys go to the page, until the app's focus goes to something or a touch lands outside
-  it. WebKit puts the keyboard on the screen up only for a field the person touches, and does not say the page has the
-  keys, so `pageFocused` stays false.
+  it. WebKit puts the keyboard on the screen up only for a field the person touches.
 - **False**: a television (wherever a remote moves the focus: a page would swallow the remote's keys, with no way back),
   and where no page is shown (the JavaFX desktop, a Roku, a Qt app built without everyui-qt-web).
 
@@ -14325,9 +14514,10 @@ window.addEventListener('message', e => {
 })
 ```
 
-`hearFrames((origin, message) => …)` hears what the frames inside the page post, at any depth, with each frame's
-origin. Anything at all may be in those frames, so check the origin before acting on what they say. This is the web
-only, since Android's view is the page.
+`hearFrames((origin, message) => …)` hears what the frames inside the page post to its window, at any depth, with each
+frame's origin. Anything at all may be in those frames, so check the origin before acting on what they say. It is heard
+on the web, on Qt and on iOS, where a script of EveryUI's hears it in a world of its own, which no script of the page's can
+reach: the origin is WebKit's word, and an event the page makes up is not heard. Not on Android yet.
 
 **Downloads.** What a page downloads (a link answered `Content-Disposition: attachment`, a file the engine cannot show
 such as a zip, an installer or a PDF on Android, `<a download>`, a Blob or a `data:` address saved by its script) is
@@ -14363,7 +14553,12 @@ changes one, and reads no `filename*`), and a path, `..` or a character a file s
   is asked for once, as the first download is saved; without it, or refused, a download goes into the app's own Downloads
   on the shared storage (`Android/data/<package>/files/Download`), still listed by the Downloads app with the system's
   notification. From Android 10 nothing needs asking.
-- **iOS.** Not yet: WebKit's downloads are not handed over, so a download does nothing there.
+- **iOS.** WebKit fetches it, a Blob and a `data:` address too, with the page's cookies, into the app's temporary directory as it
+  comes, and hands it to `onDownload` as its answer does; `save()` opens the system's sheet once it is all in, where the
+  person chooses its place in Files. So by default a page's download ends in that sheet, and a page that downloads several
+  shows one after another. Closed, `save()` may be called again; what is never saved goes as the app next starts. One
+  on a pinned origin is fetched by that origin's own key, with its headers and without the page's cookies, and one that is redirected to
+  a pinned origin is refused. A sandbox without "allow-downloads" refuses a download (logged as on Android).
 - **Qt.** Qt WebEngine saves the download into a folder of the program's own (under the temporary directory) as it
   comes, and hands it to `onDownload`; `save()` opens the save dialog and puts the file where the person chose once it
   is all in. The PDF viewer's own download button is one of them. A sandbox without "allow-downloads" refuses it.
@@ -14831,6 +15026,27 @@ everyuiVersion.value`. Each is compiled against its backend and carries Monaco's
   manifest needs nothing beyond `INTERNET`, which any app with a server has. Turn on cleartext only for a dev server
   over plain http.
 
+**An iPhone and an iPad.** Depend on `"com.outr" %% "everyui-monaco-tvos" % everyuiVersion.value` beside everyui-tvos.
+`everyuiEmitLibraries` has it compiled through to Swift with the app, and its files go into the bundle with one line after
+`AppleApp.assemble`:
+
+```scala
+      AppleApp.embeds(out, everyuiEmbedAssets.value)   // out/everyui-monaco/<version>/, out/everyui-terminal/<version>/
+```
+
+- An app with neither artifact has nothing of them: no file, and none of the code that shows one. One that has the editor but
+  not the line shows each editor's text read-only, as before.
+- One emitted app serves an Apple TV as well, which has no web engine: leave the `everyui-…` directories out of the Apple
+  TV's bundle (`rsync --exclude '/everyui-*'`, as tools/tvos-run.sh does). An editor there shows its text.
+- The guest is served inside the app at `everyui-embed://` and can go nowhere else; a link in it is the app's to open. The
+  keyboard on the screen comes as the person touches the editor, never by `focus()` alone; a hardware keyboard's keys are the
+  guest's while it has the focus, but for the chords the app keeps, which the guest hears as well. A finger held, or a
+  trackpad's secondary click, is heard on `secondary`.
+- iOS may end a guest's process for its memory while the app is away. The log says so, and the editor is blank until the
+  app makes it again.
+- `PROJECT=monacoTvos tools/tvos-run.sh --ios --show` runs the gallery in a simulator on the Mac (`terminalTvos` the
+  terminal's demo).
+
 ## Terminal (everyui-terminal)
 
 `"com.outr" %% "everyui-terminal" % "0.1.0"` (Scala.js) is a terminal as a component: xterm.js 6.0.0 with its
@@ -14975,6 +15191,7 @@ monospace face in a web view of its own.
 the JVM ("Embeds on Qt" in the Qt section).
 - **Desktop**: the app adds javafx-web.
 - **Android**: the files go into the APK's assets from `everyuiEmbedAssets`, the same task and directory as Monaco's.
+- **An iPhone and an iPad**: `everyui-terminal-tvos`, its files put in the bundle by the same `AppleApp.embeds` as Monaco's.
 Where no web engine runs (Roku, tvOS, a desktop without javafx-web) a line saying so shows in its place.
 `terminal/demo` is its demo (`sbt terminalDemo/demoBundle`, `terminalDesktop/run`, `terminalAndroid/packageApk`).
 

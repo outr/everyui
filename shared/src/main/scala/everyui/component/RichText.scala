@@ -42,8 +42,8 @@ class RichText(node: everyui.render.RenderNode = Nodes.richText()) extends Compo
 
   /** The link whose letters are under `x`, `y` in its own box (from its top left), where there is one: its address,
     * all its words (a link wrapped over lines, or drawn in runs of several looks, is one) and what it says on a hover.
-    * None between two links, between lines, beside the words, and where the platform has no pointer to ask with (a
-    * Roku, an Apple TV). What a context menu over a list's row is handed (`ListPoint.link`). */
+    * None between two links, between lines, beside the words, and on a Roku, whose labels do not say where their
+    * letters are. What a context menu over a list's row is handed (`ListPoint.link`). */
   def linkAt(x: Double, y: Double): Option[TextLink] = node.runAt(x, y).filter(_.href.nonEmpty).map { run =>
     // (the runs either side with the same address are the same link's)
     val all = drawnRuns.toVector
@@ -64,8 +64,8 @@ class RichText(node: everyui.render.RenderNode = Nodes.richText()) extends Compo
 
   /** Where its words from character `from` up to `to` (of its runs' words one after another, a picture's counted) are
     * drawn, in its own box: a rectangle for each stretch of a line, in the order they read, several on one line only where
-    * it holds words of both directions; a picture reached is whole. None while it is not laid out, nor on a Roku or an
-    * Apple TV, whose labels do not say where their letters are. */
+    * it holds words of both directions; a picture reached is whole. None while it is not laid out, nor on a Roku,
+    * whose labels do not say where their letters are. */
   private[everyui] def wordBoxes(from: Int, to: Int): Vector[everyui.spatial.Rect] =
     if (to <= from) Vector.empty else node.wordBoxes(from, to)
 

@@ -450,8 +450,8 @@ class Component(val node: RenderNode) {
     drawBlur()
   }))
   /** How far it is blurred: a gaussian's deviation in pixels, as the web's `filter: blur()` takes it; 0 is sharp. The
-    * web, the desktop, Android (before Android 12 only on a container or a picture) and Apple devices (a container or a
-    * picture) draw it; a Roku draws it sharp. */
+    * web, the desktop, Android (before Android 12 only on a container or a picture) and Apple devices draw
+    * it; a Roku draws it sharp. */
   lazy val blur: Prop[Double] = own(new Prop[Double](0.0, r => {
     blurred = true
     drawBlur()
@@ -668,16 +668,18 @@ class Component(val node: RenderNode) {
   /** Whether its words, and those of everything in it, are there to be read and copied: a drag across them selects
     * them (across lines and on into the next such component, as a chat's messages), Ctrl or Command+C copies them, and
     * a press there is not a list's row dragged (`Pointer.onText`). What answers a click inside it (a button, a chip)
-    * stays unselectable, and a plain click does what it did. Where the platform lets people select text (the web and the
-    * desktop, `Platform.selectsText`); elsewhere it changes nothing. */
+    * stays unselectable, and a plain click does what it did. On an iPhone and an iPad a word is selected by a finger held
+    * on it, where the app has no menu of its own there, or by two taps, and carried on by its handles. Where the platform
+    * lets people select text (the web, the desktop, an iPhone and an iPad, `Platform.selectsText`); elsewhere it changes
+    * nothing. */
   lazy val selectable: Prop[Boolean] = own(new Prop[Boolean](false, s => node.setSelectable(s)))
   /** What this is when words selected across it are copied: an HTML block's tag — "p", "h1" to "h6", "pre",
     * "blockquote", "ul", "ol" ("ol 3" numbered from 3), "li", "hr", "table", "tr", "th" or "td" — or "none" to be left
-    * out (a list's bullet, a code block's Copy button). Where a selection touches such components, the web and the
-    * desktop copy it as clean HTML of those blocks, with the bold, slant, code and links of their words and nothing of
-    * their look, and as plain prose (`Clipboard.selection`), in place of the page's own styled copy; "" (the default) is
-    * a component with nothing to say, whose words go as a paragraph of their own. Elsewhere no text is selected, and it
-    * changes nothing. */
+    * out (a list's bullet, a code block's Copy button). Where a selection touches such components, the web, the
+    * desktop, an iPhone and an iPad copy it as clean HTML of those blocks, with the bold, slant, code and links of their
+    * words and nothing of their look, and as plain prose (`Clipboard.selection`), in place of the page's own styled copy;
+    * "" (the default) is a component with nothing to say, whose words go as a paragraph of their own. Elsewhere no text
+    * is selected, and it changes nothing. */
   lazy val copyAs: Prop[String] = own(new Prop[String]("", tag => node.setCopyAs(tag)))
   /** What this is to whatever reads the page rather than looking at it (`Semantics`): a heading, the main content, a
     * set of links. On the web it is the element's ARIA role, level and label, with a slider's value and a switch's

@@ -6222,20 +6222,49 @@ double eui_now() { return nowMs(); }
 // those of the threads it starts from then on (`inherit`: Qt Quick's render thread, Mesa's rasterizers, the decoders).
 // The same launch runs the same instructions whatever else the machine does, to a fifth of a percent, where its time by
 // the clock, or on the CPU, half as long again beside others at work (the caches and the cores' halves shared).
+// A processor with two kinds of cores (Intel's P and E, ARM's big and little) has a counter for each kind, and one asked
+// for by the plain name counts on the first kind alone: a thread the system moved to the other ran uncounted there, and
+// the same launch came to 620 million or 2,670. Each kind's is opened, and they are added.
 double eui_instructions() {
 #if defined(__linux__)
-  static const int counter = [] {
-    perf_event_attr a = {};
-    a.size = sizeof a;
-    a.type = PERF_TYPE_HARDWARE;
-    a.config = PERF_COUNT_HW_INSTRUCTIONS;
-    a.exclude_kernel = 1;
-    a.exclude_hv = 1;
-    a.inherit = 1;
-    return int(::syscall(SYS_perf_event_open, &a, 0, -1, -1, PERF_FLAG_FD_CLOEXEC));
+  static const std::vector<int> counters = [] {
+    std::vector<uint64_t> kinds;   // each kind of core's own counter, by the number the kernel gives it
+    const QDir devices(QStringLiteral("/sys/bus/event_source/devices"));
+    for (const QString &name : devices.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+      // (only a counter of some of the cores says which: `cpus`; the one of all of them, `cpu`, has no such file)
+      if (!QFile::exists(devices.filePath(name + QStringLiteral("/cpus")))) continue;
+      QFile type(devices.filePath(name + QStringLiteral("/type")));
+      bool is = false;
+      const uint64_t number = type.open(QIODevice::ReadOnly) ? type.readAll().trimmed().toULongLong(&is) : 0;
+      if (is) kinds.push_back(number);
+    }
+    if (kinds.empty()) kinds.push_back(0);
+    std::vector<int> opened;
+    for (const uint64_t kind : kinds) {
+      perf_event_attr a = {};
+      a.size = sizeof a;
+      a.type = PERF_TYPE_HARDWARE;
+      a.config = (kind << 32) | PERF_COUNT_HW_INSTRUCTIONS;
+      a.exclude_kernel = 1;
+      a.exclude_hv = 1;
+      a.inherit = 1;
+      const int counter = int(::syscall(SYS_perf_event_open, &a, 0, -1, -1, PERF_FLAG_FD_CLOEXEC));
+      // (one kind uncounted would be part of the work told as all of it)
+      if (counter < 0) {
+        for (const int other : opened) ::close(other);
+        return std::vector<int>();
+      }
+      opened.push_back(counter);
+    }
+    return opened;
   }();
-  uint64_t n = 0;
-  if (counter >= 0 && ::read(counter, &n, sizeof n) == ssize_t(sizeof n)) return double(n);
+  uint64_t all = 0;
+  for (const int counter : counters) {
+    uint64_t n = 0;
+    if (::read(counter, &n, sizeof n) != ssize_t(sizeof n)) return -1;
+    all += n;
+  }
+  if (!counters.empty()) return double(all);
 #endif
   return -1;
 }

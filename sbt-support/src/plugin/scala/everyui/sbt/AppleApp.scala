@@ -84,6 +84,18 @@ object AppleApp {
   def assemble(out: File, runtime: Seq[File], infoPlist: File, assetCatalog: Option[File], images: Seq[File],
                fonts: Seq[File]): File = assemble(out, runtime, infoPlist, assetCatalog, images, fonts, Nil)
 
+  /** The files of the embeds an iPhone or iPad app has (`everyuiEmbedAssets`: everyui-monaco-tvos's Monaco,
+    * everyui-terminal-tvos's xterm.js) put in `out`, each under its own directory (`everyui-monaco/<version>/`), which a
+    * build copies into the bundle as it lies with the rest: an embed runs its guest from there (`Platform.embeds`), and
+    * shows its fallback in an app without them. After `assemble`. A guest of the app's own goes in the same way, its
+    * `EmbedSite`'s root beginning with a directory named `everyui-…`. An app with no embed has nothing in `files`, and
+    * gets nothing. A build for an Apple TV, which has no web engine, leaves these directories out of its bundle. */
+  def embeds(out: File, files: File): Seq[File] = {
+    val found = Option(files.listFiles()).toSeq.flatten.filter(d => d.isDirectory && d.getName.startsWith("everyui-"))
+    found.foreach(d => IO.copyDirectory(d, out / d.getName))
+    found.map(d => out / d.getName)
+  }
+
   /** Set the app's version in the Info.plist in `out` (after `assemble`), as `Platform.appVersionName` and
     * `appVersion` read it: CFBundleShortVersionString is the release's numbers (`2.0.0` of `2.0.0-SNAPSHOT`, three at
     * most, as the App Store takes them), and CFBundleVersion the build's number as the app's other platforms count them
@@ -95,6 +107,18 @@ object AppleApp {
     val set = setKey(setKey(IO.read(plist), "CFBundleShortVersionString", short),
       "CFBundleVersion", if (code > 0) code.toString else "")
     IO.write(plist, set)
+    plist
+  }
+
+  /** Why the app asks for what iOS asks the person about, in the words its prompt shows, by the Info.plist's keys:
+    * `"NSMicrophoneUsageDescription" -> "To write what you say"`. Written in the Info.plist in `out` (after `assemble`),
+    * in place of any it has; iOS ends an app that asks without one, and the App Store wants none an app has no use for. */
+  def purposes(out: File, why: (String, String)*): File = {
+    val plist = out / "Info.plist"
+    val written = why.foldLeft(IO.read(plist)) { case (p, (key, words)) =>
+      setKey(p, key, words.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"))
+    }
+    IO.write(plist, written)
     plist
   }
 

@@ -2,8 +2,10 @@ package everyui.markdown
 
 import everyui.component.{Component, Container, MaterialIconView, TextView}
 import everyui.component.types.{Semantics, TextDirection}
+import everyui.PlatformKind
 import everyui.i18n.Words
 import everyui.layout.VerticalLayout
+import everyui.render.Platform
 import everyui.theme.{Icons, Theme}
 import reactify.*
 
@@ -104,7 +106,7 @@ class ListView(list: MdBlock.BulletList, ctx: MarkdownContext, width: => Double,
     case None =>
       val words =
         if (list.ordered) (list.start + i).toString + "."
-        else if (depth % 3 == 0) "•" else if (depth % 3 == 1) "◦" else "▪"
+        else if (depth % 3 == 0) "•" else if (depth % 3 == 1) "◦" else ListView.square
       val mark = TextView(words, style.points, style.wordsColor(ctx.quiet))
       // "1." reads as the list does: ".1" in a list that reads right to left
       mark.direction := (if (rtl) TextDirection.RightToLeft else TextDirection.LeftToRight)
@@ -122,4 +124,11 @@ class ListView(list: MdBlock.BulletList, ctx: MarkdownContext, width: => Double,
     c.position.left := (if (rtl) size.width() - left - c.size.width() else left)
 
   override def kind: String = "ListView"
+}
+
+object ListView {
+  /** A small square, the mark of a list two deep. Apple's devices draw the character as an emoji (a box, or a black square
+    * on a dark page) unless it is said to be text. */
+  def square: String =
+    if (Platform.kind == PlatformKind.IOS || Platform.kind == PlatformKind.TvOS) "▪\uFE0E" else "▪"
 }

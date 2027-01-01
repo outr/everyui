@@ -9,6 +9,10 @@ class ReaderState {
   var role: String = ""
   var level: Int = 0
   var label: String = ""
+  /** A picture's words for what it shows (`setAlt`): its name, where it has no other. */
+  var alt: String = ""
+  /** The lit completion last read out of a field's list (`setCompletionList`). */
+  var completion: String = ""
   var checked: Option[Boolean] = None
   var expanded: Option[Boolean] = None
   var selected: Option[Boolean] = None
@@ -26,7 +30,10 @@ class ReaderState {
 
   /** Whether it is an element of its own to VoiceOver: it has a name or a role, and is no group of others, which as an
     * element would hide them all (a dialog named by its title, its buttons). */
-  def element(): Boolean = !group() && (label.nonEmpty || role.nonEmpty)
+  def element(): Boolean = !group() && (label.nonEmpty || role.nonEmpty || alt.nonEmpty)
+
+  /** What it is called: the name it was given, else a picture's own words. */
+  def named(): String = if (label.nonEmpty) label else alt
 
   /** UIKit's traits for it, by name ("button", "header", "selected"), a space between. */
   def traits(): String = {
@@ -38,7 +45,7 @@ class ReaderState {
       case "img" => "image"
       case "slider" => "adjustable"
       case "searchbox" => "searchField"
-      case _ => ""
+      case _ => if (alt.nonEmpty && role.isEmpty) "image" else ""
     }
     List(kind, if (selected.getOrElse(false)) "selected" else "", if (disabled) "notEnabled" else "")
       .filter(_.nonEmpty).mkString(" ")

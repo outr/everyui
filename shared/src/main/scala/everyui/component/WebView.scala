@@ -45,8 +45,9 @@ class WebView(bridge: String, supplied: RenderNode = null)
   private val done: Var[Boolean] = own(Var(!this.node.webReportsLoads()))
   /** Whether the document `source` last gave has drawn itself: false from each `source` until the engine first shows
     * something of it, then true. Android says it as the page's first frame is committed to be drawn (a sandboxed page
-    * as it has loaded, its own document being in a frame the first frame says nothing of); the web, Qt and iOS, which
-    * say no first paint, as it has loaded (`loaded`), so it is true whenever `loaded` is. Where no engine shows a page
+    * as it has loaded, its own document being in a frame the first frame says nothing of), iOS as WebKit says it first
+    * drew words or a picture (a sandboxed page as on Android); the web and Qt, which say no first paint, as it has loaded
+    * (`loaded`), so it is true whenever `loaded` is. Where no engine shows a page
     * it is true throughout. What an app waits on to take its own cover (a spinner, "Loading…") off a page that is slow
     * to come. CONSUMING.md, WebView. */
   val painted: Val[Boolean] = own(Val(drew()))
@@ -152,7 +153,7 @@ class WebView(bridge: String, supplied: RenderNode = null)
     * False, and nothing done, once the view is taken apart, where no engine shows a page (the JavaFX desktop, a Roku, an
     * Apple TV, a Qt app built without everyui-qt-web), and wherever a remote moves the focus, whose keys a page would
     * swallow with no way back. On Android and iOS the page has a keyboard's keys, while the keyboard on the screen comes
-    * only as the person touches a field in the page; iOS does not say the page has it (`pageFocused` stays false).
+    * only as the person touches a field in the page.
     * CONSUMING.md, "Giving a page the keyboard". (0.1.140) */
   def focusPage(): Boolean = {
     val can = !takenApart && !everyui.render.Platform.remoteNavigation() && this.node.webTakesFocus()
@@ -317,9 +318,9 @@ class WebView(bridge: String, supplied: RenderNode = null)
   /** What is done with a file the page downloads (a link answered as an attachment, `<a download>`, a Blob or a
     * `data:` address saved by its script), where its sandbox allows downloads (None, or "allow-downloads"): None (the
     * default) saves it, as `WebDownload.save()` does; `Some(f)` hands it to `f` instead, which may say something,
-    * route it elsewhere, or call `save()` itself. Android hands every download here; on the web the browser saves a
+    * route it elsewhere, or call `save()` itself. Android and iOS hand every download here; on the web the browser saves a
     * frame's downloads itself and this is not called; where no engine shows a page (the desktop for now, a Roku, an
-    * Apple TV) and on iOS, nothing is downloaded. CONSUMING.md, WebView. */
+    * Apple TV) nothing is downloaded. CONSUMING.md, WebView. */
   lazy val onDownload: Prop[Option[WebDownload => Unit]] = own(new Prop[Option[WebDownload => Unit]](None, _ => ()))
 
   /** Say something to the page. It is script, and it runs in the page's world, not this one's. */
@@ -338,8 +339,8 @@ class WebView(bridge: String, supplied: RenderNode = null)
     hear(f)
   }
 
-  /** Hear what the frames inside the page post (the web's, where a page holds frames of its own), with each one's
-    * origin: `f(origin, message)`. Anything at all in them may post, so check the origin before acting on it. */
+  /** Hear what the frames inside the page post to its window (on the web, Qt and iOS, where a page holds frames of its
+    * own), with each one's origin: `f(origin, message)`. Anything at all in them may post, so check the origin before acting on it. */
   def hearFrames(f: (String, String) => Unit): Unit = this.node.onWebFrameMessage(Some(f))
 
   /** Ask the page something and hear its answer: `request` posted to it as `{everyui: "ask", session, id, request}`
@@ -393,8 +394,8 @@ object WebView {
     * browser's window left for another while the page is focused (it is said still: ask `Platform.windowFocused()` too,
     * which is true to the moment). On Qt it is Qt WebEngine's view having the focus. On Android a WebView's page is never
     * given the keys, which are the app's, so it is None unless the app gives it them (`focusPage`), or makes the
-    * platform's view focusable itself. Always None on iOS, whose WebKit view does not say, and where no engine shows a
-    * page: the JavaFX desktop, a Roku, an Apple TV, a Qt app built without everyui-qt-web. An `Embed`'s guest is not a
+    * platform's view focusable itself. On iOS it is WebKit's view being what UIKit gives the keys to: touched, or given
+    * them (`focusPage`). Always None where no engine shows a page: the JavaFX desktop, a Roku, an Apple TV, a Qt app built without everyui-qt-web. An `Embed`'s guest is not a
     * WebView: its focus is EveryUI's (`Focus`). (0.1.126) */
   val focusedPage: Val[Option[WebView]] = withKeyboard
 

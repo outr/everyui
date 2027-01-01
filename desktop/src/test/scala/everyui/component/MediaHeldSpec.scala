@@ -1,6 +1,6 @@
 package everyui.component
 
-import everyui.render.Nodes
+import everyui.render.{Nodes, RenderNode}
 import everyui.{FxSpec, ui}
 
 /** What holds a player (`MediaSupport.held`): a view with a source, until it is let go — released, taken apart, or put
@@ -72,6 +72,29 @@ class MediaHeldSpec extends FxSpec {
         ui.children -= v
         v.dispose()
       }
+    }
+    "be held out of sight while it plays in a corner of the screen, and let go once it does not" in {
+      val base = fx(MediaSupport.held)
+      @volatile var cornered = true
+      val v = fx {
+        val made = new VideoView(new RenderNode(new javafx.scene.layout.Pane) {
+          override def mediaInCorner(): Boolean = cornered
+        })
+        made.size.width @= 320.0
+        made.size.height @= 180.0
+        ui.children += made
+        made.source @= "clip.webm"
+        made
+      }
+      // seen once, then its screen left: looked at twice and more meanwhile
+      Thread.sleep(700)
+      fx(ui.children -= v)
+      Thread.sleep(1300)
+      fx(MediaSupport.held) shouldBe base + 1
+      fx { cornered = false }
+      eventually(MediaSupport.held == base) shouldBe true
+      fx(v.dispose())
+      fx(MediaSupport.held) shouldBe base
     }
     "be one at most for a screen left and come back to twenty times, and none once left" in {
       val base = fx(MediaSupport.held)

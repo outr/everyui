@@ -318,6 +318,8 @@ class RenderNode(made: View) {
   /** Hear the sound as it plays, for a visualizer: a tap on the decoded audio (SpectrumTap). */
   def setMediaSpectrum(on: Boolean): Unit = if (Hop.offThread) Hop(() => setMediaSpectrum(on)) else media.foreach(_.setSpectrum(on))
   def mediaBands(): List[Double] = media.map(_.bands()).getOrElse(Nil)
+  /** Whether it plays on in a corner of the screen while the app shows something else: never of a player here. */
+  def mediaInCorner(): Boolean = false
 
   // ---- a page of the web ----
 

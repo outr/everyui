@@ -48,7 +48,6 @@ enum UI {
     /// who hears of one after that (uiOnOpenPath).
     static var openPath = ""
     static var opener: V = .vNull
-    static var link: CADisplayLink?
     static var frames = 0
     static var collections = 0
     static var allocs = 0
@@ -99,7 +98,9 @@ func uiHooks() -> [V] {
     all.append(contentsOf: uiPointerRoots())
     all.append(contentsOf: uiWebRoots())
     all.append(contentsOf: uiFieldRoots())
+    all.append(contentsOf: uiRichRoots())
     all.append(contentsOf: uiMediaRoots())
+    all.append(contentsOf: uiWordRoots())
     for box in SocketDelegate.shared.boxes.values { all.append(contentsOf: [box.onOpen, box.onText, box.onClose]) }
     return all
 }
@@ -547,18 +548,46 @@ final class NodeView: UIView, Looked {
             guard super.isAccessibilityElement else { return nil }
             var words: [String] = []
             wordsWithin(self, &words)
-            return words.isEmpty ? nil : words.joined(separator: " ")
+            // (else those of what labels it beside it)
+            return words.isEmpty ? labelledWords(self) : words.joined(separator: " ")
         }
         set { super.accessibilityLabel = newValue }
     }
+
+    /// Its description, and the words of what describes it on the screen as they are now (uiSetDescribedBy).
+    override var accessibilityHint: String? {
+        get { describedHint(self, super.accessibilityHint) }
+        set { super.accessibilityHint = newValue }
+    }
+
+    #if os(iOS)
+    override func accessibilityScroll(_ direction: UIAccessibilityScrollDirection) -> Bool {
+        readerScroll(self, direction) || super.accessibilityScroll(direction)
+    }
+    #endif
 
     override var isAccessibilityElement: Bool {
         get { super.isAccessibilityElement && !fieldWithin(self) }
         set { super.isAccessibilityElement = newValue }
     }
+
+    #if os(iOS)
+    /// The links in its words, where it is an element, which hides what is in it from VoiceOver (a list's row): each an
+    /// action of its own, by the link's words.
+    override var accessibilityCustomActions: [UIAccessibilityCustomAction]? {
+        get {
+            let own = super.accessibilityCustomActions
+            guard super.isAccessibilityElement else { return own }
+            let links = wordActions(self)
+            return links.isEmpty ? own : (own ?? []) + links
+        }
+        set { super.accessibilityCustomActions = newValue }
+    }
+    #endif
 }
 
-/// The words of the labels drawn under `v`, in order, an icon's glyph (the private use area) left out.
+/// The words of the labels drawn under `v`, and of its pictures that have any, in order, an icon's glyph (the private use
+/// area) left out.
 func wordsWithin(_ v: UIView, _ words: inout [String]) {
     for s in v.subviews where !s.isHidden && s.alpha > 0 && !s.accessibilityElementsHidden {
         if let l = s as? UILabel {
@@ -567,6 +596,9 @@ func wordsWithin(_ v: UIView, _ words: inout [String]) {
                 !(0xE000...0xF8FF).contains(c.value) && c.value < 0xF0000
             }
             if shown { words.append(t) }
+        } else if let p = s as? PictureView {
+            // a picture's words for what it shows (ImageView.alt)
+            if let said = p.accessibilityLabel, !said.isEmpty { words.append(said) }
         } else {
             wordsWithin(s, &words)
         }
@@ -677,18 +709,6 @@ func uiSetPastScreen(_ node: V, _ on: V) -> V {
 func uiSetEdges(_ hex: V) -> V {
     EdgeGround.edges = rtS(hex)
     if EdgeGround.view != nil { EdgeGround.paint() }
-    return .vNull
-}
-
-func uiAppend(_ parent: V, _ child: V) -> V {
-    if let p = view(parent), let c = view(child) {
-        if p === UI.root, let ground = EdgeGround.view, EdgeGround.marked.contains(c) {
-            ground.addSubview(c)
-            EdgeGround.paint()
-        } else {
-            ((p as? NodeView)?.holder ?? p).addSubview(c)
-        }
-    }
     return .vNull
 }
 
@@ -844,6 +864,10 @@ final class PictureView: UIImageView, Looked {
         super.didMoveToWindow()
         settle()
     }
+    override var accessibilityHint: String? {
+        get { describedHint(self, super.accessibilityHint) }
+        set { super.accessibilityHint = newValue }
+    }
 }
 
 func uiPictureRoots() -> [V] { PictureView.heard.allObjects.flatMap { [$0.told, $0.toldMoves] } }
@@ -901,10 +925,12 @@ final class Picture {
     let whole: Bool
     let svg: String?
     let frames: PictureFrames?
+    /// Whether it is an SVG with pictures written into it, which are decoded off the main thread before it is drawn.
+    let written: Bool
     init(_ image: UIImage?, _ width: Double, _ height: Double, _ side: Double, _ whole: Bool, _ svg: String?,
-         _ frames: PictureFrames? = nil) {
+         _ frames: PictureFrames? = nil, written: Bool = false) {
         self.image = image; self.width = width; self.height = height; self.side = side; self.whole = whole
-        self.svg = svg; self.frames = frames
+        self.svg = svg; self.frames = frames; self.written = written
     }
 }
 
@@ -1183,6 +1209,8 @@ enum Pictures {
     /// The program's SVG painter, `(address, text, pixels)` (uiPictureHooks), and what it is drawing into meanwhile.
     static var svg: V = .vNull
     static var canvas: ArtCanvas? = nil
+    /// The pictures written into the SVG being drawn, decoded already, by their addresses.
+    static var written: [String: Picture] = [:]
     /// The program's word on a picture that would not load, `(address, why)`; why is "" for one that came but was
     /// neither a picture nor an SVG.
     static var failed: V = .vNull
@@ -1213,10 +1241,12 @@ enum Pictures {
     /// cannot be had. The answer is an id to `forget` it by (0 where it was answered at once).
     @discardableResult
     static func want(_ uri: String, _ side: Double, _ done: @escaping (Picture?) -> Void) -> Int {
+        var words: String? = nil
         if let p = decoded.object(forKey: uri as NSString) {
             if enough(p, side) { done(p); return 0 }
-            // an SVG is drawn again larger from its words, here and now
-            if let text = p.svg {
+            // an SVG is drawn again larger from its words, here and now, but for one whose pictures are decoded first
+            if p.written { words = p.svg }
+            else if let text = p.svg {
                 let again = drawSvg(uri, text, side)
                 if let again = again { keep(uri, again) }
                 done(again ?? p)
@@ -1232,7 +1262,7 @@ enum Pictures {
         let load = PictureLoad()
         load.waiters.append((id, side, done))
         loads[uri] = load
-        fetch(uri, load)
+        if let text = words { got(uri, load, Fetched(Data(text.utf8), "image/svg+xml")) } else { fetch(uri, load) }
         return id
     }
 
@@ -1386,9 +1416,17 @@ enum Pictures {
         guard loads[uri] === load else { return }
         let side = load.waiters.map { $0.side }.max() ?? -1
         if isSvg(uri, f) {
-            let p = drawSvg(uri, String(decoding: f.data, as: UTF8.self), side)
-            if p == nil { tell(uri, "") }
-            finish(uri, load, p)
+            if f.data.range(of: Data("data:image/".utf8)) != nil {
+                work.async {
+                    let found = picturesIn(f.data)
+                    DispatchQueue.main.async {
+                        guard loads[uri] === load else { return }
+                        written = found
+                        drawn(uri, load, f)
+                        written = [:]
+                    }
+                }
+            } else { drawn(uri, load, f) }
             return
         }
         work.async {
@@ -1398,6 +1436,36 @@ enum Pictures {
                 finish(uri, load, p)
             }
         }
+    }
+
+    /// The SVG that came, drawn as large as any that waits for it wants.
+    private static func drawn(_ uri: String, _ load: PictureLoad, _ f: Fetched) {
+        let side = load.waiters.map { $0.side }.max() ?? -1
+        let p = drawSvg(uri, String(decoding: f.data, as: UTF8.self), side)
+        if p == nil { tell(uri, "") }
+        finish(uri, load, p)
+    }
+
+    /// The pictures written into an SVG (`data:image/png;base64,…` in quotes), each decoded whole, by its address as
+    /// the program reads it: with the white space round it left off. One in another SVG is none. On any thread.
+    private static func picturesIn(_ svg: Data) -> [String: Picture] {
+        var found: [String: Picture] = [:]
+        let mark = Data("data:image/".utf8)
+        func blank(_ byte: UInt8) -> Bool { byte <= 32 }
+        var from = svg.startIndex
+        while let at = svg.range(of: mark, in: from..<svg.endIndex) {
+            from = at.upperBound
+            var before = at.lowerBound
+            while before > svg.startIndex && blank(svg[before - 1]) { before -= 1 }
+            guard before > svg.startIndex, svg[before - 1] == 34 || svg[before - 1] == 39,
+                  var end = svg[from...].firstIndex(of: svg[before - 1]) else { continue }
+            from = end
+            while blank(svg[end - 1]) { end -= 1 }
+            let address = String(decoding: svg[at.lowerBound..<end], as: UTF8.self)
+            if found[address] != nil { continue }
+            if let p = dataAddress(address).flatMap({ raster($0.data, 0) }) { found[address] = p }
+        }
+        return found
     }
 
     /// `data` decoded with ImageIO: its natural size from its header (turned as its orientation says), and where
@@ -1443,7 +1511,7 @@ enum Pictures {
         guard let c = canvas, let image = c.picture() else { canvas = nil; return nil }
         canvas = nil
         return Picture(image, c.naturalWidth, c.naturalHeight, Double(max(c.width, c.height)),
-                       Double(max(c.width, c.height)) >= largest - 1.0, text)
+                       Double(max(c.width, c.height)) >= largest - 1.0, text, written: c.pictured != nil)
     }
 
     /// Everyone waiting on `uri` told, and the picture kept.
@@ -1634,8 +1702,12 @@ func uiSetTint(_ node: V, _ hex: V) -> V {
 }
 
 /// A gaussian blur of deviation `radius` (the app's units) over an image node's picture, or over all a container draws
-/// (Look.blurred); a label is drawn sharp.
+/// (Look.blurred), or over a label's letters (WordsRuntime.swift).
 func uiSetBlur(_ node: V, _ radius: V) -> V {
+    if let l = view(node) as? OutlinedLabel {
+        l.hazed = CGFloat(max(0, dbl(radius)))
+        return .vNull
+    }
     if let n = view(node) as? NodeView {
         let r = CGFloat(max(0, dbl(radius)))
         if r == (n.look?.blurred ?? 0) { return .vNull }
@@ -1700,7 +1772,7 @@ final class ArtCanvas {
     var pictured: (String, Picture?)? = nil
     func picture(_ data: String) -> Picture? {
         if let p = pictured, p.0 == data { return p.1 }
-        let made = Pictures.dataAddress(data).flatMap { Pictures.raster($0.data, 0) }
+        let made = Pictures.written[data] ?? Pictures.dataAddress(data).flatMap { Pictures.raster($0.data, 0) }
         pictured = (data, made)
         return made
     }
@@ -1857,43 +1929,6 @@ func uiHapticTick() -> V {
 /// Whether Reduce Motion is on in Accessibility.
 func uiReduceMotion() -> V { .vBool(UIAccessibility.isReduceMotionEnabled) }
 
-final class FrameDriver {
-    @objc func frame(_ link: CADisplayLink) {
-        RtGuard("a frame", UI.tick, [])
-        // Between frames, with no emitted code on the stack: collect the cycles the frames left behind — once
-        // the allocations since the last pass are worth a walk of the live graph (a quarter of it, at least
-        // 2,000), so a steady-state frame that allocates little costs nothing here.
-        UI.frames += 1
-        UI.allocs += Rt.allocatedTotal - UI.allocsAt
-        UI.allocsAt = Rt.allocatedTotal
-        if Rt.allocated >= max(2000, Rt.live / 4) {
-            let t = CACurrentMediaTime()
-            rtCollectCycles(RtHeld.roots(uiHooks()))
-            let ms = (CACurrentMediaTime() - t) * 1000.0
-            UI.collectMs += ms
-            UI.collectMaxMs = max(UI.collectMaxMs, ms)
-            UI.collections += 1
-        }
-        let now = CACurrentMediaTime()
-        if now - UI.reported >= 1.0 {
-            print(String(format: "[ui] collect n=%d avg=%.2fms max=%.2fms per.frame=%.2fms allocs/frame=%d live=%d",
-                         UI.collections, UI.collections > 0 ? UI.collectMs / Double(UI.collections) : 0, UI.collectMaxMs,
-                         UI.collectMs / Double(UI.frames), UI.allocs / UI.frames, Rt.live))
-            UI.frames = 0; UI.collections = 0; UI.allocs = 0; UI.collectMs = 0; UI.collectMaxMs = 0; UI.reported = now
-        }
-    }
-}
-let frameDriver = FrameDriver()
-
-/// Run `tick` (a Scala closure) once per display refresh.
-func uiAnimate(_ tick: V) -> V {
-    UI.tick = tick
-    let link = CADisplayLink(target: frameDriver, selector: #selector(FrameDriver.frame(_:)))
-    link.add(to: .main, forMode: .common)
-    UI.link = link
-    return .vNull
-}
-
 func uiRandom() -> V { .vDbl(Double.random(in: 0..<1)) }
 func uiSqrt(_ x: V) -> V { rtSqrt(x) }
 func uiPow(_ x: V, _ y: V) -> V { rtPow(x, y) }
@@ -1911,6 +1946,8 @@ final class SocketBox {
     var finished = false
     /// Closed from this side (uiSocketClose): its end is a normal closure, whatever URLSession says of the cancel.
     var closing = false
+    /// When something last came from the server, by the display's clock (NetworkWatch.ask).
+    var heard = 0.0
     /// One to an origin held to a key: why it was refused, once it has failed, and how it is asked for again after a 401
     /// (once; whether it will be).
     var refusal: () -> PinRefusal? = { nil }
@@ -1930,6 +1967,7 @@ final class SocketDelegate: NSObject, URLSessionWebSocketDelegate {
     /// `b` on `task`, started: a message as large as a server sends, where URLSession would refuse one past a megabyte
     /// and drop the line.
     func start(_ b: SocketBox, _ task: URLSessionWebSocketTask) {
+        NetworkWatch.watch()
         task.maximumMessageSize = 64 * 1024 * 1024
         if let before = b.task { boxes.removeValue(forKey: ObjectIdentifier(before)) }
         b.task = task
@@ -1992,6 +2030,7 @@ final class SocketDelegate: NSObject, URLSessionWebSocketDelegate {
         b.task?.receive { result in
             DispatchQueue.main.async {
                 if b.finished { return }
+                b.heard = CACurrentMediaTime()
                 switch result {
                 case .success(.string(let s)):
                     RtGuard("a socket", b.onText, [.vStr(s)])
@@ -2108,13 +2147,16 @@ func uiRequest(_ method: V, _ url: V, _ headersJson: V, _ body: Data?,
 }
 
 /// `done(status, headersJson, body)`: the body as UTF-8 text, or why where no answer came (status -1). `done` is held
-/// for the collector while the request is under way.
+/// for the collector while the request is under way. A long body is read off the main thread.
 func uiHttp(_ method: V, _ url: V, _ headersJson: V, _ body: V, _ hasBody: V, _ done: V) -> V {
     let held = RtHeld.hold(done)
     uiRequest(method, url, headersJson, hasBody.rtTrue ? Data(rtS(body).utf8) : nil) { status, headers, data, why in
-        RtHeld.release(held)
-        let text = status < 0 ? why : String(decoding: data ?? Data(), as: UTF8.self)
-        RtGuard("a request", done, [.vInt(status), .vStr(headers), .vStr(text)])
+        OffMain.work(data?.count ?? 0, {
+            status < 0 ? why : String(decoding: data ?? Data(), as: UTF8.self)
+        }) { text in
+            RtHeld.release(held)
+            RtGuard("a request", done, [.vInt(status), .vStr(headers), .vStr(text)])
+        }
     }
     return .vNull
 }
@@ -2126,10 +2168,13 @@ func uiHttpBytes(_ method: V, _ url: V, _ headersJson: V, _ body: V, _ hasBody: 
     let wanted = binary.rtTrue
     let held = RtHeld.hold(done)
     uiRequest(method, url, headersJson, sent) { status, headers, data, why in
-        RtHeld.release(held)
-        let text = status < 0 ? why : String(decoding: data ?? Data(), as: UTF8.self)
-        let bytes: [V] = wanted ? (data.map { d in d.map { V.vInt(Int(Int8(bitPattern: $0))) } } ?? []) : []
-        RtGuard("a request", done, [.vInt(status), .vStr(headers), .vStr(text), rtArr(bytes)])
+        OffMain.work(data?.count ?? 0, { () -> (String, [V]) in
+            (status < 0 ? why : String(decoding: data ?? Data(), as: UTF8.self),
+             wanted ? (data ?? Data()).map { V.vInt(Int(Int8(bitPattern: $0))) } : [])
+        }) { text, bytes in
+            RtHeld.release(held)
+            RtGuard("a request", done, [.vInt(status), .vStr(headers), .vStr(text), rtArr(bytes)])
+        }
     }
     return .vNull
 }
@@ -2433,13 +2478,30 @@ func uiKeyEvent(_ press: UIPress, _ pressed: Bool) -> Bool {
     // well, the app would have it twice
     if name == "Enter" && fieldTakesReturn() { return false }
     if pressed { UI.pressed.insert(name) } else { UI.pressed.remove(name) }
+    #if os(iOS)
+    if pressed {
+        PlainTip.hide()
+        // (one iPadOS has just run as a shortcut of the app's)
+        if UI.modifiers.1 && Shortcuts.said(name, false) { return true }
+    }
+    let option = UI.option
+    var taken = uiKey(name, pressed)
+    if let key = press.key { KeyHold.heard(key, name, pressed, taken, option) }
+    // the Copy key the app had no use for copies the words selected
+    if !taken && pressed { taken = wordsCopyKey(name) }
+    return taken
+    #else
     return uiKey(name, pressed)
+    #endif
 }
 
 /// Something of the system's goes up over the app (uiEditText, uiFilePick): what is down is let go, once the press that
 /// opened it has been handled, as its release is told to what is over the app and never to it. Left down, the next OK was
 /// taken for the same press held on, and did nothing.
 func uiPressesOver() {
+    #if os(iOS)
+    KeyHold.stop()
+    #endif
     DispatchQueue.main.async {
         let down = UI.pressed
         UI.pressed = []
@@ -2615,7 +2677,10 @@ func uiClearClip(_ node: V) -> V {
 
 /// Whether a view and everything under it is drawn: what a scroll has out of sight costs nothing.
 func uiSetVisible(_ node: V, _ visible: V) -> V {
-    if case .vBool(let shown) = visible { view(node)?.isHidden = !shown }
+    if case .vBool(let shown) = visible, let v = view(node) {
+        v.isHidden = !shown
+        if !shown { wordsHidden(v) }
+    }
     return .vNull
 }
 
@@ -2652,12 +2717,26 @@ final class OutlinedLabel: UILabel, Looked {
     var optical = ""
     var variations: [Int: Double] = [:]
     func axed(_ f: UIFont) -> UIFont { axedFace(f, optical, variations) }
+    override var accessibilityHint: String? {
+        get { describedHint(self, super.accessibilityHint) }
+        set { super.accessibilityHint = newValue }
+    }
+
+    /// Where its letters are, worked out once something asks (WordsRuntime.swift); which of them are selected; what a
+    /// link in them is followed by, and whether they have one; how far they are blurred, and the layer that shows that.
+    var letters: Letters? = nil
+    var lit: NSRange? = nil { didSet { if lit != oldValue { setNeedsDisplay() } } }
+    var follow: V = .vNull
+    private(set) var linked = false
+    var hazed: CGFloat = 0 { didSet { if hazed != oldValue { setNeedsDisplay() } } }
+    var haze: CALayer? = nil
 
     /// Its words in runs, each in a look of its own, where they are (uiSetRuns), and the pictures in them that have come.
     private(set) var runs: [WordRun] = []
     private var pictures: [String: UIImage] = [:]
     func give(_ made: [WordRun]) {
         runs = made
+        linked = made.contains { !$0.href.isEmpty }
         words = made.map { $0.words }.joined()
         let lines = wraps ? 0 : uiLineCount(words ?? "")
         if numberOfLines != lines { numberOfLines = lines }
@@ -2703,7 +2782,7 @@ final class OutlinedLabel: UILabel, Looked {
 
     override var text: String? {
         get { made ? words : super.text }
-        set { runs = []; words = newValue; restyle() }
+        set { runs = []; linked = false; words = newValue; restyle() }
     }
     override var font: UIFont! {
         get { made ? face : super.font }
@@ -2729,6 +2808,8 @@ final class OutlinedLabel: UILabel, Looked {
     }
     private func changed() {
         size = nil
+        letters = nil
+        if lit != nil { wordsTouched() }
         placeOwed = true
         setNeedsLayout()
     }
@@ -2775,14 +2856,19 @@ final class OutlinedLabel: UILabel, Looked {
         size = s
         return s
     }
-    override func layoutSubviews() {
+    /// Given what was set and placed with it, as it is before it is drawn.
+    func ready() {
         settle()
         if placeOwed {
             placeOwed = false
             place(self, geo(self))
         }
+    }
+    override func layoutSubviews() {
+        ready()
         super.layoutSubviews()
         look?.apply()
+        if lit != nil, let l = letters, l.size != bounds.size { wordsTouched() }
     }
 
     override init(frame: CGRect) {
@@ -2797,8 +2883,22 @@ final class OutlinedLabel: UILabel, Looked {
     override func didMoveToWindow() {
         super.didMoveToWindow()
         turned()
+        if lit != nil { wordsTouched() }
     }
     required init?(coder: NSCoder) { super.init(coder: coder) }
+
+    #if os(iOS)
+    /// With links in its words it is no element itself but holds them: the paragraph, then each link, so VoiceOver
+    /// reaches every one, and its rotor's Links with them.
+    override var isAccessibilityElement: Bool {
+        get { super.isAccessibilityElement && !linked }
+        set { super.isAccessibilityElement = newValue }
+    }
+    override var accessibilityElements: [Any]? {
+        get { linked ? wordElements(self) : super.accessibilityElements }
+        set { super.accessibilityElements = newValue }
+    }
+    #endif
 
     /// The paragraphs of labels with no line height of their own, by side, breaking and direction: a few in all.
     private static var paragraphs: [Int: NSParagraphStyle] = [:]
@@ -2827,8 +2927,14 @@ final class OutlinedLabel: UILabel, Looked {
     override func setNeedsDisplay() { if !drawing { super.setNeedsDisplay() } }
 
     override func drawText(in rect: CGRect) {
+        if hazed > 0 || haze != nil, hazeWords(self, { self.drawLetters(rect) }) { return }
+        drawLetters(rect)
+    }
+
+    private func drawLetters(_ rect: CGRect) {
         guard let context = UIGraphicsGetCurrentContext() else { super.drawText(in: rect); return }
         look?.paint(context)
+        paintUnderWords(self, context)
         guard let wash = inkWash else { drawWords(rect, context); return }
         // the words drawn apart, and the gradient over them only where they are
         context.saveGState()
@@ -2954,29 +3060,26 @@ func uiStoreFile(_ space: V, _ key: V) -> URL {
     uiStoreDir(space).appendingPathComponent(uiStoreSafe(rtS(key)) + ".json")
 }
 
-/// The document under a key, or "" where there is none.
+/// The document under a key, or "" where there is none. One being written there (uiStoreKeep) is waited for.
 func uiStoreGet(_ space: V, _ key: V) -> V {
-    .vStr((try? String(contentsOf: uiStoreFile(space, key), encoding: .utf8)) ?? "")
-}
-
-func uiStorePut(_ space: V, _ key: V, _ value: V) -> V {
-    try? rtS(value).write(to: uiStoreFile(space, key), atomically: true, encoding: .utf8)
-    return .vNull
+    OffMain.store.sync { .vStr((try? String(contentsOf: uiStoreFile(space, key), encoding: .utf8)) ?? "") }
 }
 
 func uiStoreDelete(_ space: V, _ key: V) -> V {
-    try? FileManager.default.removeItem(at: uiStoreFile(space, key))
+    OffMain.store.sync { _ = try? FileManager.default.removeItem(at: uiStoreFile(space, key)) }
     return .vNull
 }
 
 /// The keys a space holds, as the file names say them: a key folded by uiStoreSafe comes back folded.
 func uiStoreKeys(_ space: V) -> V {
-    let names = (try? FileManager.default.contentsOfDirectory(atPath: uiStoreDir(space).path)) ?? []
+    let names = OffMain.store.sync {
+        (try? FileManager.default.contentsOfDirectory(atPath: uiStoreDir(space).path)) ?? []
+    }
     return rtArr(names.filter { $0.hasSuffix(".json") }.map { (n: String) -> V in V.vStr(String(n.dropLast(5))) })
 }
 
 func uiStoreClear(_ space: V) -> V {
-    try? FileManager.default.removeItem(at: uiStoreDir(space))
+    OffMain.store.sync { _ = try? FileManager.default.removeItem(at: uiStoreDir(space)) }
     return .vNull
 }
 
@@ -3039,7 +3142,8 @@ final class WebSaid: NSObject, WKScriptMessageHandler {
 /// A sandboxed page's framing document and the app's own files for its frame (`everyui-page:`), answered here, never
 /// fetched: `everyui-page://frame/<n>` the document, an iframe with the page's flags holding the page; and
 /// `everyui-page://asset/<path>` a file of the bundle's, so a page of the app's own is framed with its own files and
-/// reads no other.
+/// reads no other. A Files.source is at `everyui-page://source-<token>/`, framed or not: answered to the page it was
+/// given to alone, an origin of its own for each (PageSources, PagesRuntime.swift).
 final class WebFramed: NSObject, WKURLSchemeHandler {
     static let scheme = "everyui-page"
     weak var page: WebPage?
@@ -3047,6 +3151,10 @@ final class WebFramed: NSObject, WKURLSchemeHandler {
     func webView(_ webView: WKWebView, start task: WKURLSchemeTask) {
         guard let url = task.request.url, let page = page else {
             task.didFailWithError(NSError(domain: NSURLErrorDomain, code: NSURLErrorFileDoesNotExist))
+            return
+        }
+        if let source = page.sourced, url.host == source.host {
+            PageAnswer.file(task, source.file, source.mime)
             return
         }
         var data: Data? = nil
@@ -3068,7 +3176,7 @@ final class WebFramed: NSObject, WKURLSchemeHandler {
         task.didReceive(body)
         task.didFinish()
     }
-    func webView(_ webView: WKWebView, stop task: WKURLSchemeTask) {}
+    func webView(_ webView: WKWebView, stop task: WKURLSchemeTask) { PageAnswer.stop(task) }
 }
 
 /// A file's type by its extension, for the frame of a sandboxed page of the app's own.
@@ -3147,6 +3255,8 @@ final class WebPage: WKWebView, WKNavigationDelegate, WKUIDelegate {
     var own = false
     var provisional = false
     var watching: NSKeyValueObservation? = nil
+    /// What else is heard of it: its first paint, its frames, the keyboard, its downloads (PagesRuntime.swift).
+    let also = PageHeard()
     /// The page shown in this one's place, filling it, where it is to be `fresh`: a configuration's data store is the
     /// view's for good, so one in a store of its own is a view of its own.
     var within: WebPage? = nil
@@ -3167,23 +3277,29 @@ final class WebPage: WKWebView, WKNavigationDelegate, WKUIDelegate {
         super.init(frame: .zero, configuration: c)
         WebPage.live.add(self)
         serves.page = self
+        witness()
         navigationDelegate = self
         uiDelegate = self
         scrollView.contentInsetAdjustmentBehavior = .never
+        scrollView.scrollsToTop = false   // TopScroll sends it there, where it is the screen's main one
         setClear(false)
         // what the page puts there without loading anything (pushState, a fragment): once the turn is over, when a load
         // begun has said so
         watching = observe(\.url, options: []) { page, _ in DispatchQueue.main.async { page.tellAddress() } }
     }
 
+    /// The Files.source it shows, while that is held.
+    var sourced: PageSource? { PageSources.at(source) }
+
     /// The page's address told, once it has committed: a page of the app's own (a file of the bundle's, a `data:`
-    /// address) as the app gave it. Not the blank page a view was made ready with.
+    /// address, a Files.source) as the app gave it. Not the blank page a view was made ready with.
     func tellAddress() {
         if released || sandboxed || provisional || !rtIsFn(addressed) { return }
         guard let at = url else { return }
         let said = at.absoluteString
         if said == "about:blank" && source != said { return }
-        let ours = at.scheme == "data" || (at.isFileURL && asked != nil && at.path == asked!.path)
+        let ours = at.scheme == "data" || (at.isFileURL && asked != nil && at.path == asked!.path) ||
+            at.scheme == WebFramed.scheme
         RtGuard("a web page's address", addressed, [.vStr(ours ? source : said)])
     }
 
@@ -3204,6 +3320,7 @@ final class WebPage: WKWebView, WKNavigationDelegate, WKUIDelegate {
         loadedTo = page.loadedTo
         addressed = page.addressed
         stopAt = page.stopAt
+        also.take(page.also)
         flags = page.flags
         hearing = page.hearing
         customUserAgent = page.customUserAgent
@@ -3250,6 +3367,7 @@ final class WebPage: WKWebView, WKNavigationDelegate, WKUIDelegate {
     func lend() {
         content.removeAllUserScripts()
         content.removeScriptMessageHandler(forName: bridge)
+        if !released { witnessScripts() }
         if bridge.isEmpty || !lent || released { return }
         content.add(WebSaid(self), name: bridge)
         let name = webJson(bridge)
@@ -3313,6 +3431,12 @@ final class WebPage: WKWebView, WKNavigationDelegate, WKUIDelegate {
             load(URLRequest(url: host))
             return
         }
+        // bytes of the app's own: by the app's scheme, never as a file, which could read others beside it
+        if let held = sourced, let at = URL(string: sourceAddress(held)) {
+            asked = at
+            load(URLRequest(url: at))
+            return
+        }
         if URL(string: source)?.scheme == nil {
             let path = String(source.prefix { $0 != "?" && $0 != "#" })
             let file = bundlePath(path)
@@ -3333,9 +3457,16 @@ final class WebPage: WKWebView, WKNavigationDelegate, WKUIDelegate {
         load(URLRequest(url: u))
     }
 
+    /// Where a page reads a Files.source: its own host, and the fragment or the query the app put after its address.
+    func sourceAddress(_ held: PageSource) -> String {
+        WebFramed.scheme + "://" + held.host + "/" + String(source.drop { $0 != "?" && $0 != "#" })
+    }
+
     /// What a sandboxed page's frame shows: a path the bundle holds as its file under `everyui-page://asset/`; a
-    /// site-absolute one it does not, the app's server's; anything else as it is.
+    /// Files.source at its own host; a site-absolute path the bundle does not hold, the app's server's; anything else as
+    /// it is.
     func frameSource() -> String {
+        if let held = sourced { return sourceAddress(held) }
         if URL(string: source)?.scheme == nil {
             let path = String(source.prefix { $0 != "?" && $0 != "#" })
             if !path.isEmpty, FileManager.default.fileExists(atPath: bundlePath(path)) {
@@ -3433,18 +3564,24 @@ final class WebPage: WKWebView, WKNavigationDelegate, WKUIDelegate {
             evaluateJavaScript("(function () { var f = document.querySelector('iframe'); if (f) f.focus(); })()",
                                completionHandler: nil)
         }
+        keysLooked()
     }
 
     /// The keys the app gave a page the root's controller's again, or a field's that has the keyboard by now.
     static func keysBack() {
-        if keyed == nil { return }
+        guard let page = keyed else { return }
         keyed = nil
-        if FieldBox.editingNow == nil { _ = UI.root?.window?.rootViewController?.becomeFirstResponder() }
+        defer { page.keysLooked() }
+        if FieldBox.editingNow == nil, !richHasKeys() { _ = UI.root?.window?.rootViewController?.becomeFirstResponder() }
     }
 
-    /// A touch on `view`, the app's to hear: outside the page the app gave the keys, it takes them back.
+    /// A touch on `view`, the app's to hear: outside the page that has the keys, given them or touched, it takes them
+    /// back, as a browser's page does from its frame.
     static func touched(_ view: UIView?) {
-        if let page = keyed, view?.isDescendant(of: page) != true { keysBack() }
+        guard let page = keyed ?? live.allObjects.first(where: { $0.answersKeys }), view?.isDescendant(of: page) != true
+        else { return }
+        keyed = page
+        keysBack()
     }
 
     func release() {
@@ -3456,6 +3593,7 @@ final class WebPage: WKWebView, WKNavigationDelegate, WKUIDelegate {
         replied = .vNull
         addressed = .vNull
         stopAt = .vNull
+        also.end()
         watching?.invalidate()
         watching = nil
         within?.release()
@@ -3468,7 +3606,7 @@ final class WebPage: WKWebView, WKNavigationDelegate, WKUIDelegate {
         stopLoading()
         load(URLRequest(url: URL(string: "about:blank")!))
         content.removeAllUserScripts()
-        content.removeScriptMessageHandler(forName: bridge)
+        content.removeAllScriptMessageHandlers()
         navigationDelegate = nil
         uiDelegate = nil
         removeFromSuperview()
@@ -3480,6 +3618,11 @@ final class WebPage: WKWebView, WKNavigationDelegate, WKUIDelegate {
                  decisionHandler: @escaping (WKNavigationActionPolicy, WKWebpagePreferences) -> Void) {
         // (framed, a sandboxed page's script is its frame's sandbox's to allow, as a browser's)
         preferences.allowsContentJavaScript = sandboxed || allows("allow-scripts")
+        // a link to keep rather than go to (`download`), which goes nowhere
+        if action.shouldPerformDownload, let what = action.request.url {
+            decisionHandler(downloads(what, nil) ? .download : .cancel, preferences)
+            return
+        }
         if sandboxed {
             let url = action.request.url
             let scheme = url?.scheme?.lowercased() ?? ""
@@ -3491,7 +3634,7 @@ final class WebPage: WKWebView, WKNavigationDelegate, WKUIDelegate {
                     decisionHandler(.cancel, preferences)
                     return
                 }
-            } else if !pages.contains(scheme) && !(scheme == WebFramed.scheme && url?.host == "asset") {
+            } else if !pages.contains(scheme) && !(scheme == WebFramed.scheme && servesFrame(url?.host)) {
                 decisionHandler(.cancel, preferences)
                 return
             }
@@ -3507,6 +3650,9 @@ final class WebPage: WKWebView, WKNavigationDelegate, WKUIDelegate {
         }
         decisionHandler(.allow, preferences)
     }
+
+    /// Whether a frame of the page may be at `host` of the app's own scheme: the bundle's files, or the source it shows.
+    func servesFrame(_ host: String?) -> Bool { host == "asset" || (host != nil && host == sourced?.host) }
 
     // a new window (window.open, target="_blank") replaces the page, as on Android; sandboxed, only with "allow-popups"
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
@@ -3542,6 +3688,8 @@ final class WebPage: WKWebView, WKNavigationDelegate, WKUIDelegate {
     func failed(_ error: Error) {
         let e = error as NSError
         if e.domain == NSURLErrorDomain && e.code == NSURLErrorCancelled { return }
+        // what came is a download, or the app took the navigation: nothing more is coming, and nothing failed
+        if e.domain == "WebKitErrorDomain" && e.code == 102 { ended(); return }
         print("[ui] web: \(place()) did not load: \(e.localizedDescription)")
         ended()
     }
@@ -3583,7 +3731,9 @@ func webPage(_ node: V) -> WebPage? {
 func uiWebViews() -> V { .vBool(true) }
 
 /// Each live page's handlers, roots of the collector (uiHooks).
-func uiWebRoots() -> [V] { WebPage.live.allObjects.flatMap { [$0.heard, $0.replied, $0.loadedTo, $0.addressed, $0.stopAt] } }
+func uiWebRoots() -> [V] {
+    WebPage.live.allObjects.flatMap { [$0.heard, $0.replied, $0.loadedTo, $0.addressed, $0.stopAt] + $0.also.roots }
+}
 
 /// A view made ready, with its page process started, for the next WebView to take (WebView.prewarm).
 func uiWebPrewarm() -> V {
@@ -3646,8 +3796,10 @@ func uiWebFocus(_ node: V, _ on: V) -> V {
     return .vNull
 }
 
-/// Whether a page has the keys the app gave it.
-func webHasKeys() -> Bool { WebPage.keyed != nil }
+/// Whether a page has the keys, given them by the app or touched, or an embed's guest.
+func webHasKeys() -> Bool {
+    WebPage.keyed != nil || WebPage.live.allObjects.contains { $0.answersKeys } || !GuestKeys.name().isEmpty
+}
 
 /// The colour scheme sandboxed pages' framing documents are in ("dark", else "light"), put on each shown now.
 func uiWebScheme(_ scheme: V) -> V {
@@ -3719,6 +3871,19 @@ func uiWebRelease(_ node: V) -> V { .vNull }
 final class FieldLine: UITextField {
     weak var box: FieldBox?
 
+    /// What labels and describes it on the screen, where it has no name of its own (uiSetLabelledBy, uiSetDescribedBy).
+    override var accessibilityLabel: String? {
+        get {
+            let given = super.accessibilityLabel ?? ""
+            return given.isEmpty ? labelledWords(box) ?? super.accessibilityLabel : given
+        }
+        set { super.accessibilityLabel = newValue }
+    }
+    override var accessibilityHint: String? {
+        get { describedHint(box, super.accessibilityHint) }
+        set { super.accessibilityHint = newValue }
+    }
+
     override func paste(_ sender: Any?) {
         if box?.pasted() != true { super.paste(sender) }
     }
@@ -3733,6 +3898,19 @@ final class FieldLine: UITextField {
 /// A box of lines: a UITextView, its pastes put to the app as a line's are.
 final class FieldLines: UITextView {
     weak var box: FieldBox?
+
+    /// What labels and describes it on the screen, where it has no name of its own (uiSetLabelledBy, uiSetDescribedBy).
+    override var accessibilityLabel: String? {
+        get {
+            let given = super.accessibilityLabel ?? ""
+            return given.isEmpty ? labelledWords(box) ?? super.accessibilityLabel : given
+        }
+        set { super.accessibilityLabel = newValue }
+    }
+    override var accessibilityHint: String? {
+        get { describedHint(box, super.accessibilityHint) }
+        set { super.accessibilityHint = newValue }
+    }
 
     override func paste(_ sender: Any?) {
         if box?.pasted() != true { super.paste(sender) }
@@ -3782,6 +3960,10 @@ final class FieldBox: UIView, Looked, UITextFieldDelegate, UITextViewDelegate {
     let madeSecret: Bool
     var align = "start"
     var direction = ""
+    /// How many columns apart a tab's stops are (0: as the system has them), and a variable face's axes (axedFace).
+    var tabColumns = 0
+    var optical = ""
+    var variations: [Int: Double] = [:]
     var placeholder = ""
     /// The words' height last told, and the selection.
     var wordsTall = -1.0
@@ -3798,6 +3980,8 @@ final class FieldBox: UIView, Looked, UITextFieldDelegate, UITextViewDelegate {
             t.textContainerInset = .zero
             t.textContainer.lineFragmentPadding = 0
             t.isScrollEnabled = true
+            // (a tap on the status bar is the app's scroll's: TopScroll)
+            t.scrollsToTop = false
             t.font = UIFont.systemFont(ofSize: 16)
             t.textColor = uiColor("#1c1b1f")
             t.autocapitalizationType = .sentences
@@ -3876,7 +4060,7 @@ final class FieldBox: UIView, Looked, UITextFieldDelegate, UITextViewDelegate {
     func setWords(_ s: String) {
         if let i = input, i.markedTextRange != nil, s == words { return }
         if let f = line { f.text = s } else { lines?.text = s }
-        if direction == "auto" { restyle() }
+        if direction == "auto" { restyle() } else { giveTabs() }
         hintLabel.isHidden = placeholder.isEmpty || !s.isEmpty
         measure()
         choseNow()
@@ -3901,9 +4085,11 @@ final class FieldBox: UIView, Looked, UITextFieldDelegate, UITextViewDelegate {
         hintLabel.font = face
         hintLabel.textColor = faint
         hintLabel.isHidden = placeholder.isEmpty || !words.isEmpty
+        giveTabs()
     }
 
-    func setFace(_ f: UIFont) {
+    func setFace(_ asked: UIFont) {
+        let f = axedFace(asked, optical, variations)
         line?.font = f
         lines?.font = f
         restyle()
@@ -3924,6 +4110,7 @@ final class FieldBox: UIView, Looked, UITextFieldDelegate, UITextViewDelegate {
 
     /// An edit: its words to the app, its direction and placeholder with them, a box's height.
     func changed() {
+        Composing.heard(markedLength())
         if direction == "auto" { restyle() }
         hintLabel.isHidden = placeholder.isEmpty || !words.isEmpty
         if rtIsFn(valued) { RtGuard("a field's words", valued, [.vStr(words)]) }
@@ -3969,7 +4156,8 @@ final class FieldBox: UIView, Looked, UITextFieldDelegate, UITextViewDelegate {
         if FieldBox.editingNow === self { FieldBox.editingNow = nil }
         if rtIsFn(done) { RtGuard("a field's keyboard", done, []) }
         DispatchQueue.main.async {
-            if FieldBox.editingNow == nil, !webHasKeys(), let c = UI.root?.window?.rootViewController, !c.isFirstResponder {
+            if FieldBox.editingNow == nil, !webHasKeys(), !richHasKeys(),
+               let c = UI.root?.window?.rootViewController, !c.isFirstResponder {
                 _ = c.becomeFirstResponder()
             }
         }
@@ -4364,10 +4552,14 @@ func fieldWidth(_ v: UIView?, _ size: Double) -> Double? {
     guard let f = v as? FieldBox else { return nil }
     return Double((f.words as NSString).size(withAttributes: [.font: f.face.withSize(size)]).width)
 }
-/// The view VoiceOver reads for a node's: a field's own UITextField or UITextView, which it reads as a field.
-func fieldEditor(_ v: UIView?) -> UIView? { (v as? FieldBox)?.editor }
+/// The view VoiceOver reads for a node's: a field's own UITextField or UITextView, which it reads as a field; a rich
+/// editor's too.
+func fieldEditor(_ v: UIView?) -> UIView? { (v as? FieldBox)?.editor ?? richEditor(v) }
 /// Every field's side again, as the app's direction changes.
-func fieldsRestyle() { for f in FieldBox.live.allObjects { f.restyle() } }
+func fieldsRestyle() {
+    for f in FieldBox.live.allObjects { f.restyle() }
+    richRestyle()
+}
 /// Whether `v` is a field not being typed in, whose touches are the app's (pointerHit passes it by).
 func fieldIdle(_ v: UIView) -> Bool { (v as? FieldBox).map { !$0.editing } ?? false }
 /// Whether a single-line field has the keyboard: its return key is its own (textFieldShouldReturn), so a keyboard's
@@ -4375,6 +4567,7 @@ func fieldIdle(_ v: UIView) -> Bool { (v as? FieldBox).map { !$0.editing } ?? fa
 func fieldTakesReturn() -> Bool { FieldBox.editingNow?.line != nil }
 /// Words typed into the field the keyboard is in, as its keyboard types (the drive's `type`); whether there was one.
 func fieldType(_ s: String) -> Bool {
+    if richType(s) { return true }
     guard let f = FieldBox.editingNow, let i = f.input else { return false }
     i.insertText(s)
     f.changed()
@@ -4384,6 +4577,7 @@ func fieldType(_ s: String) -> Bool {
 /// Words an input method composes (marked text, as a Japanese or Chinese keyboard's are before they are chosen) in the
 /// field the keyboard is in, or (nil) the words composed finished; how many are marked after, -1 with no field.
 func fieldMark(_ s: String?) -> Int {
+    if let marked = richMark(s) { return marked }
     guard let f = FieldBox.editingNow, let i = f.input else { return -1 }
     if let s = s { i.setMarkedText(s, selectedRange: NSRange(location: s.utf16.count, length: 0)) }
     else { i.unmarkText() }
@@ -4802,6 +4996,8 @@ final class PointerHandlers {
     var keepsDrag = false
     /// A finger's tap a little outside it is its own (uiSetTapReach).
     var reaches = false
+    /// Its tip, its shape, its scroll's place and mark (HandsRuntime.swift), once any is said.
+    var hands: HandsOf? = nil
 }
 var pointerKey: UInt8 = 0
 /// Every view that has handlers, for the collector's roots while it lives.
@@ -4817,7 +5013,10 @@ func pointerHandlers(_ v: UIView, _ make: Bool) -> PointerHandlers? {
 }
 
 func uiPointerRoots() -> [V] {
-    pointerViews.allObjects.flatMap { v in pointerHandlers(v, false).map { Array($0.kinds.values) } ?? [] }
+    pointerViews.allObjects.flatMap { v -> [V] in
+        guard let h = pointerHandlers(v, false) else { return [] }
+        return Array(h.kinds.values) + (h.hands.map { [$0.over] } ?? [])
+    }
 }
 
 /// `f(x, y)` for each pointer event of `kind` on the node, at the root's coordinates in the app's units. An Apple TV
@@ -4927,28 +5126,44 @@ enum Touch {
     static var downAt = CGPoint.zero
     static var strayed = false
     static var pressedLong = false
+    /// A finger put down on a scroll still gliding, which it stopped: no tap, and no hold.
+    static var caught = false
     /// Whether the last menu asked for was put up (uiMenuAnswered).
     static var answered = false
     static var taken = false
     static var held: DispatchWorkItem? = nil
+    /// The link a press went down on, which its lift there follows.
+    static var link: WordLink? = nil
     /// How far a finger may move and still tap, in points.
     static let slop: CGFloat = 10
 }
 
 /// A touch's phase ("down", "move", "up", "cancel") at `p`, the root's points, from RootViewController or the drive.
 /// As Android has it: what it went down on hears it to the end (and the root its press, its moves and its lift, as a
-/// page hears them on the web); a finger held still on what has a menu asks for it; a drag along a scroll further than a tap
-/// may is taken by the scroll (what it went down on told it was lifted); and a lift where it went down, no further than
-/// a tap may have strayed, is a click. A finger's tap near a small control, rather than on it, clicks that instead
-/// (pointerReached); the rest of the touch is what it went down on's all the same.
+/// page hears them on the web); a finger put down in a scroll still gliding stops that and is the scroll's; a finger held
+/// still on what has a menu asks for it; a drag along a scroll further than a tap may is taken by the scroll (what it went
+/// down on told it was lifted: takeDrag); and a lift where it went down, no further than a tap may have strayed, is a
+/// click. A finger's tap near a small control, rather than on it, clicks that instead (pointerReached); the rest of the
+/// touch is what it went down on's all the same.
 func uiTouch(_ phase: String, _ p: CGPoint, _ finger: Bool) {
     UI.finger = finger
+    // (a selection being made or carried on has the whole touch)
+    if wordsTake(phase, p, finger) { return }
     let root: UIView? = UI.root
     switch phase {
     case "down":
+        Wheel.stop()
+        #if os(iOS)
+        PlainTip.hide()
+        #endif
         Touch.target = root.flatMap { pointerHit($0, p) { !$0.kinds.isEmpty } }
+        let gliding = finger ? glidingScroll(Touch.target) : nil
+        Touch.caught = gliding != nil
+        if let g = gliding { Touch.target = g }
         Touch.downAt = p
-        Touch.reached = finger ? pointerReached(p) : nil
+        // (a finger that stops a glide follows no link it lands on)
+        Touch.link = Touch.caught ? nil : wordLink(p)
+        Touch.reached = finger && !Touch.caught && Touch.link == nil ? pointerReached(p) : nil
         Touch.strayed = false
         Touch.pressedLong = false
         Touch.taken = false
@@ -4957,13 +5172,19 @@ func uiTouch(_ phase: String, _ p: CGPoint, _ finger: Bool) {
         // and the root after it: what listens there for any press (a message's buttons, kept for a press on them as
         // the click lets the focus go) heard none that landed on a button
         if Touch.target !== root { pointerFire("down", root, p) }
-        if let t = Touch.target, let holder = pointerHolder(t) {
+        let holder = Touch.target.flatMap(pointerHolder)
+        if !Touch.caught, holder != nil || wordsAnswerHold(p) {
+            let target = Touch.target
             // (one that asked what is around it, which put no menu up, is still a press of its own: its lift clicks)
             let ask = { (at: CGPoint) in
                 Touch.answered = false
-                Touch.pressedLong = true
-                pointerFire("menu", holder, at)
-                if holder !== t { Touch.pressedLong = Touch.answered }
+                if let h = holder {
+                    Touch.pressedLong = true
+                    pointerFire("menu", h, at)
+                    if h !== target { Touch.pressedLong = Touch.answered }
+                }
+                // where the app put no menu up: a link's, or the word under the finger selected
+                if !Touch.answered && wordsHold(at) { Touch.pressedLong = true }
             }
             if UI.button == 2 {
                 ask(p)
@@ -4977,16 +5198,23 @@ func uiTouch(_ phase: String, _ p: CGPoint, _ finger: Bool) {
             }
         }
     case "move":
-        let dx = abs(p.x - Touch.downAt.x), dy = abs(p.y - Touch.downAt.y)
-        if dx > Touch.slop || dy > Touch.slop {
+        let dx = p.x - Touch.downAt.x, dy = p.y - Touch.downAt.y
+        let far = max(abs(dx), abs(dy))
+        if far > Touch.slop {
             Touch.strayed = true
             Touch.held?.cancel()
             Touch.held = nil
-            if !Touch.taken, let scroll = pointerScrollTaking(dx, dy) {
+        }
+        if !Touch.taken, far > takingSlop() {
+            if let scroll = pointerScrollTaking(dx, dy) {
                 Touch.taken = true
-                pointerFire("up", Touch.target, p)
-                Touch.target = scroll
-                pointerFire("down", scroll, Touch.downAt)
+                Touch.strayed = true
+                Touch.held?.cancel()
+                Touch.held = nil
+                takeDrag(scroll, p)
+            } else if let t = Touch.target, (pointerHandlers(t, false)?.along ?? 0) != 0 {
+                // a scroll's own, along it or across: settled once, as the scroll settles it (DragAxis)
+                Touch.taken = true
             }
         }
         pointerFire("move", Touch.target, p)
@@ -4997,7 +5225,16 @@ func uiTouch(_ phase: String, _ p: CGPoint, _ finger: Bool) {
         let target = Touch.target
         pointerFire("up", target, p)
         if target !== root { pointerFire("up", root, p) }
-        if phase == "up", finger, !Touch.pressedLong, !Touch.strayed, let near = Touch.reached, let top = root,
+        let tapped = phase == "up" && !Touch.pressedLong && !Touch.strayed && !Touch.caught
+        var followed = false
+        if Touch.caught {
+            Touch.caught = false
+            Touch.link = nil
+        } else if phase == "up", !Touch.pressedLong, !(Touch.strayed && finger), let link = Touch.link, link.holds(p) {
+            followed = true
+            Touch.link = nil
+            link.follow()
+        } else if phase == "up", finger, !Touch.pressedLong, !Touch.strayed, let near = Touch.reached, let top = root,
            near.isDescendant(of: top) {
             // just inside its edge, as a click on it is
             let box = near.convert(near.bounds, to: top)
@@ -5007,54 +5244,11 @@ func uiTouch(_ phase: String, _ p: CGPoint, _ finger: Bool) {
             let at = root.map { $0.convert(p, to: t) } ?? p
             if !Touch.strayed || t.bounds.contains(at) { pointerFire("click", t, p) }
         }
+        wordsLifted(p, tapped && !followed)
+        Touch.link = nil
         Touch.reached = nil
         Touch.target = nil
     }
-}
-
-/// The scroll round what the touch went down on that takes a drag of `dx` across and `dy` down: one along that
-/// direction, further along it than across it, and nothing between that keeps its own drag.
-func pointerScrollTaking(_ dx: CGFloat, _ dy: CGFloat) -> UIView? {
-    var at = Touch.target
-    while let v = at {
-        if let h = pointerHandlers(v, false) {
-            if h.keepsDrag { return nil }
-            if v !== Touch.target && ((h.along == 1 && dy > dx) || (h.along == 2 && dx > dy)) { return v }
-        }
-        at = v.superview
-        if v === UI.root { break }
-    }
-    return nil
-}
-
-/// What a hovering pointer (an iPad's trackpad or mouse) is over, entered: each view from the deepest that listens to
-/// the root, told as the pointer comes onto it and goes off it, and the deepest its moves.
-var pointerOver: [UIView] = []
-func uiHover(_ p: CGPoint?) {
-    UI.finger = false
-    var now: [UIView] = []
-    if let p = p, let root = UI.root, let hit = pointerHit(root, p, { !$0.kinds.isEmpty }) {
-        var at = hit
-        while true {
-            if pointerHandlers(at, false) != nil { now.append(at) }
-            if at === root { break }
-            guard let up = at.superview else { break }
-            at = up
-        }
-    }
-    for v in pointerOver where !now.contains(where: { $0 === v }) { pointerFire("leave", v, p ?? .zero) }
-    for v in now where !pointerOver.contains(where: { $0 === v }) { pointerFire("enter", v, p ?? .zero) }
-    pointerOver = now
-    if let p = p { pointerFire("move", now.first, p) }
-}
-
-/// A trackpad's two fingers or a mouse's wheel, `dx` and `dy` points the content is to move, to the deepest view under
-/// `p` that hears the wheel.
-func uiWheel(_ p: CGPoint, _ dx: CGFloat, _ dy: CGFloat) {
-    UI.finger = false
-    guard let root = UI.root, let v = pointerHit(root, p, { $0.kinds["wheel"] != nil }) else { return }
-    guard let f = pointerHandlers(v, false)?.kinds["wheel"] else { return }
-    RtGuard("pointer wheel", f, [.vDbl(Double(dx)), .vDbl(Double(dy))])
 }
 
 // MARK: - the drive: input from a test, over localhost, in a build made for it (tools/apple-drive.sh)
@@ -5861,7 +6055,8 @@ func uiReaderFocus(_ node: V, _ label: V, _ hint: V) -> V {
         if words.isEmpty { v.isAccessibilityElement = true }
     }
     let h = rtS(hint)
-    if !h.isEmpty { v.accessibilityHint = h }
+    // (what describes it on the screen is in `h` as it is now, and read by the view itself as it is when asked)
+    if !h.isEmpty && relations(found, false)?.describer == nil { v.accessibilityHint = h }
     UIAccessibility.post(notification: .layoutChanged, argument: v)
     return .vNull
 }

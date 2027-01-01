@@ -186,7 +186,7 @@ struct EndFade: Equatable {
 /// animation that is never let run. The tint and the grey UIKit lays over its blur are hidden, as CSS has neither.
 ///
 /// UIKit blurs nothing behind a view that is see-through as a whole (`opacity` under 1) or masked, or in one.
-final class FrostView: UIVisualEffectView {
+final class FrostView: UIVisualEffectView, RuntimeOwn {
     /// How strong UIKit's blur is when whole: the gaussian's deviation, in points, as measured over a hard edge. Held part
     /// of the way, it is that part of it.
     #if os(tvOS)
@@ -303,7 +303,7 @@ final class Look {
     private var masking: CAGradientLayer? = nil
     private var dark: CALayer? = nil
     private var glass: FrostView? = nil
-    private var haze: FrostView? = nil
+    private(set) var haze: FrostView? = nil
     /// The layers under what the view holds, in the order they lie in it now.
     private var placed: [CALayer] = []
     private weak var placedIn: UIView? = nil
@@ -508,7 +508,7 @@ final class Look {
     private func hold(_ node: NodeView) {
         let holder = UIView(frame: node.bounds)
         let held = node.subviews
-        node.addSubview(holder)
+        if let pane = haze { node.insertSubview(holder, belowSubview: pane) } else { node.addSubview(holder) }
         for child in held where !(child is FrostView) { holder.addSubview(child) }
         if let f = node.figures { holder.layer.insertSublayer(f.host, at: 0) }
         inner = holder
@@ -842,10 +842,17 @@ struct WordRun {
     let kern: CGFloat?
     /// The address of a picture drawn in place of its words.
     let picture: String
+    /// Where a tap on it goes, and what it says of that to VoiceOver.
+    let href: String
+    let title: String
+    /// What it is when it is copied: b bold, i slanted, s struck, c code.
+    let marks: String
+    /// Its ground is a code word's, rounded and a little wider than its letters, and not a passage's.
+    let boxed: Bool
 }
 
 /// How many strings a run is given as (RenderNode.setRuns).
-let wordRunFields = 13
+let wordRunFields = 17
 
 func wordRuns(_ fields: V) -> [WordRun] {
     let all = rtItems(fields).map(rtS)
@@ -854,7 +861,8 @@ func wordRuns(_ fields: V) -> [WordRun] {
         WordRun(words: all[i], faced: all[i + 1] == "1", file: all[i + 2], weight: Int(Double(all[i + 3]) ?? 400),
                 size: Double(all[i + 4]) ?? 0, slanted: all[i + 5] == "1", ink: colour(all[i + 6]),
                 ground: colour(all[i + 7]), line: colour(all[i + 8]), struck: all[i + 9] == "1",
-                underlined: all[i + 10] == "1", kern: Double(all[i + 11]).map { CGFloat($0) }, picture: all[i + 12])
+                underlined: all[i + 10] == "1", kern: Double(all[i + 11]).map { CGFloat($0) }, picture: all[i + 12],
+                href: all[i + 13], title: all[i + 14], marks: all[i + 15], boxed: all[i + 16] == "1")
     }
 }
 
@@ -868,6 +876,7 @@ let runPictureDrop: CGFloat = 0.3
 func styledWords(_ runs: [WordRun], _ base: [NSAttributedString.Key: Any], _ face: UIFont,
                  _ picture: (String) -> UIImage?) -> NSAttributedString {
     let all = NSMutableAttributedString()
+    var boxes: [(NSRange, CGFloat)] = []
     for run in runs {
         var look = base
         var own = face
@@ -877,7 +886,10 @@ func styledWords(_ runs: [WordRun], _ base: [NSAttributedString.Key: Any], _ fac
             look[.font] = own
         }
         if let c = run.ink { look[.foregroundColor] = c }
-        if let c = run.ground { look[.backgroundColor] = c }
+        let from = all.length
+        if let c = run.ground {
+            if run.boxed { look[.wordBox] = WordBox(c, own.pointSize) } else { look[.backgroundColor] = c }
+        }
         if run.struck { look[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
         if run.underlined { look[.underlineStyle] = NSUnderlineStyle.single.rawValue }
         if let c = run.line {
@@ -899,7 +911,11 @@ func styledWords(_ runs: [WordRun], _ base: [NSAttributedString.Key: Any], _ fac
             shown.addAttributes(look, range: NSRange(location: 0, length: shown.length))
             all.append(shown)
         }
+        if run.ground != nil && run.boxed && all.length > from {
+            boxes.append((NSRange(location: from, length: all.length - from), own.pointSize * WordBox.side))
+        }
     }
+    for (range, side) in boxes { WordBox.makeRoom(all, range, side) }
     return all
 }
 
@@ -925,8 +941,9 @@ func uiSetRuns(_ node: V, _ fields: V) -> V {
     return .vNull
 }
 
-/// A tab's stops in a label's words this many columns of its face apart; 0, the face's own.
+/// A tab's stops in a label's or a field's words this many columns of its face apart; 0, the face's own.
 func uiSetTabSize(_ node: V, _ columns: V) -> V {
+    if fieldTabs(view(node), max(0, Int(dbl(columns)))) { return .vNull }
     guard let l = view(node) as? OutlinedLabel else { return .vNull }
     l.tabColumns = max(0, Int(dbl(columns)))
     place(l, geo(l))
@@ -936,6 +953,7 @@ func uiSetTabSize(_ node: V, _ columns: V) -> V {
 /// A variable face's axes: `optical` "auto" for letters cut for their size, "none" for the face's own, "" for neither
 /// said, and `variations` as CSS writes them (`"wght" 450, "GRAD" 0`). On a face that has them; the face is set again.
 func uiSetFontAxes(_ node: V, _ optical: V, _ variations: V) -> V {
+    if fieldAxes(view(node), rtS(optical), fontAxes(rtS(variations))) { return .vNull }
     guard let l = view(node) as? OutlinedLabel else { return .vNull }
     l.optical = rtS(optical)
     l.variations = fontAxes(rtS(variations))

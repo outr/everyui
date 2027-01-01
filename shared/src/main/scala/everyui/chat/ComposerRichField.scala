@@ -11,8 +11,8 @@ import reactify.*
   * is the message, written as Markdown as a person types it (`RichDoc.typed`: a line break a new line, as a box of plain
   * lines sends it), so what the app hears through `onSend`, the queue and a draft is Markdown as it always was, now
   * formatted. Put back (`value`, a draft taken out of the queue to edit), Markdown is read into the document. Where the
-  * platform has no editing surface of its own (`Platform.richEditing` off: everywhere but the web, for now) the
-  * document is edited as its Markdown in a text area, and `value` is what is written there, as it was written.
+  * platform has no editing surface of its own (`Platform.richEditing` off: Android, the desktop and a television, for
+  * now) the document is edited as its Markdown in a text area, and `value` is what is written there, as it was written.
   *
   * Its toolbar's commands are the editor's; a link's address is asked for in a small dialog (`askLink`), as Primary+K
   * asks. */
@@ -95,7 +95,7 @@ class ComposerRichField(minimum: Double, maximum: Double, points: Double, width:
   def inFocus: Val[Boolean] = editor.typing
   def lines: Val[Double] = editor.size.height
   // the platform's surface has no room at its sides, and a line of words at the middle of a line's box (WebRichEditor:
-  // `look`); a text area has a field's room, as the plain one
+  // `look`, and WritingBox on an iPhone); a text area has a field's room, as the plain one
   override def inset: Option[ComposerInset] =
     if (editor.area.nonEmpty) None
     else Some(ComposerInset(0.0, math.max(0.0, (minimum - points * RichLook.lineSpan) / 2.0), RichLook.lineSpan))

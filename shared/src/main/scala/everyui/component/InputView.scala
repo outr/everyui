@@ -127,8 +127,8 @@ class InputView(secure: Boolean = false, multiline: Boolean = false)
   def caret: Int = node.getCaret()
 
   /** Whether an input method is still composing words in it (a phone's keyboard, the word being typed underlined),
-    * not yet committed to what it holds: Android says so, and the web (between `compositionstart` and
-    * `compositionend`); elsewhere never. */
+    * not yet committed to what it holds: Android says so, an iPhone and an iPad (marked text), and the web
+    * (between `compositionstart` and `compositionend`); elsewhere never. */
   def composing: Boolean = node.inputComposing()
 
   /** The words of the paste last heard landing in it, once, then forgotten: asked as a change to `text` is heard, to

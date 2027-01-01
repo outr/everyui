@@ -37,6 +37,9 @@ private[map] class HeatField(val across: Int, val down: Int, val step: Double) {
   // down); and the edges this outline set out from
   private var cells: Array[Int] = new Array[Int](0)
   private var warm = 0
+  // and each one's coldest corner and warmest, by its place in `cells`: an outline crosses it only between the two
+  private var coldest: Array[Double] = new Array[Double](0)
+  private var warmest: Array[Double] = new Array[Double](0)
   private var next: Array[Int] = new Array[Int](0)
   private var starts: Array[Int] = new Array[Int](0)
   private var started = 0
@@ -44,16 +47,28 @@ private[map] class HeatField(val across: Int, val down: Int, val step: Double) {
   /** Readied to be outlined at `least` and above. Whether anything is so warm. */
   def ready(least: Double): Boolean = {
     cells = new Array[Int](count)
+    coldest = new Array[Double](count)
+    warmest = new Array[Double](count)
     warm = 0
     var j = 0
     while (j < down - 1) {
       var i = 0
+      // (each crossing read once as the left of its cell is the right of the one before)
+      var a = values(j * across)
+      var e = values((j + 1) * across)
       while (i < across - 1) {
         val c = j * across + i
-        if (values(c) >= least || values(c + 1) >= least || values(c + across) >= least || values(c + across + 1) >= least) {
+        val b = values(c + 1)
+        val d = values(c + across + 1)
+        val high = math.max(math.max(a, b), math.max(d, e))
+        if (high >= least) {
           cells(warm) = c
+          coldest(warm) = math.min(math.min(a, b), math.min(d, e))
+          warmest(warm) = high
           warm += 1
         }
+        a = b
+        e = d
         i += 1
       }
       j += 1
@@ -76,21 +91,7 @@ private[map] class HeatField(val across: Int, val down: Int, val step: Double) {
     started = 0
     var k = 0
     while (k < warm) {
-      val c = cells(k)
-      // its corners, clockwise from the top left, and the edges between them
-      val a = values(c) >= level
-      val b = values(c + 1) >= level
-      val d = values(c + across + 1) >= level
-      val e = values(c + across) >= level
-      val top = c
-      val right = count + c + 1
-      val bottom = c + across
-      val left = count + c
-      // each run of corners inside: from the edge it ends on back to the one it begins on
-      if (a && !b) link(top, if (!e) left else if (!d) bottom else right)
-      if (b && !d) link(right, if (!a) top else if (!e) left else bottom)
-      if (d && !e) link(bottom, if (!b) right else if (!a) top else left)
-      if (e && !a) link(left, if (!d) bottom else if (!b) right else top)
+      if (level > coldest(k) && level <= warmest(k)) cross(cells(k), level)
       k += 1
     }
     var ops: Vector[PathOp] = Vector.empty
@@ -109,6 +110,24 @@ private[map] class HeatField(val across: Int, val down: Int, val step: Double) {
       s += 1
     }
     new Path(ops)
+  }
+
+  // the edges of the outline at `level` through the cell at `c`, warm enough at some of its corners and not at others
+  private def cross(c: Int, level: Double): Unit = {
+    // its corners, clockwise from the top left, and the edges between them
+    val a = values(c) >= level
+    val b = values(c + 1) >= level
+    val d = values(c + across + 1) >= level
+    val e = values(c + across) >= level
+    val top = c
+    val right = count + c + 1
+    val bottom = c + across
+    val left = count + c
+    // each run of corners inside: from the edge it ends on back to the one it begins on
+    if (a && !b) link(top, if (!e) left else if (!d) bottom else right)
+    if (b && !d) link(right, if (!a) top else if (!e) left else bottom)
+    if (d && !e) link(bottom, if (!b) right else if (!a) top else left)
+    if (e && !a) link(left, if (!d) bottom else if (!b) right else top)
   }
 
   private def link(from: Int, to: Int): Unit = {

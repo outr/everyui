@@ -11,14 +11,21 @@ import everyui.render.Platform
 class Flick(by: Double => Double) {
   private val fling = new Fling
   private var run: Option[FlingRun] = None
+  /** Given the speed left (pixels a millisecond, along the content's scroll) where a glide comes to an end of the
+    * content still going: what gives there (`Stretch`). */
+  private[everyui] var edge: Double => Unit = (_: Double) => ()
+  /** Told as a glide starts and as it ends or is stopped (`Gliding`). */
+  private[everyui] var heard: Boolean => Unit = (_: Boolean) => ()
 
   /** Whether a glide is still carrying the content on. */
   def gliding: Boolean = run.exists(_.gliding)
 
   /** The glide stopped where it is: a finger put down, the wheel, or the content scrolled some other way. */
   def stop(): Unit = {
+    val was = gliding
     run.foreach(_.stop())
     run = None
+    if (was) heard(false)
   }
 
   /** A finger down at `place`: a glide under way stops where it is, and the drag starts again from here. */
@@ -31,14 +38,26 @@ class Flick(by: Double => Double) {
   /** The finger at `place`. */
   def at(place: Double): Unit = fling.at(place, Flick.ticks())
 
-  /** The finger lifted: the content glides on from how fast it was going, unless it had stopped before it lifted. */
-  def lift(): Unit = {
+  /** How fast the content was going as the finger lifted now, in pixels a millisecond along its scroll: 0 where the
+    * finger had stopped. */
+  def thrown: Double = {
     val v = fling.velocity(Flick.ticks())
-    if (v != 0.0) {
-      val glide = new FlingRun(-v, by)
-      run = Some(glide)
-      glide.start()
+    if (v == 0.0) 0.0 else -v
+  }
+
+  /** The finger lifted: the content glides on from how fast it was going, unless it had stopped before it lifted. */
+  def lift(): Unit = go(thrown)
+
+  /** The content gliding on by itself at `v`, pixels a millisecond along its scroll. */
+  private[everyui] def go(v: Double): Unit = if (v != 0.0) {
+    val glide = new FlingRun(v, by)
+    glide.ended = left => {
+      heard(false)
+      if (left != 0.0) edge(left)
     }
+    run = Some(glide)
+    heard(true)
+    glide.start()
   }
 }
 

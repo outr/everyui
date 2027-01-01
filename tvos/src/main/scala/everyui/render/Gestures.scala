@@ -26,7 +26,7 @@ object Gestures {
   /** No pointer to let through. */
   def passThrough(node: RenderNode): Unit = ()
   def passBetween(node: RenderNode): Unit = ()
-  /** The platform's own plain tips held back while EveryUI draws a tip (`everyui.tooltip.Tooltip`): none to hold back
-    * here. */
-  def plainTips(held: Boolean): Unit = ()
+  /** The platform's own plain tips held back while EveryUI draws a tip (`everyui.tooltip.Tooltip`): an iPad's pointer's
+    * (`RenderNode.setTooltip`). */
+  def plainTips(held: Boolean): Unit = if (!Platform.tv()) uiPlainTips(held)
 }

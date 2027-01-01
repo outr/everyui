@@ -179,11 +179,55 @@ class SGNode
   def apply(node: SGNode, index: Int, property: String, seconds: Double, delay: Double, at: List[Double],
             a: List[Double], b: List[Double]): Unit = native.value
 }
-/** A label's words as styled runs, 13 strings each (`RenderNode.setRuns`). */
+/** A label's words as styled runs, 17 strings each (`RenderNode.setRuns`). */
 @native object uiSetRuns {
   def apply(node: SGNode, fields: List[String]): Unit = native.value
 }
-/** A label's tab stops `columns` of its face apart. */
+/** What a link in a label's words is followed by, given its address. */
+@native object uiFollowRuns {
+  def apply(node: SGNode, follow: String => Unit): Unit = native.value
+}
+/** Asked of a link held (its address, words, title and where, in the app's units): whether a menu went up for it. */
+@native object uiOnLinkHeld {
+  def apply(held: (String, String, String, Double, Double) => Boolean): Unit = native.value
+}
+/** The letter of a label's words under `x`, `y` in its own box, or -1. */
+@native object uiLetterAt {
+  def apply(node: SGNode, x: Double, y: Double): Int = native.value
+}
+/** Where a label's words from `from` up to `to` are: left, top, width and height of each stretch of a line in turn. */
+@native object uiWordBoxes {
+  def apply(node: SGNode, from: Int, to: Int): List[Double] = native.value
+}
+/** The selected words' answers: `copy` them, and the edit menu's two words, Copy and Select all. */
+@native object uiOnWords {
+  def apply(copy: () => Unit, menu: () => List[String]): Unit = native.value
+}
+/** Whether the words of the node, and those under it, can be selected. */
+@native object uiSetSelectable {
+  def apply(node: SGNode, on: Boolean): Unit = native.value
+}
+/** What the node is when words selected across it are copied (`Component.copyAs`). */
+@native object uiSetCopyAs {
+  def apply(node: SGNode, tag: String): Unit = native.value
+}
+/** Every word under the node selected. */
+@native object uiSelectWords {
+  def apply(node: SGNode): Unit = native.value
+}
+/** Whether the node holds some of the words selected. */
+@native object uiHoldsWords {
+  def apply(node: SGNode): Boolean = native.value
+}
+/** The words selected, each label's a line apart. */
+@native object uiWordsText {
+  def apply(): String = native.value
+}
+/** The selection's outline, four strings a line of it (`everyui.render.TextSelection`). */
+@native object uiWordsOutline {
+  def apply(): List[String] = native.value
+}
+/** A label's or a field's tab stops `columns` of its face apart. */
 @native object uiSetTabSize {
   def apply(node: SGNode, columns: Int): Unit = native.value
 }
@@ -347,10 +391,6 @@ class SGNode
 @native object uiStoreGet {
   def apply(space: String, key: String): String = native.value
 }
-/** Keep a document under a key within a space. */
-@native object uiStorePut {
-  def apply(space: String, key: String, value: String): Unit = native.value
-}
 /** Forget one document. */
 @native object uiStoreDelete {
   def apply(space: String, key: String): Unit = native.value
@@ -457,6 +497,83 @@ class SGNode
 @native object uiWebOnReply {
   def apply(node: SGNode, f: (Int, String) => Unit): Unit = native.value
 }
+/** Told as the page last shown first draws something; never a sandboxed one's. */
+@native object uiWebOnPainted {
+  def apply(node: SGNode, f: () => Unit): Unit = native.value
+}
+/** Told as the page comes to have the keyboard's keys or to have them no more, and whether it has them. */
+@native object uiWebOnKeys {
+  def apply(node: SGNode, f: () => Unit): Unit = native.value
+}
+@native object uiWebHasKeys {
+  def apply(node: SGNode): Boolean = native.value
+}
+/** Told (`on`) what each frame inside the page posts to its window, with the frame's origin first. */
+@native object uiWebOnFrames {
+  def apply(node: SGNode, on: Boolean, f: (String, String) => Unit): Unit = native.value
+}
+/** Told of each file the page downloads, as its answer comes: a number for it, its address, its Content-Disposition, its
+  * type, the name WebKit would give it, and its size, below 0 where the answer did not say. */
+@native object uiWebOnDownload {
+  def apply(node: SGNode, f: (Int, String, String, String, String, Double) => Unit): Unit = native.value
+}
+/** The download of that number handed to the system's sheet as `name`, once it is all in. */
+@native object uiWebSaveDownload {
+  def apply(id: Int, name: String): Unit = native.value
+}
+/** Files dragged from another app may be dropped on the node: `over(whether they are there, x, y)` as they come, move and
+  * go; then each that lands to `file`, as uiFilePick's is, and `dropped(x, y)`. */
+@native object uiFileOnDrop {
+  def apply(node: SGNode, over: (Boolean, Double, Double) => Unit, file: (String, String, Double, String) => Unit,
+            dropped: (Double, Double) => Unit): Unit = native.value
+}
+/** Files kept on the device by space and name (everyui.render.Downloads): where one is, one fetched ("" where it could not
+  * be), what a space holds (each name and its size in turn), and all of it gone. */
+@native object uiKeptAddress {
+  def apply(space: String, name: String): String = native.value
+}
+@native object uiKeptFetch {
+  def apply(url: String, space: String, name: String, done: String => Unit): Unit = native.value
+}
+@native object uiKeptList {
+  def apply(space: String, got: List[String] => Unit): Unit = native.value
+}
+@native object uiKeptDrop {
+  def apply(space: String, done: () => Unit): Unit = native.value
+}
+/** Whether guests run in embeds here: on an iPhone or an iPad, where the app's bundle has one's files. */
+@native object uiEmbedsHere {
+  def apply(): Boolean = native.value
+}
+/** A web guest in a view of its own: `page` of the files under `root` in the app's bundle, `script` its end of the
+  * channel (everyui.component.EmbedGuest). */
+@native object uiGuest {
+  def apply(name: String, root: String, page: String, script: String): SGNode = native.value
+}
+@native object uiGuestId {
+  def apply(node: SGNode): String = native.value
+}
+@native object uiGuestSend {
+  def apply(node: SGNode, message: String): Unit = native.value
+}
+@native object uiGuestHear {
+  def apply(node: SGNode, f: String => Unit): Unit = native.value
+}
+/** Told true as the guest is pressed in. */
+@native object uiGuestOnFocus {
+  def apply(node: SGNode, f: Boolean => Unit): Unit = native.value
+}
+/** A keyboard's keys given to the guest, or taken back. */
+@native object uiGuestFocus {
+  def apply(node: SGNode, on: Boolean): Unit = native.value
+}
+@native object uiGuestRelease {
+  def apply(node: SGNode): Unit = native.value
+}
+/** The name of the embed whose guest has the keys, "" for none. */
+@native object uiKeysGuest {
+  def apply(): String = native.value
+}
 /** Heard no more, its page stopped and left on about:blank, and taken off the screen. */
 @native object uiWebRelease {
   def apply(node: SGNode): Unit = native.value
@@ -533,6 +650,68 @@ class SGNode
 @native object uiSetScrollable {
   def apply(node: SGNode, vertical: Boolean, horizontal: Boolean): Unit = native.value
 }
+// ---- what hands and ears meet (swift/runtime/HandsRuntime.swift) ----
+/** Where a scroll's content is, from its top or its left, and how far it can go: its thin mark shown as that moves, and
+  * a drag it cannot take left to the scroll it is in. */
+@native object uiSetScrolled {
+  def apply(node: SGNode, at: Double, furthest: Double): Unit = native.value
+}
+/** Whether a scroll's thin mark shows, and its colour ("" the system's). */
+@native object uiSetScrollMark {
+  def apply(node: SGNode, on: Boolean): Unit = native.value
+}
+@native object uiSetScrollMarkColor {
+  def apply(node: SGNode, hex: String): Unit = native.value
+}
+/** A flick still carries the node's content on, or no longer: a finger put down in it then stops it and taps nothing. */
+@native object uiSetGliding {
+  def apply(node: SGNode, on: Boolean): Unit = native.value
+}
+/** Whether the wheel's turn being heard is a trackpad's, in its own pixels; and what of it went unused, in bits (2
+  * across, 4 down), said after it is heard. */
+@native object uiWheelFine {
+  def apply(): Boolean = native.value
+}
+@native object uiWheelLeft {
+  def apply(bits: Int): Unit = native.value
+}
+/** `f` told whether the pointer is over the node as what is under a still one moves. */
+@native object uiOnOver {
+  def apply(node: SGNode, f: Boolean => Unit): Unit = native.value
+}
+/** The words a pointer resting on the node shows, and its shape over it by its CSS name; "" for none. */
+@native object uiSetTooltip {
+  def apply(node: SGNode, text: String): Unit = native.value
+}
+@native object uiSetCursor {
+  def apply(node: SGNode, name: String): Unit = native.value
+}
+/** Those tips held back while the app's own shows. */
+@native object uiPlainTips {
+  def apply(held: Boolean): Unit = native.value
+}
+/** Whether the key being reported is one held down repeating. */
+@native object uiKeyRepeat {
+  def apply(): Boolean = native.value
+}
+/** The shortcuts iPadOS lists while Command is held, asked for as it wants them: three strings each, what it is called,
+  * its key by the web's name and the modifiers with it ("m", "c", "a", "s"). */
+@native object uiOnShortcuts {
+  def apply(f: () => List[String]): Unit = native.value
+}
+/** What labels the node, or describes it, on the screen (null for nothing): its words read by VoiceOver as it comes to
+  * the node, where the node has none of its own, or after its own description. */
+@native object uiSetLabelledBy {
+  def apply(node: SGNode, by: SGNode): Unit = native.value
+}
+@native object uiSetDescribedBy {
+  def apply(node: SGNode, by: SGNode): Unit = native.value
+}
+/** The node up as a dialog, which VoiceOver stays in (accessibilityViewIsModal). */
+@native object uiSetModal {
+  def apply(node: SGNode, on: Boolean): Unit = native.value
+}
+
 /** A view that drags itself keeps a drag from the scroll it is in. */
 @native object uiSetTouchDrags {
   def apply(node: SGNode, on: Boolean): Unit = native.value
@@ -883,6 +1062,85 @@ class SGNode
   def apply(): Double = native.value
 }
 
+// ---- a rich document's editing surface (Nodes.richEditor), on an iPhone or an iPad: a UITextView drawing the document
+// it is given and saying what the person does (WritingBox, swift/runtime/RichRuntime.swift). A stretch of the document
+// is four numbers: a block and an offset in it, twice. On tvOS these make an empty view and do nothing ----
+@native object uiRich {
+  def apply(): SGNode = native.value
+}
+/** `removed` blocks from `from` on made those `fields` says (AppleRichEditor.fields), and `at` chosen. */
+@native object uiRichDraw {
+  def apply(node: SGNode, from: Int, removed: Int, fields: List[String], at: List[Int]): Unit = native.value
+}
+/** Its words' size, its faces' files, its colours, its line's box and its placeholder (AppleRichEditor.look). */
+@native object uiRichLook {
+  def apply(node: SGNode, fields: List[String], readOnly: Boolean): Unit = native.value
+}
+/** A suggestion's lines drawn dimmed after a place, or none. */
+@native object uiRichGhost {
+  def apply(node: SGNode, block: Int, offset: Int, lines: List[String]): Unit = native.value
+}
+/** The keyboard given to it with `at` chosen, or where a tap on it fell; given up; and whether one has it. */
+@native object uiRichFocus {
+  def apply(node: SGNode, at: List[Int]): Unit = native.value
+}
+@native object uiRichBlur {
+  def apply(node: SGNode): Unit = native.value
+}
+@native object uiRichTyping {
+  def apply(): Boolean = native.value
+}
+/** What is chosen in it; its caret's line's top in its box as it shows, its words scrolled to it, and then its height. */
+@native object uiRichSelection {
+  def apply(node: SGNode): List[Int] = native.value
+}
+@native object uiRichCaretTop {
+  def apply(node: SGNode): Double = native.value
+}
+@native object uiRichCaretHeight {
+  def apply(node: SGNode): Double = native.value
+}
+/** What the person did, by its name, where, and its words; a key of the name given, and whether the editor took it; its
+  * words' height; the keyboard taken; the HTML and the text a copy of a stretch takes; pictures pasted or dropped, by
+  * their types and their bytes. */
+@native object uiRichOnInput {
+  def apply(node: SGNode, f: (String, List[Int], List[String]) => Unit): Unit = native.value
+}
+@native object uiRichOnKey {
+  def apply(node: SGNode, f: String => Boolean): Unit = native.value
+}
+@native object uiRichOnHeight {
+  def apply(node: SGNode, f: Double => Unit): Unit = native.value
+}
+@native object uiRichOnFocus {
+  def apply(node: SGNode, f: () => Unit): Unit = native.value
+}
+@native object uiRichOnCopy {
+  def apply(node: SGNode, f: List[Int] => List[String]): Unit = native.value
+}
+@native object uiRichOnPictures {
+  def apply(node: SGNode, f: (List[Int], List[String], List[Array[Byte]]) => Unit): Unit = native.value
+}
+/** Worked as a keyboard works it, in a build made to be driven: `what` "type", "back", "mark" or "unmark". The
+  * characters it holds after, "" in any other build. */
+@native object uiRichTry {
+  def apply(node: SGNode, what: String, words: String): String = native.value
+}
+
+// ---- speech turned into words (Platform.dictate), on an iPhone or an iPad: swift/runtime/RichRuntime.swift, left out of
+// an app that never asks for it ----
+/** Whether it can, in `language` or the device's. */
+@native object uiDictation {
+  def apply(language: String): Boolean = native.value
+}
+/** One utterance listened for: its number, which stops it (`uiDictateStop`). */
+@native object uiDictate {
+  def apply(language: String, heard: (String, Boolean) => Unit, ended: () => Unit): Int = native.value
+}
+@native object uiDictateStop {
+  def apply(id: Int): Unit = native.value
+}
+
 // ---- pictures of the app (everyui.capture.Snapshot, Platform.screenshot): UIKit draws the app's own window or a node
 // again (drawHierarchy), with no leave to ask; never the screen, the keyboard or another app ----
 /** A node and all in it, over the colour behind it, `scale` times its size: a PNG's bytes and its size in pixels, no
@@ -913,6 +1171,40 @@ class SGNode
   * where it ends first, none where it cannot be read. */
 @native object uiFileRead {
   def apply(address: String, offset: Double, length: Int, done: Array[Byte] => Unit): Unit = native.value
+}
+
+// ---- pages and files (PagesRuntime.swift) ----
+/** `bytes` in a file of the app's own named with `extension`, as an address of type `mime` a picture, a player and a page
+  * read; "" where it could not be written (Files.source). */
+@native object uiFileSource {
+  def apply(bytes: Array[Byte], mime: String, extension: String): String = native.value
+}
+/** A source let go: its file and the picture drawn from it. */
+@native object uiFileUnsource {
+  def apply(address: String): Unit = native.value
+}
+/** An empty file named `name` in a directory of its own of the app's, for what is saved: its address, "" where none could
+  * be made. */
+@native object uiFileMake {
+  def apply(name: String): String = native.value
+}
+/** `bytes` written after what the file holds, off the main queue: whether they are in. */
+@native object uiFileAppend {
+  def apply(address: String, bytes: Array[Byte], done: Boolean => Unit): Unit = native.value
+}
+/** What `url` holds (a server's, one of the app's own files, a `data:` address) put in the file as it comes: "", or why it
+  * could not be had. */
+@native object uiFileFetch {
+  def apply(url: String, address: String, done: String => Unit): Unit = native.value
+}
+/** The file handed to the system's sheet, then deleted: 0 and the name it was saved as, 1 where the person closed it, 2 and
+  * why it could not be. */
+@native object uiFileExport {
+  def apply(address: String, done: (Int, String) => Unit): Unit = native.value
+}
+/** The file deleted, never saved. */
+@native object uiFileDiscard {
+  def apply(address: String): Unit = native.value
 }
 
 // ---- servers held to a key (everyui.network.AppleOrigins; UniversalRuntime.swift's Pins, PinRuntime.swift) ----
@@ -1064,4 +1356,77 @@ class SGNode
 /** The sheet of that number closed, where it is still up. */
 @native object uiSignInClose {
   def apply(number: Int): Unit = native.value
+}
+
+// ---- the platform underneath: frames, the network, the device (everyui.render.Platform; SystemRuntime.swift) ----
+/** `f` once, on the display's next frame, before it is drawn. */
+@native object uiNextFrame {
+  def apply(f: () => Unit): Unit = native.value
+}
+/** `f(ms, built)` after each frame the app runs: how long it took until all of it was handed on to be drawn, and until
+  * the program was done with it. */
+@native object uiFrameTimes {
+  def apply(f: (Double, Double) => Unit): Unit = native.value
+}
+/** How often frames come, in Hz. */
+@native object uiRefreshRate {
+  def apply(): Double = native.value
+}
+/** `f` on the main thread once it has nothing else to do, after what was put off before it. */
+@native object uiOffThread {
+  def apply(f: () => Unit): Unit = native.value
+}
+/** Something large was let go of: what is left of it is collected as the app next rests. */
+@native object uiCollect {
+  def apply(): Unit = native.value
+}
+/** A store's document written off the main thread, then `done` on it; what is asked of the store after finds it. */
+@native object uiStoreKeep {
+  def apply(space: String, key: String, value: String, done: () => Unit): Unit = native.value
+}
+/** `child` put before the node at `index` among its parent's others, or moved there. */
+@native object uiInsert {
+  def apply(parent: SGNode, child: SGNode, index: Int): Unit = native.value
+}
+/** Whether an input method is composing words in the field; and whether the key being reported is the input method's. */
+@native object uiFieldComposing {
+  def apply(node: SGNode): Boolean = native.value
+}
+@native object uiKeyComposing {
+  def apply(): Boolean = native.value
+}
+/** Whether there is a network, and `heard` as that changes. */
+@native object uiOnline {
+  def apply(heard: Boolean => Unit): Boolean = native.value
+}
+/** The device's 0: bytes the app uses, 1: bytes it may have more (0 where not said), 2: bytes of memory, 3: cores, 4: how
+  * many of the program's objects there are. */
+@native object uiDeviceNumber {
+  def apply(which: Int): Double = native.value
+}
+@native object uiMemoryLevel {
+  def apply(): String = native.value
+}
+@native object uiDeviceProfile {
+  def apply(): List[(String, String)] = native.value
+}
+/** The bundle id of the store the app came from, "" for none. */
+@native object uiInstallStore {
+  def apply(): String = native.value
+}
+/** `closing` as the system ends the app while it runs. */
+@native object uiOnClosing {
+  def apply(closing: () => Unit): Unit = native.value
+}
+/** The viewer's subtitles: the words' colour, what is behind them and the window ("#rrggbbaa"), the edge, the size. */
+@native object uiCaptionStyle {
+  def apply(): List[String] = native.value
+}
+/** The app's functions the exception was thrown under, a line each; "" where that is not known any more. */
+@native object uiStackOf {
+  def apply(t: Throwable): String = native.value
+}
+/** A picture's cells, each its average colour (0xRRGGBB), row by row; none where it cannot be had. */
+@native object uiPictureCells {
+  def apply(uri: String, across: Int, down: Int, read: List[Int] => Unit): Unit = native.value
 }

@@ -10,7 +10,8 @@ class RichSurface(caret: () => RichRange) extends Component(Nodes.richEditor()) 
   clickFocus @= true
   override def takesTyping: Boolean = true
 
-  focused.attach(f => if (f) node.focusRich(caret()))
+  // (and given up as the focus goes: a phone puts its keyboard away. A browser has moved its own focus by then)
+  focused.attach(f => if (f) node.focusRich(caret()) else node.focusInput(false))
   node.onInputFocus(() => focus())
 
   override private[everyui] def refocus(): Unit = node.focusRich(caret())

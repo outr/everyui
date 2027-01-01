@@ -4,7 +4,7 @@ import everyui.render.Platform
 import everyui.tvos.uiNoticeFront
 
 /** The demos an Apple device runs beside `Main`'s: of `app/full`'s, the pinned origin's, what it keeps sealed, and
-  * signing in; and its notifications, on an iPhone or an iPad. */
+  * signing in; and, on an iPhone or an iPad, its rich editor and dictation, and its notifications. */
 object FullDemos {
   /** Run the demo named `demo`, if it is one of these. Whether it was. */
   def run(demo: String): Boolean =
@@ -18,9 +18,19 @@ object FullDemos {
       SealedDemo.run()
       true
     }
+    else if (demo == "pages") {
+      // pages and files made of bytes, and files saved
+      PagesDemo.run()
+      true
+    }
     else if (demo == "passkeys") {
       // passkeys (`rp=`) and another site's page to sign in at (`page=`)
       PasskeyDemo.run()
+      true
+    }
+    else if (demo == "richedit") {
+      // a rich editor on the system's text view, and speech turned into words (RichEditDemo)
+      RichEditDemo.run()
       true
     }
     // (iOS starts the app with no demo named for a press on one of its notifications, and in the background for a button)

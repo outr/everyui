@@ -171,6 +171,8 @@ import everyui.render.Platform
   *   player     a video over local test media (an MKV with two sound tracks and two subtitles, an MP4, a sound alone):
   *              play, pause, seeks, tracks, rate, volume and each end; `script=1` drives it, `src=` plays others,
   *              `cycle=<seconds>` lets one go mid-playback and opens another, again and again (PlayerDemo)
+  *   corner     what an Apple device plays with AVPlayer: a video in a corner of the screen, and with `part=` a sound's
+  *              spectrum, a silent backdrop, a clip kept, the media servers nearby (`src=`, `auto=1`: CornerDemo)
   *   railperf   a Home cut down to a move of the focus along a rail: a hero of words over `rails=<k>` rails of `n=<cards>`
   *              ringed cards that glide with the focus; OK takes the rail apart and builds it again, or starts `video=`;
   *              each move and each frame of 50 ms or more logged, `rokuperf=1` for a Roku's own counts, `lazy=1` the
@@ -254,6 +256,10 @@ import everyui.render.Platform
   *              on a Roku or an Apple TV (app/full: FullDemos)
   *   looks      how a box and its words can look, a tile each, to compare a platform with the web (`theme=light`,
   *              `from=<n>`, `zoom=`: LooksDemo)
+  *   system     what the platform gives under the app, each checked and logged: frames, children in their order, work put
+  *              off, the network, memory, the device (SystemDemo)
+  *   hands      what hands and ears meet: a page, a rail in it and a list dragged past their ends, by a finger that may
+  *              start on a button, tips and the pointer's shape, a held key, a shortcut, a picture's words (HandsDemo)
   *   selfupdate the example updating itself on Android (`update=` a file or an address, `size=`, `sha=`, `when=`,
   *              `wifi=1`, `offer=1`, `busy=1`: SelfUpdateDemo); also at a launch to /selfupdate; not on a Roku or an
   *              Apple TV (app/full: FullDemos)
@@ -265,10 +271,15 @@ import everyui.render.Platform
   *              (PhoneNoticesDemo); also at a launch to /notices; not on a Roku (app/full and app/apple: FullDemos)
   *   pinned     a server held to a key (`origin=`, `key=`, `auth=`; `call=`, `picture=`, `video=`, `strict=true`): a call,
   *              a picture and a video from it (PinnedDemo); not on a Roku (app/full and app/apple: FullDemos)
+  *   pages      pages and files on an iPhone or an iPad, each step logged as `pages <step> ok` or what is wrong: a page,
+  *              a picture and sounds from bytes (`save=bytes`, `later`, `url`, `stream` or `all` opens the system's sheet
+  *              to save one) (PagesDemo; app/apple: FullDemos)
   *   sealed     records kept sealed under a key in the Keychain, one of them from the launch before (SealedDemo); an Apple
   *              TV, an iPhone and an iPad only (app/apple: FullDemos)
   *   passkeys   passkeys made and signed in with (`rp=<domain>`), and another site's page to sign in at (`page=<address>`,
   *              `close=<seconds>`) (PasskeyDemo); an Apple TV, an iPhone and an iPad only (app/apple: FullDemos)
+  *   richedit   a rich editor on an iPhone's or an iPad's own text view, worked as a keyboard works it where the build is
+  *              made to be driven, and dictation (`theme=light`, `dictate=1`, `check=0`: RichEditDemo) (app/apple: FullDemos)
   */
 @main def main(): Unit = {
   val demo = Platform.launchArg("demo")
@@ -322,6 +333,9 @@ import everyui.render.Platform
   else if (demo == "holdmenu") HoldMenuDemo.run()
   else if (demo == "svg") SvgDemo.run()
   else if (demo == "looks") LooksDemo.run()
+  else if (demo == "system") SystemDemo.run()
+  else if (demo == "words") WordsDemo.run()
+  else if (demo == "hands") HandsDemo.run()
   else if (demo == "pictures") PicturesDemo.run()
   else if (demo == "wrap") TextWrapDemo.run()
   else if (demo == "completion") CompletionDemo.run()
@@ -384,6 +398,7 @@ import everyui.render.Platform
   else if (demo == "audio") AudioDemo.run()
   else if (demo == "audioflip") AudioFlipDemo.run()
   else if (demo == "player") PlayerDemo.run()
+  else if (demo == "corner") CornerDemo.run()
   else if (demo == "leave") LeaveDemo.run()
   else if (demo == "reparent") ReparentDemo.run()
   else if (demo == "fill") FillDemo.run()

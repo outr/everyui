@@ -54,7 +54,7 @@ object EveryUIPlugin extends AutoPlugin {
     @transient val everyuiAppleInfoPlist = taskKey[File]("The Info.plist the Apple app is packaged with: EveryUI's template, out of the everyui-tvos jar, unless the app gives its own")
     @transient val everyuiCommit = taskKey[Option[String]]("The EveryUI commit the everyui jars on the classpath were published from (their manifest's EveryUI-Commit, \"-dirty\" after it if the tree had uncommitted changes), or None where there is none: for recording which EveryUI a build has")
     @transient val everyuiAndroidRules =taskKey[File]("The Android backend's shrinker rules, taken out of the everyui-android jar, for AndroidApk.build")
-    @transient val everyuiEmbedAssets = taskKey[File]("The files of the embeds on the classpath (everyui-monaco-android's Monaco, everyui-terminal-android's xterm.js: everyui-monaco/<version>/, everyui-terminal/<version>/), taken out of their jars: a directory whose contents go into an APK's assets as they are; empty where there are none")
+    @transient val everyuiEmbedAssets = taskKey[File]("The files of the embeds on the classpath (everyui-monaco-android's or -tvos's Monaco, everyui-terminal-android's or -tvos's xterm.js: everyui-monaco/<version>/, everyui-terminal/<version>/), taken out of their jars: a directory whose contents go into an APK's assets as they are; empty where there are none")
 
     // home-screen widgets on Android (AndroidWidgets): none unless everyuiWidgets names the app's WidgetApp
     type AndroidWidget = everyui.sbt.AndroidWidget
@@ -193,7 +193,9 @@ object EveryUIPlugin extends AutoPlugin {
       val cp = classpath.value
       val spiceCore = jar(cp, "spice-core")
       Seq(jar(cp, "everyui-roku", "everyui-tvos"), jar(cp, "reactify"),
-        RokuChannel.spiceTasty(spiceCore, target.value / "everyui-spice-tasty"))
+        RokuChannel.spiceTasty(spiceCore, target.value / "everyui-spice-tasty")) ++
+        // and an iPhone's editor and terminal, where the app has them
+        cp.filter(f => Seq("everyui-monaco-tvos_", "everyui-terminal-tvos_").exists(a => f.getName.startsWith(a)))
     },
     everyuiRokuRuntime := Def.uncached {
       unpack(jar(classpath.value, "everyui-roku"), "everyui/roku/runtime", target.value / "everyui-roku-runtime")

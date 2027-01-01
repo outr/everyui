@@ -1285,6 +1285,8 @@ class RenderNode(val el: html.Element) {
   def setNowPlaying(about: everyui.component.NowPlaying): Unit = ()
   def setMediaSpectrum(on: Boolean): Unit = ()
   def mediaBands(): List[Double] = Nil
+  /** Whether it plays on in a corner of the screen while the app shows something else: never of a player here. */
+  def mediaInCorner(): Boolean = false
 
   // ---- a page of the web (Nodes.web): an iframe, told things and heard through a WebFrame ----
   private[render] var webFrame: WebFrame = null

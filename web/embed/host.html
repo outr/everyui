@@ -1,0 +1,35 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>An embed's guest</title>
+<style>html, body { margin: 0; height: 100%; font: 16px sans-serif; color: #c04040; background: transparent; }</style>
+</head>
+<body>
+<input id="typed" placeholder="A field of the guest's">
+<div id="said">nothing said yet</div>
+<script src="everyui-embed.js"></script>
+<script>
+  // What demo=pages shows in an embed on an iPhone or an iPad: it says back what it is told, and what its page may do: be
+  // a secure one, start a worker from a blob, and read its own files and no other's.
+  var channel = window.everyuiEmbed.channel('demo');
+  function read(url) { return fetch(url).then(function (r) { return r.ok ? 'read' : 'none'; }, function () { return 'kept'; }); }
+  function works() {
+    return new Promise(function (done) {
+      try {
+        var w = new Worker(URL.createObjectURL(new Blob(["postMessage('works')"], { type: 'text/javascript' })));
+        w.onmessage = function (e) { done(e.data); };
+        w.onerror = function () { done('failed'); };
+      } catch (e) { done('refused'); }
+    });
+  }
+  channel.onMessage(function (text) {
+    document.getElementById('said').textContent = text;
+    Promise.all([works(), read('host.html'), read('../Info.plist'), read('everyui-page://asset/Info.plist')]).then(function (r) {
+      channel.send(JSON.stringify({ echo: text, secure: window.isSecureContext, worker: r[0], own: r[1], outside: r[2], page: r[3] }));
+    });
+  });
+</script>
+</body>
+</html>

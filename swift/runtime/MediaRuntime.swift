@@ -5,6 +5,9 @@
 // folder (tools/tvos-run.sh, sbt-everyui's VLCKit). An app built without it (no `-F` to the framework, so neither
 // module can be imported) compiles the stubs at the foot of this file instead, and its media nodes are empty views
 // that play nothing, as before.
+//
+// What VLC cannot do is AVPlayer's (PlayRuntime.swift), which takes a node's playing over for it: a silent video going
+// round behind a screen, a sound listened to for its spectrum, and a video in a corner of the screen.
 
 import UIKit
 import AVFoundation
@@ -47,9 +50,10 @@ enum MediaSession {
             guard let raw = n.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
                   let kind = AVAudioSession.InterruptionType(rawValue: raw) else { return }
             for m in MediaView.live.allObjects where m.about != nil {
-                if kind == .began, m.wanted, m.player?.isPlaying == true {
+                // (AVPlayer has stopped by itself by now)
+                if kind == .began, m.wanted, m.deck != nil || m.player?.isPlaying == true {
                     m.interrupted = true
-                    m.player?.pause()
+                    if let d = m.deck { d.set(false) } else { m.player?.pause() }
                     m.tell("paused")
                 } else if kind == .ended, m.interrupted {
                     m.interrupted = false
@@ -57,7 +61,7 @@ enum MediaSession {
                         AVAudioSession.InterruptionOptions(rawValue: $0)
                     } ?? []
                     if options.contains(.shouldResume) && m.wanted && !m.spent {
-                        m.player?.play()
+                        if let d = m.deck { d.set(true) } else { m.player?.play() }
                         m.tell("resumed")
                     }
                 }
@@ -181,6 +185,25 @@ final class MediaView: UIView, VLCMediaPlayerDelegate {
     var captionRefusal = 0
     /// The sidecars VLC was given, in their order.
     var offered: [(url: String, label: String, language: String)] = []
+    /// AVPlayer, while it plays this in VLC's place; one that has just given it back, its last picture over VLC's view
+    /// until that has one; and the corner of the screen this is in, or on its way to (PlayRuntime.swift).
+    var deck: PlayDeck? = nil
+    var leaving: PlayDeck? = nil
+    var corner: Corner? = nil
+    /// A source AVPlayer could not play: VLC's from then on.
+    var undecked = ""
+    /// Whether this opening is shown and not heard (muted as it opened, and not what the app says is playing): no sound
+    /// of it is opened at all, and the audio session is left as it is. A sound track chosen meanwhile is kept for when
+    /// it is heard.
+    var quiet = false
+    var quietTrack: Int32? = nil
+    /// Whether its sound is listened to for its spectrum (setMediaSpectrum), and the levels last heard.
+    var listening = false
+    var bands: [Double] = []
+    /// Whether a clip is kept on the device (setMediaCached), and the one playing from elsewhere that is to be fetched
+    /// once it plays.
+    var keeping = false
+    var toKeep: URL? = nil
     /// The app's coming back to the front heard, once there has been a relay.
     static var returning: NSObjectProtocol? = nil
 
@@ -220,6 +243,9 @@ final class MediaView: UIView, VLCMediaPlayerDelegate {
         spent = false
         refusal = 0
         captionRefusal = 0
+        quiet = false
+        toKeep = nil
+        bands = []
         if source.isEmpty { return }
         from = start
         start = 0
@@ -234,6 +260,8 @@ final class MediaView: UIView, VLCMediaPlayerDelegate {
             reaches: judge, retries: retries, agent: Pictures.agent)) { Pins.at($0, $1) }
         relay = session
         reaching = reaches
+        // (what goes through the relay, or nowhere, is never AVPlayer's)
+        if session.film != .direct { dropDeck() }
         session.heard = { [weak self, weak session] news in
             if let self = self, let session = session, self.relay === session { self.told(news) }
         }
@@ -317,6 +345,7 @@ final class MediaView: UIView, VLCMediaPlayerDelegate {
         spent = true
         refusal = why.code
         failure = why.words
+        clearLeaving()
         print("[ui] media: " + (refusal == 0 ? "failed: " : "refused: ") + failure)
         speak()
         tell("error")
@@ -331,7 +360,15 @@ final class MediaView: UIView, VLCMediaPlayerDelegate {
             case .refused: return nil
             }
         }
-        guard let at = link(session.film, source) else { return }
+        guard var at = link(session.film, source) else { return }
+        // (a clip kept on the device is played from there; one to be kept is fetched once it plays)
+        if keeping && session.film == .direct && ClipStore.keeps(at) {
+            if let held = ClipStore.held(at) { at = held } else { toKeep = at }
+        }
+        quiet = video && muted && about == nil
+        quietTrack = nil
+        if lead(at, session) { return }
+        dropDeck()
         let relayed = session.film != .direct
         // VLC's own log would say the relay's address
         if session.relayed && MediaView.logging {
@@ -356,6 +393,10 @@ final class MediaView: UIView, VLCMediaPlayerDelegate {
         media.addOption(":network-caching=\(caching)")
         if !wanted { media.addOption(":start-paused") }
         if !hear.isEmpty { media.addOption(":audio-language=\(hear)") }
+        // no sound opened of what is not heard, which would take the audio session: none at all of a loop, and of anything
+        // else a track it does not have, so that it has its own to choose once it is heard (unquiet)
+        if quiet { media.addOption(looping ? ":no-audio" : ":audio-track=9999") }
+        if quiet && looping { media.addOption(":input-repeat=65535") }
         // (those of a source that is relayed go from the relay)
         let own: [(String, String)] = relayed ? [] : headers
         for (name, value) in own {
@@ -380,7 +421,7 @@ final class MediaView: UIView, VLCMediaPlayerDelegate {
             _ = p.addPlaybackSlave(from, type: .subtitle, enforce: false)
         }
         lastTick = CACurrentMediaTime()
-        MediaSession.play(about != nil)
+        if !quiet { MediaSession.play(about != nil) }
         opening = true
         p.play()
         fit()
@@ -389,6 +430,8 @@ final class MediaView: UIView, VLCMediaPlayerDelegate {
 
     func stop() {
         opening = false
+        // (one in the corner plays on there, whatever it is given next)
+        if let c = corner, c.up { deck?.set(false) } else { dropDeck() }
         guard let p = player else { return }
         p.delegate = nil
         p.stop()
@@ -404,6 +447,11 @@ final class MediaView: UIView, VLCMediaPlayerDelegate {
     /// Let go for good: the player stopped and dropped, the view left as it is (a source set again makes another).
     func release() {
         closeRelay()
+        dropDeck()
+        clearLeaving()
+        quiet = false
+        toKeep = nil
+        bands = []
         if let p = player { MediaView.letGo(p) }
         player = nil
         built = []
@@ -454,9 +502,15 @@ final class MediaView: UIView, VLCMediaPlayerDelegate {
     func setPlaying(_ on: Bool) {
         wanted = on
         if awaiting || spent { return }
+        if let d = deck {
+            if on && !quiet { MediaSession.play(about != nil) }
+            d.set(on)
+            speak()
+            return
+        }
         guard let p = player, !source.isEmpty else { return }
         if on {
-            MediaSession.play(about != nil)
+            if !quiet { MediaSession.play(about != nil) }
             // opened again where it has stopped for good; one opening (a source set a moment ago, from its start) is
             // left to open, not opened again from the beginning
             let over = p.state == .ended || p.state == .error || (p.state == .stopped && !opening)
@@ -473,6 +527,12 @@ final class MediaView: UIView, VLCMediaPlayerDelegate {
         if awaiting {
             landing = nil
             pending = at
+            return
+        }
+        if let d = deck {
+            landing = nil
+            if ready { d.seek(at) } else { pending = at }
+            speak()
             return
         }
         guard let p = player else {
@@ -500,12 +560,14 @@ final class MediaView: UIView, VLCMediaPlayerDelegate {
 
     var position: Double {
         if awaiting || spent { return pending ?? from }
+        if let d = deck { return ready ? d.position : pending ?? from }
         guard let p = player else { return start }
         if !ready || !timed { return pending ?? from }
         return Double(p.time.intValue) / 1000.0
     }
 
     var duration: Double {
+        if let d = deck { return d.duration }
         guard let length = player?.media?.length else { return 0.0 }
         return max(0.0, Double(length.intValue) / 1000.0)
     }
@@ -514,6 +576,10 @@ final class MediaView: UIView, VLCMediaPlayerDelegate {
     /// what was said before it is lost. VLC's output on Apple is its software mixer, which cubes the volume it is given
     /// (100 is 1, 200 is 8 times as loud), so the share asked for, as loud as the others make it, is its cube root.
     func sound() {
+        if let d = deck {
+            d.sound(volume, muted, rate)
+            return
+        }
         guard let p = player else { return }
         p.audio?.volume = Int32((cbrt(max(0.0, min(4.0, volume))) * 100.0).rounded())
         p.audio?.isMuted = muted
@@ -525,6 +591,7 @@ final class MediaView: UIView, VLCMediaPlayerDelegate {
     /// Apple, which keeps the place it first worked out); the box itself otherwise, VLC fitting the picture whole
     /// inside it. Subtitles are drawn on the picture, so a covered picture's may be cut at its edges.
     func fit() {
+        if let d = deck { d.fit(bounds, cover) }
         let picture = player?.videoSize ?? .zero
         if cover && picture.width > 0 && picture.height > 0 && bounds.width > 0 && bounds.height > 0 {
             let scale = max(bounds.width / picture.width, bounds.height / picture.height)
@@ -617,7 +684,7 @@ final class MediaView: UIView, VLCMediaPlayerDelegate {
         self.clarity = max(0.0, min(1.0, clarity))
         self.night = max(0.0, min(1.0, night))
         // a new chain is a new player: opened again where it had reached (a moment's break); else heard at once
-        if !MediaView.same(MediaView.chain(self.clarity, self.night), built), let p = player, ready, p.state != .ended {
+        if !MediaView.same(MediaView.chain(self.clarity, self.night), built), deck == nil, let p = player, ready, p.state != .ended {
             start = position
             reopened = true
             open()
@@ -627,14 +694,14 @@ final class MediaView: UIView, VLCMediaPlayerDelegate {
         tell("mixing")
     }
 
-    var aidsHeard: Bool { player != nil && (clarity > 0 || nightOpened > 0) }
+    var aidsHeard: Bool { deck == nil && player != nil && (clarity > 0 || nightOpened > 0) }
 
     /// What is playing, told to the system with where it has reached and how fast.
     func speak() {
         guard let a = about, MediaView.speaking === self else { return }
         var info: [String: Any] = [MPMediaItemPropertyTitle: a.title,
                                    MPNowPlayingInfoPropertyElapsedPlaybackTime: position,
-                                   MPNowPlayingInfoPropertyPlaybackRate: (player?.isPlaying ?? false) ? rate : 0.0]
+                                   MPNowPlayingInfoPropertyPlaybackRate: (deck?.playing ?? player?.isPlaying ?? false) ? rate : 0.0]
         if !a.artist.isEmpty { info[MPMediaItemPropertyArtist] = a.artist }
         if !a.album.isEmpty { info[MPMediaItemPropertyAlbumTitle] = a.album }
         let length = a.seconds > 0 ? a.seconds : duration
@@ -655,7 +722,9 @@ final class MediaView: UIView, VLCMediaPlayerDelegate {
             return
         }
         MediaView.speaking = self
-        if player != nil { MediaSession.play(true) }
+        // (what the app is for is heard, or will be: its sound is opened as any other's)
+        if quiet { unquiet() }
+        if deck != nil || player != nil { MediaSession.play(true) }
         speak()
         if a.art.isEmpty { return }
         let shown = a.art
@@ -682,6 +751,7 @@ final class MediaView: UIView, VLCMediaPlayerDelegate {
     /// Its tracks, sound and text, as VLC numbers them (an elementary stream's id), each with what the file says of
     /// it: its language (as two letters where it is one Apple knows), its name, and the format a subtitle is in.
     func tracks() -> [[String]] {
+        if let d = deck { return ready ? d.tracks() : [] }
         guard let p = player, ready else { return [] }
         var info: [Int: [String: Any]] = [:]
         for case let t as [String: Any] in (p.media?.tracksInformation ?? []) {
@@ -713,6 +783,15 @@ final class MediaView: UIView, VLCMediaPlayerDelegate {
     }
 
     func select(_ kind: String, _ id: String) {
+        if let d = deck {
+            d.select(kind, id)
+            return
+        }
+        // (a sound track chosen of what is not heard would be opened)
+        if quiet && kind != "text" {
+            quietTrack = Int32(id)
+            return
+        }
         guard let p = player else { return }
         if kind == "text" {
             let chosen = Int32(id) ?? -1
@@ -771,6 +850,7 @@ final class MediaView: UIView, VLCMediaPlayerDelegate {
     func diagnostics(_ field: String) -> String {
         if field == "refusal" { return refusal == 0 ? "" : String(refusal) }
         if field == "captionRefusal" { return captionRefusal == 0 ? "" : String(captionRefusal) }
+        if let d = deck { return field == "failure" ? failure : d.says(field) }
         guard let p = player else { return field == "failure" ? failure : "" }
         let all = (p.media?.tracksInformation ?? []).compactMap { $0 as? [String: Any] }
         func of(_ type: String) -> [[String: Any]] {
@@ -802,6 +882,7 @@ final class MediaView: UIView, VLCMediaPlayerDelegate {
 
     var waiting: Bool {
         if awaiting { return wanted }
+        if let d = deck { return wanted && failure.isEmpty && (!ready || d.stalled) }
         guard let p = player, wanted, !source.isEmpty else { return false }
         if !failure.isEmpty || p.state == .error { return false }
         if !ready { return true }
@@ -810,6 +891,7 @@ final class MediaView: UIView, VLCMediaPlayerDelegate {
 
     /// What the link has been carrying, from VLC's input statistics (bytes a microsecond), in bits a second.
     var bandwidth: Int {
+        if let d = deck { return d.bandwidth }
         guard let s = player?.media?.statistics, s.inputBitrate > 0 else { return 0 }
         return Int(Double(s.inputBitrate) * 8.0e6)
     }
@@ -829,6 +911,9 @@ final class MediaView: UIView, VLCMediaPlayerDelegate {
         pending = nil
         sound()
         fit()
+        keep()
+        // (the sound or the first picture is out: a moment more, for the picture to be VLC's)
+        if leaving != nil { DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in self?.clearLeaving() } }
         if reopened {
             reopened = false
         } else {
@@ -854,7 +939,7 @@ final class MediaView: UIView, VLCMediaPlayerDelegate {
 
     func mediaPlayerStateChanged(_ aNotification: Notification) {
         // (a word of what was playing before, come late)
-        if awaiting || spent { return }
+        if awaiting || spent || deck != nil { return }
         guard let p = player else { return }
         switch p.state {
         case .playing, .paused:
@@ -879,6 +964,7 @@ final class MediaView: UIView, VLCMediaPlayerDelegate {
             }
         case .error:
             opening = false
+            clearLeaving()
             // (of a source that is relayed, not in VLC's words, which may say where from)
             if let r = relay, r.film != .direct {
                 failure = r.last.isEmpty ? "VLC could not play it" : r.last
@@ -895,7 +981,7 @@ final class MediaView: UIView, VLCMediaPlayerDelegate {
     }
 
     func mediaPlayerTimeChanged(_ aNotification: Notification) {
-        if awaiting || spent { return }
+        if awaiting || spent || deck != nil { return }
         lastTick = CACurrentMediaTime()
         if !ready, player?.state != .error { arrived() } else if ready, !timed, let p = player { placed(p) }
         // the picture's size, which cover goes by, can come a moment after the first of it
@@ -917,6 +1003,8 @@ func uiMediaSource(_ node: V, _ url: V) -> V {
     guard let m = mediaView(node) else { return .vNull }
     m.source = rtS(url).trimmingCharacters(in: .whitespaces)
     m.reopened = false
+    m.undecked = ""
+    m.clearLeaving()
     if m.source.isEmpty {
         m.release()
         m.spent = false
@@ -963,11 +1051,20 @@ func uiMediaSidecars(_ node: V, _ urls: V, _ labels: V, _ languages: V) -> V {
 }
 
 func uiMediaPlaying(_ node: V, _ on: V) -> V { mediaView(node)?.setPlaying(rtB(on)); return .vNull }
-func uiMediaLoop(_ node: V, _ on: V) -> V { mediaView(node)?.looping = rtB(on); return .vNull }
+func uiMediaLoop(_ node: V, _ on: V) -> V {
+    guard let m = mediaView(node) else { return .vNull }
+    let was = m.looping
+    m.looping = rtB(on)
+    m.deck?.loops = m.looping
+    // (a silent loop of VLC's was told to go round as it was opened)
+    if was && !m.looping && m.quiet && m.deck == nil && m.player != nil { m.again() }
+    return .vNull
+}
 
 func uiMediaMuted(_ node: V, _ on: V) -> V {
     guard let m = mediaView(node) else { return .vNull }
     m.muted = rtB(on)
+    if !m.muted { m.unquiet() }
     m.sound()
     return .vNull
 }
@@ -1035,7 +1132,7 @@ func uiMediaWaiting(_ node: V) -> V { .vBool(mediaView(node)?.waiting ?? false) 
 func uiMediaBandwidth(_ node: V) -> V { .vInt(mediaView(node)?.bandwidth ?? 0) }
 
 func uiMediaSize(_ node: V, _ axis: V) -> V {
-    guard let size = mediaView(node)?.player?.videoSize else { return .vDbl(0) }
+    guard let m = mediaView(node), let size = m.deck?.size ?? m.player?.videoSize else { return .vDbl(0) }
     return .vDbl(Double(rtB(axis) ? size.height : size.width))
 }
 

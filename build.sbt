@@ -593,18 +593,36 @@ lazy val tvos = (project in file("tvos"))
       AppleApp.assemble(outDir, Seq(swift / "runtime" / "ScalaRuntime.swift",
         swift / "runtime" / "CollectionsRuntime.swift", swift / "runtime" / "MutableRuntime.swift",
         swift / "runtime" / "UniversalRuntime.swift", swift / "runtime" / "LooksRuntime.swift",
-        swift / "runtime" / "MediaRuntime.swift", swift / "runtime" / "PdfRuntime.swift",
+        swift / "runtime" / "MediaRuntime.swift",
+        swift / "runtime" / "PlayRuntime.swift",
+        swift / "runtime" / "PdfRuntime.swift",
+        swift / "runtime" / "WordsRuntime.swift",
+        swift / "runtime" / "HandsRuntime.swift",
+        swift / "runtime" / "PagesRuntime.swift",
         swift / "runtime" / "PinRuntime.swift", swift / "runtime" / "RelayRuntime.swift",
         swift / "runtime" / "SealRuntime.swift", swift / "runtime" / "NoticeKitRuntime.swift",
         swift / "runtime" / "NoticeRuntime.swift", swift / "runtime" / "SignInRuntime.swift",
+        swift / "runtime" / "SystemRuntime.swift", swift / "runtime" / "RichRuntime.swift",
         swift / "runtime" / "TextRuntime.swift", swift / "app" / "main.swift"),
         everyuiAppleInfoPlist.value,
         Some(swift / "app" / "Assets.xcassets"), Seq(root / "assets" / "images"), Seq(root / "assets" / "fonts"),
         exampleTranslations(root))
       // demo=webview's pages, in the bundle beside the app as they are beside the web build
       Seq("webview.html", "sandbox.html").foreach(p => IO.copyFile(root / "web" / p, outDir / p))
+      // and demo=pages' embed's guest, where an app's are (AppleApp.embeds)
+      IO.copyFile(root / "web" / "embed" / "host.html", outDir / "everyui-demo" / "1" / "host.html")
       // the release and the build's number as Android's example has them (Platform.appVersionName, appVersion)
       AppleApp.version(outDir, version.value, 1)
+      // a video in a corner of the screen, and the media servers nearby (demo=corner)
+      val plist = outDir / "Info.plist"
+      val words = IO.read(plist)
+      val end = words.lastIndexOf("</dict>")
+      IO.write(plist, words.substring(0, end) + "  <key>UIBackgroundModes</key><array><string>audio</string></array>\n" +
+        "  <key>NSLocalNetworkUsageDescription</key><string>To find the media servers on your network.</string>\n" +
+        words.substring(end))
+      // and why it listens (demo=richedit)
+      AppleApp.purposes(outDir, "NSMicrophoneUsageDescription" -> "To write down what you say",
+        "NSSpeechRecognitionUsageDescription" -> "To turn what you say into words")
       // its notifications on an iPhone or an iPad, with the extension tools/tvos-run.sh --ios builds (demo=notices)
       AppleApp.notices(outDir)
       AppleApp.noticeExtension(outDir, noticeExtensionFiles(root))
@@ -1287,11 +1305,20 @@ lazy val tvosPublished = (project in file("published/tvos"))
     Compile / resourceGenerators += bundled("everyui/swift", root => Seq(root / "swift" / "runtime" / "ScalaRuntime.swift",
       root / "swift" / "runtime" / "CollectionsRuntime.swift",
       root / "swift" / "runtime" / "MutableRuntime.swift",
-      root / "swift" / "runtime" / "UniversalRuntime.swift", root / "swift" / "runtime" / "LooksRuntime.swift", root / "swift" / "runtime" / "MediaRuntime.swift",
-      root / "swift" / "runtime" / "PdfRuntime.swift", root / "swift" / "runtime" / "PinRuntime.swift",
+      root / "swift" / "runtime" / "UniversalRuntime.swift",
+      root / "swift" / "runtime" / "LooksRuntime.swift",
+      root / "swift" / "runtime" / "MediaRuntime.swift",
+      root / "swift" / "runtime" / "PlayRuntime.swift",
+      root / "swift" / "runtime" / "WordsRuntime.swift",
+      root / "swift" / "runtime" / "HandsRuntime.swift",
+      root / "swift" / "runtime" / "PdfRuntime.swift",
+      root / "swift" / "runtime" / "PinRuntime.swift",
+      root / "swift" / "runtime" / "PagesRuntime.swift",
       root / "swift" / "runtime" / "RelayRuntime.swift", root / "swift" / "runtime" / "SealRuntime.swift",
       root / "swift" / "runtime" / "NoticeKitRuntime.swift", root / "swift" / "runtime" / "NoticeRuntime.swift",
-      root / "swift" / "runtime" / "SignInRuntime.swift", root / "swift" / "runtime" / "TextRuntime.swift",
+      root / "swift" / "runtime" / "RichRuntime.swift",
+      root / "swift" / "runtime" / "SignInRuntime.swift", root / "swift" / "runtime" / "SystemRuntime.swift",
+      root / "swift" / "runtime" / "TextRuntime.swift",
       root / "swift" / "app" / "main.swift", root / "swift" / "app" / "Info.plist")).taskValue,
     // the notification service extension, a program of its own beside the app's (everyuiNoticeExtension)
     Compile / resourceGenerators += bundled("everyui/swift-extension", noticeExtensionFiles).taskValue
@@ -1456,7 +1483,7 @@ lazy val root = (project in file("."))
   .aggregate(compiler, compilerApi, reactive, reactiveTest, roku, tvos, desktop, android, webcheck, checks, server, seo, photoPlace,
     web, networkJvm, networkJs, monaco, terminal, sbtEveryui, seoJs, memory,
     desktopPublished, androidPublished, rokuPublished, tvosPublished, monacoDesktopPublished, monacoAndroidPublished,
-    terminalDesktopPublished, terminalAndroidPublished, healthAndroidPublished, qt, qtPublished, qtWebPublished, qtMediaPublished,
+    terminalDesktopPublished, terminalAndroidPublished, monacoTvosPublished, terminalTvosPublished, healthAndroidPublished, qt, qtPublished, qtWebPublished, qtMediaPublished,
     qtJvm, qtJvmPublished, qtJvmWebPublished, qtJvmMediaPublished, qtJvmNativesPublished,
     monacoQtPublished, terminalQtPublished, monacoQtJvmPublished, terminalQtJvmPublished)
   .settings(
@@ -1795,15 +1822,18 @@ lazy val terminalAndroid = (project in file("terminal/android"))
     }
   )
 
-// --- monaco and terminal, published for the desktop and Android ---------------------------------------------------
+// --- monaco and terminal, published for the desktop, Android and Apple devices --------------------------------------
 // Each compiled against its backend's jar (provided: the app depends on the backend itself), with Monaco's or xterm's
 // files as resources under everyui-monaco/<version>/ and everyui-terminal/<version>/: read from the classpath on the
-// desktop, and taken out into an APK's assets by sbt-everyui's everyuiEmbedAssets on Android.
+// desktop, and taken out by sbt-everyui's everyuiEmbedAssets into an APK's assets on Android and, on an iPhone and an
+// iPad, into the app's bundle (AppleApp.embeds).
 //
 //   sbt monacoDesktopPublished/publishLocal   everyui-monaco-desktop
 //   sbt monacoAndroidPublished/publishLocal   everyui-monaco-android
 //   sbt terminalDesktopPublished/publishLocal everyui-terminal-desktop
 //   sbt terminalAndroidPublished/publishLocal everyui-terminal-android
+//   sbt monacoTvosPublished/publishLocal      everyui-monaco-tvos (an iPhone and an iPad)
+//   sbt terminalTvosPublished/publishLocal    everyui-terminal-tvos
 def embedDesktop(sources: File, resources: Def.Initialize[Task[Seq[File]]]): Seq[Setting[?]] = Seq(
   excludeDependencies := Nil,   // the published reactify, as the backends have it
   libraryDependencies += "com.outr" %% "reactify" % reactifyVersion % Provided,
@@ -1825,6 +1855,17 @@ def embedAndroid(sources: File, resources: Def.Initialize[Task[Seq[File]]]): Seq
   Compile / resourceGenerators += resources.taskValue
 ) ++ androidApiChecked
 
+/** The same for an Apple app, which compiles against it and has it compiled through to Swift (sbt-everyui's
+  * everyuiEmitLibraries), its files put in the bundle by AppleApp.embeds. */
+def embedTvos(sources: File, resources: Def.Initialize[Task[Seq[File]]]): Seq[Setting[?]] = Seq(
+  excludeDependencies := Nil,   // the published reactify, as the backends have it
+  libraryDependencies += "com.outr" %% "reactify" % reactifyVersion % Provided,
+  Compile / scalacOptions ++= Seq("-Yretain-trees"),
+  Compile / unmanagedSourceDirectories += sources,
+  libraryDependencies += "org.typelevel" %% "fabric-io" % fabricVersion,
+  Compile / resourceGenerators += resources.taskValue
+)
+
 lazy val monacoDesktopPublished = (project in file("published/monaco-desktop"))
   .dependsOn(desktopPublished % Provided)
   .settings(published)
@@ -1839,6 +1880,13 @@ lazy val monacoAndroidPublished = (project in file("published/monaco-android"))
     description := "Monaco as EveryUI components, over everyui-android's web view")
   .settings(embedAndroid(monacoSources, monacoResources))
 
+lazy val monacoTvosPublished = (project in file("published/monaco-tvos"))
+  .dependsOn(tvosPublished % Provided)
+  .settings(published)
+  .settings(name := "everyui-monaco-tvos",
+    description := "Monaco as EveryUI components on an iPhone and an iPad, over everyui-tvos's WebKit view, for the compiler")
+  .settings(embedTvos(monacoSources, monacoResources))
+
 lazy val terminalDesktopPublished = (project in file("published/terminal-desktop"))
   .dependsOn(desktopPublished % Provided)
   .settings(published)
@@ -1852,6 +1900,57 @@ lazy val terminalAndroidPublished = (project in file("published/terminal-android
   .settings(name := "everyui-terminal-android",
     description := "A terminal (xterm.js) as an EveryUI component, over everyui-android's web view")
   .settings(embedAndroid(terminalSources, terminalResources))
+
+lazy val terminalTvosPublished = (project in file("published/terminal-tvos"))
+  .dependsOn(tvosPublished % Provided)
+  .settings(published)
+  .settings(name := "everyui-terminal-tvos",
+    description := "A terminal (xterm.js) as an EveryUI component on an iPhone and an iPad, over everyui-tvos's WebKit view, for the compiler")
+  .settings(embedTvos(terminalSources, terminalResources))
+
+// --- the Monaco gallery and the terminal demo on an iPhone and an iPad: their guests in WebKit views ------------------
+//   sbt monacoTvos/emitSwift terminalTvos/emitSwift
+//   PROJECT=monacoTvos tools/tvos-run.sh --ios --show          (or terminalTvos) built on the Mac, run in a simulator
+/** An example app over the embeds for an iPhone and an iPad, emitted as Swift (`emitSwift`, tools/tvos-run.sh --ios with
+  * PROJECT naming it): `sources` beside the tvOS backend, with the files `resources` stages (`staged`, by their directory) in
+  * its bundle. */
+def embedTvosApp(sources: Seq[File], staged: Def.Initialize[Task[Seq[File]]]): Seq[Setting[?]] = Seq(
+  publish / skip := true,
+  everyuiAppleInfoPlist := (ThisBuild / baseDirectory).value / "swift" / "app" / "Info.plist",
+  Compile / scalacOptions ++= Seq("-Yretain-trees"),
+  Compile / unmanagedSourceDirectories ++= publishedSources("tvos", "native", spice = false) ++ sources,
+  libraryDependencies += "com.outr" %% "spice-core" % spiceVersion,
+  libraryDependencies += "org.typelevel" %% "fabric-io" % fabricVersion,
+  emitSwift := {
+    val outDir = emitSwiftTask("out-swift", networkLibraries).value
+    val root = (ThisBuild / baseDirectory).value
+    val runtime = (root / "swift" / "runtime" * "*.swift").get().sortBy(_.getName)
+    AppleApp.assemble(outDir, runtime :+ root / "swift" / "app" / "main.swift", everyuiAppleInfoPlist.value,
+      Some(root / "swift" / "app" / "Assets.xcassets"), Seq(root / "assets" / "images"), Seq(root / "assets" / "fonts"))
+    staged.value
+    AppleApp.embeds(outDir, target.value / "embeds")
+    AppleApp.version(outDir, version.value, 1)
+    outDir
+  }
+)
+
+lazy val monacoTvos = (project in file("monaco/tvos"))
+  .dependsOn(reactive, compilerApi)
+  .settings(name := "everyui-monaco-tvos-gallery")
+  .settings(embedTvosApp(Seq(monacoSources, monacoGallerySources,
+    (file("monaco") / "gallery" / "tvos" / "src" / "main" / "scala").getAbsoluteFile), Def.task {
+    MonacoAssets.generate(streams.value.log.info(_), (ThisBuild / baseDirectory).value / "monaco" / "assets",
+      target.value / "embeds")
+  }))
+
+lazy val terminalTvos = (project in file("terminal/tvos"))
+  .dependsOn(reactive, compilerApi)
+  .settings(name := "everyui-terminal-tvos-demo")
+  .settings(embedTvosApp(Seq(terminalSources, terminalDemoSources,
+    (file("terminal") / "demo" / "tvos" / "src" / "main" / "scala").getAbsoluteFile), Def.task {
+    TerminalAssets.generate(streams.value.log.info(_), (ThisBuild / baseDirectory).value / "terminal" / "assets",
+      target.value / "embeds")
+  }))
 
 // --- health: everyui-health-android, Health Connect behind everyui.health.Health -----------------------------------
 // The API (everyui.health) is shared, and every backend answers it (unsupported but here); this is Android's store,

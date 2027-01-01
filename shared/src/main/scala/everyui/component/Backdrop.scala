@@ -20,7 +20,7 @@ import scala.concurrent.duration.*
   * blank; one that never loads brings the old picture back.
   *
   * A `videoSource` (a file, a site-absolute path or a URL; empty for none) plays behind the picture where the platform
-  * plays one behind a screen (`Platform.backdropVideo`: a browser), muted, inline and looping on its own, never
+  * plays one behind a screen (`Platform.backdropVideo`: a browser, Qt, and an Apple device built with VLCKit), muted, inline and looping on its own, never
   * loaded again at the loop. The picture shows at once as ever, and the video takes its place only once it is playing
   * and has enough in hand to play to its end without stopping: in one step, or with `crossfade` the picture fading
   * off it, so there is never a flash or an empty box. It is cropped as the picture is (`alignX`, `alignY`), only one

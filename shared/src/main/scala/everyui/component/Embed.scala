@@ -8,9 +8,9 @@ import reactify.*
   * web's own element, reached through the web backend's `node.el`), or, given a `site`, a web guest (a code editor, a
   * terminal) run from its files.
   *
-  * The guest runs in the app's own page on the web, and in a web view of its own on Android and the desktop. Where
-  * nothing can run it (a Roku, an Apple TV, a desktop built without JavaFX's web view) the `fallback` shows in its
-  * place, and nothing is sent or heard.
+  * The guest runs in the app's own page on the web, and in a web view of its own on Android, an iPhone, an iPad and the
+  * desktop. Where nothing can run it (a Roku, an Apple TV, a desktop built without JavaFX's web view, an iPhone app
+  * without the guest's files) the `fallback` shows in its place, and nothing is sent or heard.
   *
   *   - **Size.** It has none of its own: the container gives it one, and `onSize` tells the guest each new box.
   *   - **Focus in.** The app's focus arriving here (an arrow, Tab, `focus()`) gives the guest the platform's focus and
@@ -129,7 +129,7 @@ class Embed(val name: String, val site: EmbedSite = null, fallback: => Component
 object Embed {
   /** Whether what is behind an embed shows through its guest where the guest's page is clear and the embed's own ground
     * is translucent (a terminal on a theme whose background has alpha, over the app's picture or video), on this
-    * platform: the web, Android, the JavaFX desktop and Qt under either renderer. Where it does not, what is behind is
+    * platform: the web, Android, iOS, the JavaFX desktop and Qt under either renderer. Where it does not, what is behind is
     * the colour the embed sits on, or nothing shows at all, and `whyNotSeenThrough` says why. Under Qt's raster renderer a
     * guest is seen through while nothing of the app's is drawn over it and no box it is in is drawn through its effect,
     * and is drawn on the colour it sits on meanwhile (CONSUMING.md, "Seen through"). (0.1.95) */

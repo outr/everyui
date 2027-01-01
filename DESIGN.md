@@ -2802,6 +2802,20 @@ windows in one runtime on both renderers, H the parity sweep, after which quick 
   drawn, and holds them to a small tolerance for anti-aliasing, for boxes, corners, borders, gradients, pictures,
   clips, transforms and words.
 
+## Pages and files on an iPhone and an iPad (2026-12-31)
+
+- **Each of an app's own pages is an origin of its own.** A `Files.source` is a file in the app's temporary directory, which a
+  picture and VLC read, but never a page: a page of a `file:` address may read what is beside it, and one host for
+  all of them would share one storage. So a page reads it at `everyui-page://source-<token>/`, a host no other page can guess,
+  answered only to the view it was given to (`PageSource`, `PageAnswer` in swift/runtime/PagesRuntime.swift).
+- **What EveryUI hears of a page it hears in a world of its own** (`WKContentWorld`): its script and its message handler
+  are not in the page's, so what it says of who posted a message is WebKit's word.
+- **An embed's guest is at `everyui-embed://<site>/`**, as Qt has it: WebKit takes a scheme an app answers for a secure
+  origin, which workers from blobs and the clipboard need. Whether guests run is asked of the bundle (a directory named
+  `everyui-…` at its root), so an app that has an editor but not its files keeps the read-only text rather than an empty box.
+- **A save makes the file first, then opens the sheet**: UIDocumentPickerViewController exports a file that is there. A
+  folder picked first would let the bytes come after, but asks the person for a folder rather than a place for a file.
+
 ## A secondary click in an embed (2026-12-02)
 
 Voidcraft's desktop audit part 2: a right-click in a terminal showed nothing on Qt (the web views keep their own menus
@@ -4972,6 +4986,34 @@ web; no dialog (`uiEditText`, an Apple TV's way) on a phone.
   (`StillLayers`). A view's own ground is under every layer in it, so a solid one is drawn again over the shadows, and
   over a clear one each shadow has the box cut out of it, as CSS draws it. UIKit cuts a view's shadow with its children,
   so a view with both gets one view inside it that holds and cuts them (`inner`; a picture's is `face`).
+- **The program stays on the main thread, and what waits is done as it rests** (swift/runtime/SystemRuntime.swift,
+  2026-12-31). Running `offThread`'s closures elsewhere was looked at and not done: every object made is linked into one
+  list and counted, each name and shape may be added to a table, `ga` and reactify's state are written with no lock and
+  no check (`@exclusivity(unchecked)`), and the collector walks all of it. A lock on each would cost what taking the
+  checks off won; a second heap with copies between would change what a closure shares. So `QuietTurn` hears the run loop
+  go to sleep, after Core Animation has committed: there the cycles are collected (they were before a frame was drawn,
+  and would never be now that no frame runs at rest), and one piece of what was put off is done. Only the runtime's own
+  work goes to other threads.
+- **VLC plays, and AVPlayer where VLC cannot** (swift/runtime/PlayRuntime.swift). A node's player stays one `MediaView`:
+  it hands its playing to a `PlayDeck` (an AVPlayer) for a silent loop, a sound listened to, or a corner of the screen,
+  and every function of the seam asks whichever plays. AVPlayer is not the first choice for the rest, as it lacks MKV,
+  sidecars, libass and the listening aids, and it never has what is on a pinned origin: that is the relay's. The corner
+  is a hand-over each way: AVPlayer opens the video behind VLC's picture and takes over once the system offers the
+  corner, and VLC opens it again under AVPlayer's last picture on the way back. What fails to open in AVPlayer is VLC's.
+- **A selection is EveryUI's own, over labels that stay labels** (swift/runtime/WordsRuntime.swift), as the desktop's
+  `TextSelection` is. UIKit's own (`UITextInteraction`, a `UITextView`) is of one view, takes that view's touches from
+  the app (`uiTouch`: a scroll, a click, a menu asked for) and would have every paragraph another kind of view, measured
+  another way. So a label is laid out a second time by TextKit only where something asks where its letters are
+  (`Letters`, kept until the words or the box change, its height held against the label's own), the light is drawn under
+  the letters by the label, the handles are in the labels they stand at, and `uiTouch` hands a touch over while it makes
+  a selection or moves one. A label never asked pays for two checks as it is drawn.
+- **A scroll on an iPhone is still the program's.** ScrollContainer and VirtualList move their content there as on
+  Android, rather than UIScrollView: the rows a list makes, what is culled and what a fade follows all hang on `offset`.
+  What UIKit's would do besides is added round it. Past an end the content is drawn further by `Stretch` (a rubber band and
+  a spring of UIScrollView's numbers), which is no part of `offset`, and is made only where `Stretch.on` says the platform's
+  scrolls give. The thin mark is a layer the runtime draws from what `setScrolled` tells it. UIKit tells a touch to the one
+  view it went down on, so `Gliding` tells the runtime which scrolls a flick still carries, for a finger on a button in one
+  to stop it. Trackpad turns, VoiceOver's pages and the status bar's tap all reach a scroll as a wheel's turn.
 - **Android's model, not UIKit's.** The field's touches are its own only while it has the keyboard (`focus`), as
   `FieldView`'s are: until then a tap or a drag on it reaches the root's controller and the app (`uiTouch`), so the
   component round it starts editing it (`TextInput`, `TextArea`, DeviceField's stop) and a scroll it is in takes a drag
@@ -5015,6 +5057,25 @@ web; no dialog (`uiEditText`, an Apple TV's way) on a phone.
 Not done here: a box of lines does not scroll sideways (`TextArea.code` wraps its long lines), and a field's line height
 (`setLineHeight`) and tab stops are its face's. Checked by `tvos/iosInputCheck` (below, under "Build / ops notes");
 an Apple TV's fields staying the platform keyboard's by `tvos/macCheck`'s demo=fields, and `roku/demoCheck`'s.
+
+## A rich editor on an iPhone and an iPad (2026-12-31)
+
+The surface `RichTextEditor` asks of a platform (`Nodes.richEditor`, the web's `WebRichEditor`), on a `UITextView`:
+`WritingBox` in swift/runtime/RichRuntime.swift, lent by `AppleRichEditor`.
+
+- **An edit lands, and is then said.** The web stops every change before it lands (`beforeinput`) and draws the model's
+  answer. A UIKit keyboard whose every edit is refused and made again behind it loses its corrections, its predictions and
+  a Korean syllable half typed, so what it types lands, what changed is read off the view (`settle`) and said as the same
+  `RichInput`, and the document drawn again over it: where the characters are then what the model makes of them, which is
+  nearly always, only their looks are set. What the model answers in its own way is stopped as on the web: Return, a
+  deletion at a block's start or across blocks, a paste. Marked text is never touched, and is said whole as it ends.
+- **One character a character.** The view holds the document's UTF-16 units, blocks joined by "\n", a break inside a
+  block U+2028 and a picture U+FFFC, so a place is a block's start and an offset (`WritingPage`). The one extra is a
+  zero-width space on a last empty line, which gives that line its block's height and indent; the caret is kept before it
+  and it is never said.
+- **TextKit 1**, chosen by giving the view a layout manager of its own: iOS 15 has it whole, and where a line is can be
+  asked of it. Markers, bars and code's grounds are drawn by a view under the words, as large as what shows.
+- **Told only what changed** (`RichChange`, shared and tested on the JVM): a key typed sends one block.
 
 ## PdfView: one component, each platform's renderer (2026-12-02)
 

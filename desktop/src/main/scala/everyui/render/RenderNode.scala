@@ -1288,6 +1288,8 @@ class RenderNode(val fx: Node) {
   def setNowPlaying(about: everyui.component.NowPlaying): Unit = ()
   def setMediaSpectrum(on: Boolean): Unit = ()
   def mediaBands(): List[Double] = Nil
+  /** Whether it plays on in a corner of the screen while the app shows something else: never of a player here. */
+  def mediaInCorner(): Boolean = false
 
   // ---- a page of the web ----
   def setWebSource(url: String): Unit = ()

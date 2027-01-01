@@ -15,9 +15,9 @@ import everyui.text.TextArea
 import reactify.*
 
 /** A rich document edited in place (`RichDoc`): words with their marks, headings, lists, quotes, code, rules and
-  * pictures, on the platform's own editing surface (`Platform.richEditing`: the web's), so its caret, its selection,
-  * its input methods, its spell check and its dictation are the platform's. Every change it says (`RichInput`) is made
-  * to the document here, the same on every platform, and drawn again; the platform never edits the document itself.
+  * pictures, on the platform's own editing surface (`Platform.richEditing`: the web's, an
+  * iPhone's and an iPad's), so its caret, its selection, its input methods, its spell check and its dictation are the
+  * platform's. Every change it says (`RichInput`) is made to the document here, the same on every platform, and drawn again; the platform never edits the document itself.
   * The app draws its own toolbar: the commands (`toggleMark`, `setLink`, `setKind`, `indent`, `insertImage`, `undo`,
   * `redo`) and what is on where the caret is (`marks`, `blockKind`) are for it.
   *
@@ -38,9 +38,9 @@ import reactify.*
   * (`RichLook.lineBox`, a composer's), its words have room above and below as a field's do: one line is the box's
   * height at its middle, and grown, the last line stays as far from the bottom, level with what is beside it.
   *
-  * Where the platform has no editing surface of its own yet (`Platform.richEditing` false: everywhere but the web, for
-  * now), the document is edited as its Markdown in a text area, read back as it changes. What the person chooses in it
-  * is followed as the document's places (`selection`), so a toolbar's state and commands are the same there: a mark
+  * Where the platform has no editing surface of its own yet (`Platform.richEditing` false: Android, the desktop
+  * and a television, for now), the document is edited as its Markdown in a text area, read back as it changes. What the
+  * person chooses in it is followed as the document's places (`selection`), so a toolbar's state and commands are the same there: a mark
   * toggled with nothing chosen puts its delimiters in at the caret (`**|**`), and Enter on a list item or a quote
   * begins the next (an empty one ends it), as on the surface.
   *

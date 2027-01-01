@@ -1,7 +1,7 @@
 package everyui.component
 
 import everyui.easing.Easing
-import everyui.event.{DragAxis, Flick, Key, Pointer, PointerEvent, ScrollPress}
+import everyui.event.{DragAxis, Flick, Gliding, Key, Pointer, PointerEvent, ScrollPress, Stretch}
 import everyui.focus.Focus
 import everyui.i18n.Direction
 import everyui.Color
@@ -58,6 +58,23 @@ class ScrollContainer(val horizontal: Boolean = false, val followsDirection: Boo
     offset @= math.max(0.0, math.min(furthest(), was + d))
     offset() - was
   })
+  // and given past its ends as it is dragged, or flicked into one, where the platform's own scrolls do so (an iPhone's,
+  // an iPad's: `Stretch`): how much further than the offset the content is drawn
+  private val pulled: Option[Var[Double]] = if (Stretch.on()) Some(own(Plain[Double](0.0))) else None
+  private val stretch: Option[Stretch] = pulled.map(p => new Stretch(
+    () => if (horizontal) size.width() else size.height(), () => pullTo(p), v => flick.go(v)))
+  private val past: () => Double = pulled match {
+    case Some(p) => () => p()
+    case None => () => 0.0
+  }
+  private def pullTo(p: Var[Double]): Unit = stretch.foreach { s =>
+    p @= s.pulled
+    told()
+  }
+  stretch.foreach { s =>
+    flick.edge = v => s.hit(v)
+    Gliding.follow(node, flick, s)
+  }
 
   /** How much room `reveal` leaves around what it brings into view: enough for whatever sits beside it and should be
     * seen with it (a rail's name, above its titles). */
@@ -87,8 +104,8 @@ class ScrollContainer(val horizontal: Boolean = false, val followsDirection: Boo
     * right-to-left language), while there is more than shows and the pointer is over it, a moment after it scrolls, and
     * while it is dragged; a press beside the handle down the side pages. Off, there is none and no room is kept for one
     * (`scrollbarRoom` is 0), and the wheel, a finger, the keys, `offset`, `scrollTo` and `reveal` scroll it as before.
-    * For a strip too narrow to give a bar its room (a rail of tiles down a window's edge). The other backends draw no
-    * scrollbar. */
+    * For a strip too narrow to give a bar its room (a rail of tiles down a window's edge). An iPhone and an iPad show
+    * their own thin mark of where it is as it scrolls, gone a moment after. The other backends draw no scrollbar. */
   val bar: Var[Boolean] = own(Plain[Boolean](true))
 
   /** Whether a wheel turned down over a rail scrolls it along (off by default: only a sideways turn, or one with Shift,
@@ -130,7 +147,7 @@ class ScrollContainer(val horizontal: Boolean = false, val followsDirection: Boo
     // not be scrolled to at all)
     val shifted = !Platform.nativeScroll()
     content.position.left := {
-      val by = if (shifted) offset() else 0.0
+      val by = (if (shifted) offset() else 0.0) + past()
       if (fromRight()) size.width() - content.size.width() + by else 0.0 - by
     }
     // and a change of direction starts it again at its start, as a browser does; one run from its left stays put, and
@@ -190,7 +207,7 @@ class ScrollContainer(val horizontal: Boolean = false, val followsDirection: Boo
   if (!Platform.nativeScroll()) {
     size.width.attach(_ => clip())
     size.height.attach(_ => clip())
-    if (!horizontal) content.position.top := -offset()
+    if (!horizontal) content.position.top := -offset() - past()
     furthest.attach { most =>
       if (offset() > most) offset @= most
       told()
@@ -263,7 +280,8 @@ class ScrollContainer(val horizontal: Boolean = false, val followsDirection: Boo
       // a finger put down stops whatever is moving the content; a press of the mouse, a glide it flicked
       if (finger) stopGlide() else flick.stop()
       dragFrom = Some(along(e))
-      dragOffset = offset()
+      // (caught as it gives past an end, from as far past it as the finger would have been)
+      dragOffset = offset() + (if (finger) stretch.map(_.hold()).getOrElse(0.0) else 0.0)
       axis.down(e.x, e.y)
       flick.down(along(e))
     }
@@ -272,16 +290,26 @@ class ScrollContainer(val horizontal: Boolean = false, val followsDirection: Boo
         val was = axis.across
         axis.move(e.x, e.y)
         if (!axis.across) {
-          scrollTo(dragOffset - (along(e) - from))
+          val to = dragOffset - (along(e) - from)
+          scrollTo(to)
+          // past an end: once the drag is known to be this scroll's, and only where it has anything to scroll
+          if (finger) stretch.foreach(s => s.pull(
+            if ((axis.along || s.pulled != 0.0) && furthest() > 0.5) to - offset() else 0.0))
           flick.at(along(e))
           // dragged further than a tap may, and the content moved: a scroll, whose release clicks nothing in it
           if (math.abs(along(e) - from) > ScrollPress.slop && offset() != dragOffset) ScrollPress.scrolled()
         }
-        else if (!was) scrollTo(dragOffset)
+        else if (!was) {
+          scrollTo(dragOffset)
+          stretch.foreach(s => if (s.pulled != 0.0) s.pull(dragOffset - offset()))
+        }
       }
     }
     event.pointer.up.attach { _ =>
-      if (finger && dragFrom.nonEmpty && !axis.across) flick.lift()
+      if (finger && dragFrom.nonEmpty) {
+        if (stretch.exists(_.pulled != 0.0)) stretch.foreach(_.release(if (axis.across) 0.0 else flick.thrown))
+        else if (!axis.across) flick.lift()
+      }
       dragFrom = None
     }
     // its keys (`ScrollContainer.keys`) are heard, not kept: an arrow scrolls it and goes on to the focus layer
@@ -352,7 +380,11 @@ class ScrollContainer(val horizontal: Boolean = false, val followsDirection: Boo
   // how far it has scrolled from its top or its left on the screen, and how far it can, told to the platform where this
   // moves the content (`RenderNode.setScrolled`): a finger's drag along it on Android is left to the scroll it is in
   // where it cannot go the way the drag would take it (a table's rows as tall as they are, in a chat's message)
-  private def told(): Unit = node.setScrolled(if (fromRight()) furthest() - offset() else offset(), furthest())
+  // (with what it is drawn past an end, where it gives there: the platform's mark of where it is shortens)
+  private def told(): Unit = {
+    val at = offset() + (if (stretch.isEmpty) 0.0 else stretch.get.pulled)
+    node.setScrolled(if (fromRight()) furthest() - at else at, furthest())
+  }
 
   /** Where `reveal` puts what it brings into view, as a share of the room the viewport has around it: 0 at the start,
     * 0.5 in the middle (as a television's focus is followed), 1 at the end. None scrolls the least that shows it.

@@ -184,6 +184,12 @@ class RokuEmitter(
     val asFunctions = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap[Tree, java.lang.Boolean]())
     var pruning = false
     def keepClass(s: Symbol): Boolean = !pruning || reachableClasses.contains(s)
+    /** Whether the program may hold an object of `s`: a live class that is no trait and not abstract is one, or extends it.
+      * A trait asked for and never made (`case s: UIScreen`, in an app without a screen) is live, and nothing is one. */
+    def mayBeHeld(s: Symbol): Boolean = !pruning || !allClassDefs.contains(s) || s.flags.is(Flags.Enum) || held.contains(s)
+    lazy val held: Set[Symbol] = reachableClasses.iterator
+      .filter(c => !c.flags.is(Flags.Trait) && (!c.flags.is(Flags.Abstract) || c.flags.is(Flags.Enum)))
+      .flatMap(c => c :: (try c.typeRef.baseClasses catch case _: Throwable => Nil)).toSet
     def keepMember(s: Symbol): Boolean = !pruning || reachableMembers.contains(s)
     /** A module's lazy val is emitted only when something names it (an icon table has thousands), or names what it
       * overrides (`font.family` on a trait an object implements); a class's always, since a trait slot may reach it. An
@@ -998,7 +1004,7 @@ class RokuEmitter(
 
     def emitModelCall(recv: Option[Term], sy: Symbol, args: List[Term]): String =
       // (a class nothing in the program constructs has none of its functions written, and no value has its slots)
-      if (pruning && allClassDefs.contains(sy.owner) && !keepClass(sy.owner))
+      if (pruning && allClassDefs.contains(sy.owner) && (!keepClass(sy.owner) || !mayBeHeld(sy.owner)))
         s"RtDead(${brStr(sy.owner.name.stripSuffix("$") + "." + sy.name)})"
       else emitLiveCall(recv, sy, args)
     def emitLiveCall(recv: Option[Term], sy: Symbol, args: List[Term]): String = {

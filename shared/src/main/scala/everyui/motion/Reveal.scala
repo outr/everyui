@@ -36,8 +36,8 @@ import everyui.text.TextRun
   * while it plays, it ends there.
   *
   * It runs on the platform's frames (`Platform.nextFrame`) only while it plays, and leaves nothing running after;
-  * words taken apart as it plays are let go. On the web, Android and the desktop (Qt and JavaFX); a Roku and an Apple
-  * device draw the words at once. */
+  * words taken apart as it plays are let go. On the web, Android, the desktop (Qt and JavaFX) and Apple devices; a Roku
+  * draws the words at once. */
 object Reveal {
   /** How long a reveal takes by default, in seconds. */
   val duration: Double = 0.5
@@ -45,11 +45,10 @@ object Reveal {
     * frame. */
   val flicker: Double = 45.0
 
-  /** Whether reveals play here and now: not with less motion asked for, and not on a Roku or an Apple device. */
+  /** Whether reveals play here and now: not with less motion asked for, and not on a Roku. */
   def plays: Boolean = supported && !ReduceMotion()
 
-  private def supported: Boolean = Platform.kind != PlatformKind.Roku && Platform.kind != PlatformKind.TvOS &&
-    Platform.kind != PlatformKind.IOS
+  private def supported: Boolean = Platform.kind != PlatformKind.Roku
 
   /** The words in `component`, every `TextView` and `RichText` in it shown, scrambled and settled over `duration`
     * seconds in reading order (its parts' order, depth first). Where reveals do not play (`plays`), nothing is done:

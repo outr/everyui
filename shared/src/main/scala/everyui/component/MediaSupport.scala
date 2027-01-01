@@ -335,7 +335,12 @@ trait MediaSupport { self: Component =>
     * app took the sound, then gave it back), so what the screen shows can follow.
     *
     * An `error` from one of `Network.origins` says why in `diagnostics.refusal`; where only its captions were refused,
-    * `captionerror` says so (`diagnostics.captionRefusal`) and the film plays on without them. */
+    * `captionerror` says so (`diagnostics.captionRefusal`) and the film plays on without them.
+    *
+    * A video sent to a corner of the screen (`Platform.toCorner`) on an iPhone, an iPad or an Apple TV, where the app goes
+    * on beside it, hears `corner` once it is there, `cornerback` as the viewer comes back from it (show its screen
+    * again), `cornerclosed`, with `paused`, as they close it, and `cornererror` where it could not go: it plays on in
+    * its place. */
   def events(f: String => Unit): Unit = listeners = listeners :+ f
 
   /** Seconds in. */
@@ -391,7 +396,8 @@ trait MediaSupport { self: Component =>
     })
   }
   private def look(): Unit = {
-    val up = Focus.showing(self)
+    // (one in a corner of the screen is watched there, whatever the app shows meanwhile)
+    val up = Focus.showing(self) || node.mediaInCorner()
     if (up) {
       seated = true
       unseen = 0

@@ -14,7 +14,8 @@
 #                                     be driven, -D EVERYUI_DRIVE; an app's release build is not, and has none of it)
 #
 # Environment: MAC (ssh host, default mbp), MAC_DIR (default ~/everyui-spike), TVOS_DEVICE (default
-# "Apple TV 4K (3rd generation) (at 1080p)"), IOS_DEVICE (default "iPhone 17 Pro"), LIVE_SECONDS. Logs and the
+# "Apple TV 4K (3rd generation) (at 1080p)"), IOS_DEVICE (default "iPhone 17 Pro"), LIVE_SECONDS, and PROJECT, the sbt
+# project (default tvos, the example; monacoTvos and terminalTvos are the embeds'). Logs and the
 # screenshot go to target/tvos/ (target/ios/ with --ios).
 #
 # Everything AppleApp.assemble put beside the Swift but the Info.plist and the icons goes into the bundle as it lies:
@@ -32,6 +33,14 @@ MAC_DIR=${MAC_DIR:-everyui-spike}
 TVOS_DEVICE=${TVOS_DEVICE:-"Apple TV 4K (3rd generation) (at 1080p)"}
 IOS_DEVICE=${IOS_DEVICE:-"iPhone 17 Pro"}
 LIVE_SECONDS=${LIVE_SECONDS:-30}
+# the sbt project emitted: the example, or the Monaco gallery or the terminal demo (iPhone and iPad)
+PROJECT=${PROJECT:-tvos}
+case "$PROJECT" in
+  tvos) OUT=tvos/out-swift ;;
+  monacoTvos) OUT=monaco/tvos/out-swift ;;
+  terminalTvos) OUT=terminal/tvos/out-swift ;;
+  *) echo "no such project: $PROJECT" >&2; exit 2 ;;
+esac
 SBT=${SBT:-$(command -v sbt || echo "$HOME/.local/share/coursier/bin/sbt")}
 CHECKS="java -cp $(cat $ROOT/checks/out/classpath.txt 2>/dev/null) everyui.checks.Checks"   # staged by the sbt step below
 SSH="ssh -o VisualHostKey=no"
@@ -54,6 +63,8 @@ done
 # and the app icon set in swift/app/Assets.xcassets (sbt makeIcons), compiled into the bundle by actool
 if [ $PLATFORM = ios ]; then SDK=iphonesimulator; OS=ios; DEVICE=$IOS_DEVICE; FAMILY='[1,2]'; APPICON=AppIcon; TARGETS="--target-device iphone --target-device ipad"
 else SDK=appletvsimulator; OS=tvos; DEVICE=$TVOS_DEVICE; FAMILY='[3]'; APPICON='App Icon & Top Shelf Image'; TARGETS="--target-device tv"; fi
+# an Apple TV has no web engine to run an embed's guest: its files stay out
+if [ $PLATFORM = tvos ]; then GUESTS="--exclude '/everyui-*'"; else GUESTS=""; fi
 LOGS="$ROOT/target/$PLATFORM"
 rm -rf "$LOGS"
 mkdir -p "$LOGS"
@@ -64,9 +75,9 @@ fail() { echo "FAIL  ${1:-}"; FAILED=1; }
 FAILED=0
 
 step "emit: everyui → Swift"
-if "$SBT" "checks/checksClasspath; tvos/emitSwift" > "$LOGS/emit.log" 2>&1 && [ -f tvos/out-swift/App.swift ]; then
-  todos=$(cat tvos/out-swift/App*.swift | grep -c 'RtTodo(' || true)
-  pass "$(cat tvos/out-swift/App*.swift | wc -l) lines, $todos todo(s)"
+if "$SBT" "checks/checksClasspath; $PROJECT/emitSwift" > "$LOGS/emit.log" 2>&1 && [ -f $OUT/App.swift ]; then
+  todos=$(cat $OUT/App*.swift | grep -c 'RtTodo(' || true)
+  pass "$(cat $OUT/App*.swift | wc -l) lines, $todos todo(s)"
 else
   fail "(target/tvos/emit.log)"; tail -n 20 "$LOGS/emit.log"; exit 1
 fi
@@ -74,7 +85,7 @@ fi
 # VLCKit where the app plays: TVVLCKit or MobileVLCKit, its simulator slice (swift/runtime/MediaRuntime.swift)
 LINK=""
 EMBED="true"
-if grep -q 'uiMedia(' tvos/out-swift/App*.swift; then
+if grep -q 'uiMedia(' $OUT/App*.swift; then
   if [ $PLATFORM = ios ]; then FW=MobileVLCKit SLICE=ios-arm64_x86_64-simulator
   else FW=TVVLCKit SLICE=tvos-arm64_x86_64-simulator; fi
   step "vlckit: $FW on $MAC"
@@ -93,15 +104,15 @@ fi
 # an iPhone's or an iPad's notification service extension, where the app has one (AppleApp.noticeExtension)
 NOTICES="true"
 NOTICED=""
-[ $PLATFORM = ios ] && [ -d tvos/out-swift/extension ] && \
+[ $PLATFORM = ios ] && [ -d $OUT/extension ] && \
   NOTICES="bash src/extension/notice-extension.sh EveryUI.app src/extension $SDK arm64-apple-ios15.0-simulator" && \
   NOTICED="&& test -x EveryUI.app/PlugIns/Notices.appex/Notices"
 
 APP="$MAC_DIR/app-$PLATFORM"
-[ -d tvos/out-swift/extension ] && cp tools/notice-extension.sh tvos/out-swift/extension/
+[ -d $OUT/extension ] && cp tools/notice-extension.sh $OUT/extension/
 step "ship to $MAC:$APP"
 $SSH "$MAC" "mkdir -p $APP" > /dev/null 2>&1
-if rsync -a --delete tvos/out-swift/ "$MAC:$APP/src/" > "$LOGS/ship.log" 2>&1; then pass; else fail; exit 1; fi
+if rsync -a --delete $OUT/ "$MAC:$APP/src/" > "$LOGS/ship.log" 2>&1; then pass; else fail; exit 1; fi
 
 step "build: EveryUI.app ($OS simulator, arm64)"
 SDK_VERSION=$($SSH "$MAC" "xcrun --sdk $SDK --show-sdk-version" | tr -d '\r')
@@ -118,7 +129,7 @@ $SSH "$MAC" "cd $APP && rm -rf EveryUI.app && mkdir -p EveryUI.app && \
     $LINK src/*Runtime.swift \
     src/App*.swift src/main.swift -o EveryUI.app/EveryUI 2>&1 | grep -v '^\$'; \
   test -x EveryUI.app/EveryUI && cp src/Info.plist EveryUI.app/ && \
-  rsync -a --exclude '*.swift' --exclude Info.plist --exclude Assets.xcassets --exclude /extension src/ EveryUI.app/ && \
+  rsync -a --exclude '*.swift' --exclude Info.plist --exclude Assets.xcassets --exclude /extension $GUESTS src/ EveryUI.app/ && \
   plutil -replace UIDeviceFamily -json '$FAMILY' EveryUI.app/Info.plist && \
   xcrun actool src/Assets.xcassets --compile EveryUI.app --platform $SDK $TARGETS --minimum-deployment-target 15.0 \
     --app-icon '$APPICON' --output-partial-info-plist icons.plist > actool.log 2>&1 && \

@@ -41,6 +41,23 @@ class MapHeatSpec extends MapSpecs {
       p.ops.count(_.kind == "M") shouldBe 1
       p.ops.last.kind shouldBe "Z"
     }
+    "be outlined at each level through every edge the level lies on, once" in {
+      val f = HeatField.over(300.0, 200.0, 5.0)
+      val places = new scala.util.Random(7)
+      (0 until 60).foreach(_ => f.add(places.nextDouble() * 300.0, places.nextDouble() * 200.0, 0.2 + places.nextDouble(),
+        30.0))
+      f.ready(0.1) shouldBe true
+      (1 to 16).foreach { k =>
+        val level = k * 0.15
+        def parted(i: Int, j: Int, m: Int, n: Int): Boolean = (f.at(i, j) >= level) != (f.at(m, n) >= level)
+        val edges = (for (j <- 0 until f.down; i <- 0 until f.across) yield
+          (if (i + 1 < f.across && parted(i, j, i + 1, j)) 1 else 0) +
+            (if (j + 1 < f.down && parted(i, j, i, j + 1)) 1 else 0)).sum
+        val ops = f.outline(level).ops
+        withClue(level.toString + ": ")(ops.count(o => o.kind == "M" || o.kind == "L") shouldBe edges)
+        ops.count(_.kind == "M") shouldBe ops.count(_.kind == "Z")
+      }
+    }
   }
 
   "A map's heat" should {

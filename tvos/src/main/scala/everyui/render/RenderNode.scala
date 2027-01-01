@@ -50,6 +50,7 @@ class RenderNode(val sg: SGNode) {
   def setText(text: String): Unit = {
     words = text
     styled = Nil
+    handed = Nil
     uiSetText(sg, text)
   }
 
@@ -136,8 +137,9 @@ class RenderNode(val sg: SGNode) {
     else uiGetHeight(sg)
 
   def append(child: RenderNode): Unit = uiAppend(sg, child.sg)
-  // no ordered insert on this target yet: appended, which is where most children go
-  def insert(child: RenderNode, index: Int): Unit = uiAppend(sg, child.sg)
+  /** `child` at `index` among this node's children, drawn over those before it and under those after; one already among
+    * them is moved there, and a field so moved keeps the keyboard. */
+  def insert(child: RenderNode, index: Int): Unit = uiInsert(sg, child.sg, index)
 
   /** Detach from the parent, if attached. */
   def remove(): Unit = uiRemove(sg)
@@ -145,7 +147,8 @@ class RenderNode(val sg: SGNode) {
   /** Done with for good (`Component.dispose`): nothing to let go here, a node no longer held being the runtime's. */
   def dispose(): Unit = ()
 
-  // ---- media: VLCKit's player behind the view (uiMedia, swift/runtime/MediaRuntime.swift) where the app is built
+  // ---- media: VLCKit's player behind the view (uiMedia, swift/runtime/MediaRuntime.swift), and AVPlayer for what
+  // VLC cannot do (PlayRuntime.swift), where the app is built
   // with it; a node that is no player, or an app built without VLCKit, plays nothing and says nothing ----
   /** The headers it is opened with: VLC sends a User-Agent, a Referer and a Cookie, and says once of any other that
     * it cannot. A source on an origin held to a key has them all, from the relay it is read through. */
@@ -173,8 +176,9 @@ class RenderNode(val sg: SGNode) {
   def setMediaVolume(volume: Double): Unit = uiMediaVolume(sg, volume)
   def setMediaRate(rate: Double): Unit = uiMediaRate(sg, rate)
   def mediaRates(): Boolean = uiMediaPlays()
-  /** Whether the media has enough in hand to play to its end without stopping (`Backdrop`): VLC fetches as it plays. */
-  def mediaPlaysThrough(): Boolean = true
+  /** Whether the media has enough in hand to play to its end without stopping (`Backdrop`): AVPlayer says so of
+    * a silent video going round; VLC fetches as it plays. */
+  def mediaPlaysThrough(): Boolean = uiMediaPlaysThrough(sg)
   // VLC folds surround to stereo itself, with no level for the centre: nothing here reaches it
   def setMediaCenterMix(db: Double): Unit = ()
   def mediaCenterMixes(): Boolean = false
@@ -182,20 +186,24 @@ class RenderNode(val sg: SGNode) {
   /** Clearer voices on VLC's equaliser, heard at once; night mode on its compressor, which is in the chain from the
     * opening, so a change of it opens the source again where it had reached. */
   def setMediaAids(clarity: Double, night: Double): Unit = uiMediaAids(sg, clarity, night)
-  def mediaAidsSupported(): Boolean = uiMediaPlays()
+  def mediaAidsSupported(): Boolean = uiMediaAidsReach(sg)
   def mediaAidsHeard(): Boolean = uiMediaAidsHeard(sg)
   /** What VLC holds from the network before it plays. */
   def setMediaBuffering(named: String): Unit = uiMediaCaching(sg, named)
-  // nowhere of its own to keep a clip: every one is fetched as it plays
-  def setMediaCached(cached: Boolean): Unit = ()
+  /** A clip kept in the app's caches once it has played, within a bound, and played from there after (ClipStore in
+    * swift/runtime/PlayRuntime.swift): a file on no pinned origin, never a stream. */
+  def setMediaCached(cached: Boolean): Unit = uiMediaCached(sg, cached)
   /** Waiting for something to play: opening, or buffering with the playhead standing still. */
   def mediaBuffering(): Boolean = uiMediaWaiting(sg)
   /** What VLC's input has been reading, in bits a second. */
   def mediaBandwidth(): Long = uiMediaBandwidth(sg)
   def mediaSize(): (Double, Double) = (uiMediaSize(sg, false), uiMediaSize(sg, true))
-  /** The words on screen: "" here, where VLC draws its own subtitles (SRT and SubStation, styled, through libass). */
-  def mediaCues(): String = ""
-  def mediaCueList(): List[everyui.component.MediaCue] = Nil
+  /** The words on screen where AVPlayer plays it (`setMediaSpectrum`), which hands them over for the app to draw; "" of
+    * all else, where VLC draws its own subtitles (SRT and SubStation, styled, through libass). */
+  def mediaCues(): String = uiMediaCues(sg)
+  def mediaCueList(): List[everyui.component.MediaCue] = AppleCues.read(uiMediaCueList(sg))
+  /** Whether it plays on in a corner of the screen, whatever the app shows meanwhile (`Platform.toCorner`). */
+  def mediaInCorner(): Boolean = uiMediaCornered(sg)
   // VLC retries on its own and says nothing until it gives up
   def mediaRetry(): Option[everyui.component.MediaRetry] = None
   /** The system's now-playing (MPNowPlayingInfoCenter: the Apple TV's, Control Center, a phone's lock screen), its
@@ -203,9 +211,11 @@ class RenderNode(val sg: SGNode) {
     * from other apps while it plays. */
   def setNowPlaying(about: everyui.component.NowPlaying): Unit =
     uiMediaNowPlaying(sg, about.title, about.artist, about.album, about.art, about.seconds)
-  // VLCKit lends no tap on the sound it plays
-  def setMediaSpectrum(on: Boolean): Unit = ()
-  def mediaBands(): List[Double] = Nil
+  /** The sound listened to from the next source on: a file's, which AVPlayer then plays instead of VLC, and which has no
+    * listening aids. VLCKit lends no tap on its sound and AVPlayer none on a stream's (HLS), nor is a pinned origin's
+    * ever AVPlayer's: those play on VLC with no bands. */
+  def setMediaSpectrum(on: Boolean): Unit = uiMediaSpectrum(sg, on)
+  def mediaBands(): List[Double] = uiMediaBands(sg)
 
   // ---- a page of the web: a WKWebView on iOS (uiWeb), which keeps its state; nothing on tvOS (no WebKit) ----
   /** Show this address: a path the bundle holds is that file, a site-absolute one it does not the app's server's. */
@@ -219,16 +229,18 @@ class RenderNode(val sg: SGNode) {
   def setWebClear(clear: Boolean): Unit = uiWebClear(sg, clear)
   /** What the view is drawn on where it is not clear (WebView's: the theme's until its page has loaded, then black). */
   def setWebGround(ground: everyui.Color): Unit = uiWebGround(sg, ground.toHex)
-  // what the page shows, told as it comes (WebView.painted, loaded): by WebKit's load alone on iOS, which says no first
-  // paint; on an Apple TV there is no page, nothing is told, and the view takes both as true at once
+  // what the page shows, told as it comes (WebView.painted, loaded): its first words or pictures as WebKit's own paint
+  // timing says them (a sandboxed page: as it has loaded, its document being in a frame the top one says nothing of), and
+  // its load; on an Apple TV there is no page, nothing is told, and the view takes both as true at once
   def webReportsLoads(): Boolean = uiWebViews()
-  def onWebPainted(f: () => Unit): Unit = ()
+  def onWebPainted(f: () => Unit): Unit = uiWebOnPainted(sg, f)
   def onWebLoaded(f: () => Unit): Unit = uiWebOnLoaded(sg, f)
   /** Told the page's address as each navigation commits (WebView.address). */
   def onWebAddress(f: String => Unit): Unit = uiWebOnAddress(sg, f)
-  // whether its page has the keyboard (WebView.focusedPage): not said by iOS's WebKit view, and no page on an Apple TV
-  def onWebFocus(f: () => Unit): Unit = ()
-  def webHasFocus(): Boolean = false
+  /** Told as its page may have taken the keyboard or lost it, and whether it has it (WebView.focusedPage): WebKit's view
+    * in it is the one UIKit gives the keys to, the app at the front. */
+  def onWebFocus(f: () => Unit): Unit = uiWebOnKeys(sg, f)
+  def webHasFocus(): Boolean = uiWebHasKeys(sg)
   /** Whether its page can be given a keyboard's keys (WebView.focusPage), and them given or taken back. */
   def webTakesFocus(): Boolean = uiWebViews()
   def focusWeb(on: Boolean): Unit = uiWebFocus(sg, on)
@@ -245,30 +257,47 @@ class RenderNode(val sg: SGNode) {
   /** `request` posted to the page as `{everyui: "ask", session, id, request}`; false where it cannot be asked. */
   def askWeb(id: Int, request: String): Boolean = uiWebAsk(sg, id, request)
   def onWebReply(f: (Int, String) => Unit): Unit = uiWebOnReply(sg, f)
-  def onWebFrameMessage(f: Option[(String, String) => Unit]): Unit = ()
-  // a download from the page (WebView.onDownload): not handed over by iOS's WebKit view yet, and no page on an Apple TV
-  def onWebDownload(f: everyui.component.WebDownload => Unit): Unit = ()
-  // ---- a rich document's editing surface: none here yet (Platform.richEditing); the editor edits its Markdown ----
-  def setRichDoc(doc: everyui.rich.RichDoc, selection: everyui.rich.RichRange): Unit = ()
-  def setRichLook(look: everyui.rich.RichLook, placeholder: String, readOnly: Boolean): Unit = ()
-  def setRichGhost(at: everyui.rich.RichPos, lines: List[String]): Unit = ()
-  def onRichInput(f: everyui.rich.RichInput => Unit): Unit = ()
-  def onRichKeys(f: everyui.event.KeyEvent => Boolean): Unit = ()
-  def onRichHeight(f: Double => Unit): Unit = ()
-  def focusRich(selection: everyui.rich.RichRange): Unit = ()
-  def richSelection(): Option[everyui.rich.RichRange] = None
+  /** What the frames inside the page post to its window, with each one's origin as WebKit gives it, heard by a script of
+    * EveryUI's that the page cannot reach. */
+  def onWebFrameMessage(f: Option[(String, String) => Unit]): Unit =
+    uiWebOnFrames(sg, f.nonEmpty, f.getOrElse((_: String, _: String) => ()))
+  /** A download from the page (WebView.onDownload), fetched into the app's temporary directory as it comes: saved, it is
+    * handed to the system's sheet once it is all in. */
+  def onWebDownload(f: everyui.component.WebDownload => Unit): Unit =
+    uiWebOnDownload(sg, (id: Int, url: String, disposition: String, mime: String, named: String, size: Double) => {
+      val kind = if (mime.isEmpty) "application/octet-stream" else mime
+      val name = everyui.component.WebDownload.name(url, disposition, kind, named)
+      f(new everyui.component.WebDownload(url, name, kind, if (size < 0.0) None else Some(size.toLong),
+        () => uiWebSaveDownload(id, name)))
+    })
+  // ---- a rich document's editing surface (Nodes.richEditor): an AppleRichEditor on an iPhone or an iPad; none on an
+  // Apple TV (Platform.richEditing) ----
+  private[render] var rich: AppleRichEditor = null
+  def setRichDoc(doc: everyui.rich.RichDoc, selection: everyui.rich.RichRange): Unit =
+    if (rich != null) rich.draw(doc, selection)
+  def setRichLook(look: everyui.rich.RichLook, placeholder: String, readOnly: Boolean): Unit =
+    if (rich != null) rich.look(look, placeholder, readOnly)
+  def setRichGhost(at: everyui.rich.RichPos, lines: List[String]): Unit = if (rich != null) rich.ghost(at, lines)
+  def onRichInput(f: everyui.rich.RichInput => Unit): Unit = if (rich != null) rich.hear(f)
+  def onRichKeys(f: everyui.event.KeyEvent => Boolean): Unit = if (rich != null) rich.keyed(f)
+  def onRichHeight(f: Double => Unit): Unit = if (rich != null) rich.heights(f)
+  def focusRich(selection: everyui.rich.RichRange): Unit = if (rich != null) rich.focus(selection)
+  def richSelection(): Option[everyui.rich.RichRange] = if (rich == null) None else Some(rich.selection())
+  /** Its surface worked as a keyboard works it, for a check (`AppleRichEditor.attempt`). */
+  def attemptRich(what: String, words: String): String = if (rich == null) "" else rich.attempt(what, words)
   /** Heard no more, its page stopped, left on about:blank and taken off the screen: the app is done with it. */
   def releaseWeb(): Unit = uiWebRelease(sg)
 
-  // ---- an embed (everyui.component.Embed): tvOS lends no web engine (WebKit is not public there), so its fallback
-  // shows ----
-  def embedId(): String = ""
-  def embedRuntime(): String = ""
-  def embedSend(message: String): Unit = ()
-  def onEmbedMessage(f: String => Unit): Unit = ()
-  def focusEmbed(on: Boolean): Unit = ()
-  def onEmbedFocus(f: Boolean => Unit): Unit = ()
-  def releaseEmbed(): Unit = ()
+  // ---- an embed (everyui.component.Embed): a guest in a WebKit view of its own on an iPhone or an iPad (Nodes.embed);
+  // an Apple TV lends no web engine, so its fallback shows ----
+  def embedId(): String = uiGuestId(sg)
+  /** Each embed is a copy of the guest of its own. */
+  def embedRuntime(): String = uiGuestId(sg)
+  def embedSend(message: String): Unit = uiGuestSend(sg, message)
+  def onEmbedMessage(f: String => Unit): Unit = uiGuestHear(sg, f)
+  def focusEmbed(on: Boolean): Unit = uiGuestFocus(sg, on)
+  def onEmbedFocus(f: Boolean => Unit): Unit = uiGuestOnFocus(sg, f)
+  def releaseEmbed(): Unit = uiGuestRelease(sg)
 
   /** What to hear and read this in: the sound's language said with each opening, and the text chosen from its tracks
     * once it is playing, where it has one in that language. */
@@ -369,8 +398,9 @@ class RenderNode(val sg: SGNode) {
   def setRadius(radius: Double): Unit = uiSetRadius(sg, radius)
 
   /** Every view is placed by its own position, so there is no position type to set. */
-  /** Whether the pointer is over it as what is under a still one moves: the platform's enter and leave alone here. */
-  def onOver(told: Boolean => Unit): Unit = ()
+  /** Whether the pointer is over it as what is under a still one moves: told on an iPad as something scrolls under its
+    * trackpad's or its mouse's. */
+  def onOver(told: Boolean => Unit): Unit = if (!Platform.tv()) uiOnOver(sg, told)
   /** Whether what hears `kind` here only watches it (a tip's hold): Android's alone, where the view a touch starts on
     * has all of it; no touch comes here. */
   def watchesOnly(kind: PointerKind, only: Boolean): Unit = ()
@@ -380,6 +410,13 @@ class RenderNode(val sg: SGNode) {
       f(x, y)
       // whether it put one up, for a hold that came from something in it (pointerHolder)
       uiMenuAnswered(everyui.event.Pointer.menuAnswered)
+    })
+    // a wheel's turn: whose it is, and what of it is left for the scroll this is in (`Pointer.leaveWheel`)
+    else if (kind == PointerKind.Wheel) uiOnPointer(sg, kind.toString, (x: Double, y: Double) => {
+      everyui.event.Pointer.wheelTold()
+      everyui.event.Pointer.wheelFine = uiWheelFine()
+      f(x, y)
+      uiWheelLeft(everyui.event.Pointer.wheelLeft)
     })
     else uiOnPointer(sg, kind.toString, f)
 
@@ -391,10 +428,14 @@ class RenderNode(val sg: SGNode) {
   def onScrolled(f: () => Unit): Unit = ()
   /** A scroll that runs from its left in every language: the shared ScrollContainer counts it so here. */
   def setLeftToRight(): Unit = ()
-  /** The shared ScrollContainer draws no scrollbar here. */
-  def setScrollbarColor(hex: String): Unit = ()
-  /** No scrollbar is drawn here. */
-  def setScrollbarShown(shown: Boolean): Unit = ()
+  /** The thin mark of where a scroll is, which an iPhone and an iPad show as it scrolls (`setScrolled`), in a colour the
+    * app gave it; the theme's edge, which every scroll starts with, leaves it the system's, dark over light and light over
+    * dark, as that is to be seen over whatever scrolls. None on an Apple TV. */
+  def setScrollbarColor(hex: String): Unit = if (!Platform.tv()) {
+    val edge = reactify.Val.untracked(everyui.theme.Theme.palette().border)
+    uiSetScrollMarkColor(sg, if (hex == everyui.component.Component.css(edge)) "" else hex)
+  }
+  def setScrollbarShown(shown: Boolean): Unit = if (!Platform.tv()) uiSetScrollMark(sg, shown)
   /** The shared ScrollContainer turns a wheel turned down over a rail along it (`wheelAlong`): nothing for the node. */
   def setWheelAlong(on: Boolean): Unit = ()
   /** Hidden from the page by the scroll it is in, out of its view, and found again by the page's find (the web's): here
@@ -423,8 +464,9 @@ class RenderNode(val sg: SGNode) {
   def setBoxClip(on: Boolean, width: Double, height: Double): Unit = if (!ownClip) {
     if (on) uiSetClip(sg, width, height) else uiClearClip(sg)
   }
-  /** No pointer to rest. */
-  def setTooltip(text: String): Unit = ()
+  /** The words shown by an iPad's pointer once it has rested on it (iPadOS draws no tip of its own; an iPad app on a Mac
+    * has the Mac's). No finger and no remote shows them. */
+  def setTooltip(text: String): Unit = if (!Platform.tv()) uiSetTooltip(sg, text)
   /** No guess at the words' width here: they are measured. */
   def textWidthGuess(): Double = -1.0
   /** What VoiceOver hears of it after its name and value: its view's hint. */
@@ -451,9 +493,8 @@ class RenderNode(val sg: SGNode) {
       if (explicitWidth < 0.0) uiSetWidth(sg, 0.0)
     }
   }
-  /** How many columns of its face apart a tab's stops are in a label's words; a field's are left as the system has
-    * them. */
-  def setTabSize(columns: Int): Unit = if (text) uiSetTabSize(sg, columns)
+  /** How many columns of its face apart a tab's stops are in a label's words, or a field's. */
+  def setTabSize(columns: Int): Unit = if (text || field) uiSetTabSize(sg, columns)
 
   /** The picture the view draws, or none: the last one asked for, never one that came after another was, decoded at the
     * size it is drawn at (swift/runtime/UniversalRuntime.swift's Pictures). */
@@ -479,20 +520,34 @@ class RenderNode(val sg: SGNode) {
 
   /** What drags itself under a finger keeps the drag from a scroll it is in (uiTouch). */
   def setTouchDrags(on: Boolean): Unit = uiSetTouchDrags(sg, on)
-  def setTouchScrolls(on: Boolean): Unit = ()
+  /** A finger dragged up or down on it is its own (a list that scrolls its rows itself), taken from what in it the finger
+    * went down on as a scroll's is (`setScrollable`): a row's button held every touch that began on it. */
+  def setTouchScrolls(on: Boolean): Unit = uiSetScrollable(sg, on, false)
   /** Drawn past the screen the app is laid out in, to the window's edge (`ScreenManager.backdrop`), or kept to it: on an
     * iPhone or an iPad under the root rather than in it, the app's ground with it (uiSetPastScreen). */
   def setPastScreen(on: Boolean): Unit = uiSetPastScreen(sg, on)
-  /** Only a page is read for how far a list has scrolled: nothing to do here. */
-  def setScrolled(at: Double, furthest: Double): Unit = ()
-  /** Its words selectable: no text is selected with a pointer here (`Platform.selectsText`). */
-  def setSelectable(on: Boolean): Unit = ()
-  def selectText(): Unit = ()
-  def holdsSelection(): Boolean = false
-  /** What it is when selected words are copied (`Component.copyAs`): no text is selected here, so nothing to do. */
-  def setCopyAs(tag: String): Unit = ()
-  /** No pointer to show. */
-  def setCursor(name: String): Unit = ()
+  /** How far a scroll that moves its content itself (a list, a ScrollContainer) has scrolled from its top or its left,
+    * past an end where it gives there, and how far it can: on an iPhone or an iPad its thin mark shows as that moves
+    * (UIKit's, drawn by the runtime), and a drag it cannot take is left to the scroll it is in. An Apple TV shows none. */
+  def setScrolled(at: Double, furthest: Double): Unit = if (!Platform.tv()) uiSetScrolled(sg, at, furthest)
+  /** Its words, and those under it, selected by a finger held on one or tapping it twice, and by a trackpad's drag, on
+    * an iPhone or an iPad (`TextSelection`); what answers a click in it keeps its own. Nothing on an Apple TV. */
+  def setSelectable(on: Boolean): Unit = if (!Platform.tv()) {
+    if (on) TextSelection.hear()
+    uiSetSelectable(sg, on)
+  }
+  /** Every word in it selected, and the system's edit menu put up for them where a finger asked. */
+  def selectText(): Unit = if (!Platform.tv()) {
+    TextSelection.hear()
+    uiSelectWords(sg)
+  }
+  /** Whether words are selected and the selection reaches into it. */
+  def holdsSelection(): Boolean = uiHoldsWords(sg)
+  /** What it is when selected words are copied (`Component.copyAs`), which the selection's outline reads. */
+  def setCopyAs(tag: String): Unit = if (!Platform.tv()) uiSetCopyAs(sg, tag)
+  /** An iPad's pointer's shape over it, by its CSS name: a beam over text, arrows over an edge to drag, a cross, none
+    * ("none"); iPadOS's own round one for the rest ("pointer" among them). */
+  def setCursor(name: String): Unit = if (!Platform.tv()) uiSetCursor(sg, name)
   /** A drawing's figures (everyui.draw.Drawing): a shape layer each, kept and changed as they are. */
   def setFigures(figures: List[everyui.draw.Figure]): Unit = {
     var i = 0
@@ -547,14 +602,14 @@ class RenderNode(val sg: SGNode) {
   def setDarken(share: Double): Unit = uiSetDarken(sg, share)
   /** A gaussian blur of deviation `radius` (the web's `filter: blur()`): an image node's picture blurred on the device
     * (Core Image); a container by UIKit's blur laid over it, kept to its box and with what shows through the box blurred
-    * too; a label is drawn sharp. */
+    * too; a label's letters by Core Image, past its box as the web's are, its own ground left sharp. */
   def setBlur(radius: Double): Unit = uiSetBlur(sg, radius)
   /** Each line of wrapped text `px` below the last: the gap the face leaves, opened or closed to that. */
   def setLineHeight(px: Double): Unit = uiSetLineHeight(sg, px)
   /** A variable face's optical sizing ("auto", "none", or "" for neither said) and axes (CSS's
-    * `font-variation-settings`, "" for none), on a label whose face has them; a field's and a run's own face are drawn as
-    * they are. */
-  def setFontAxes(opticalSizing: String, variations: String): Unit = if (text) {
+    * `font-variation-settings`, "" for none), on a label or a field whose face has them; a run's own face is drawn as it
+    * is. */
+  def setFontAxes(opticalSizing: String, variations: String): Unit = if (text || field) {
     uiSetFontAxes(sg, opticalSizing, variations)
     // (the face afresh, without what the axes were before)
     if (fontFamily.nonEmpty) face()
@@ -579,21 +634,31 @@ class RenderNode(val sg: SGNode) {
   /** A drop-down's look, its open list in the theme's colours: a browser's only, a drop-down drawing itself here. */
   def setDropDown(background: String, text: String, highlight: String, chosen: String, edge: String,
                   inset: Double): Unit = ()
-  /** Styled runs in one label: each run's face, size, colour, ground, strike, underline, letter spacing and picture. A
-    * link is drawn as its run is, and followed by nothing yet. */
-  def setRuns(runs: List[everyui.text.TextRun], follow: String => Unit): Unit =
+  /** Styled runs in one label: each run's face, size, colour, ground, strike, underline, letter spacing and picture. On
+    * an iPhone or an iPad a tap on a link follows it, a hold on it has its menu (`TextLinks`), and VoiceOver reaches each;
+    * an Apple TV's are followed by the keys, as the component round them has it. */
+  def setRuns(runs: List[everyui.text.TextRun], follow: String => Unit): Unit = {
     if (!text || runs.forall(RenderNode.plain)) setText(runs.map(r => r.text).mkString)
     else {
       words = runs.map(r => r.text).mkString
       styled = runs
       if (runs.exists(_.image.nonEmpty)) ApplePictures.lend()
       uiSetRuns(sg, runs.flatMap(fields))
+      if (runs.exists(_.href.nonEmpty) && !Platform.tv()) {
+        TextLinks.hear()
+        uiFollowRuns(sg, follow)
+      }
     }
+    handed = runs
+  }
+  // the runs it was handed last, plain ones too: what a letter under a point is of (`runAt`)
+  private var handed: List[everyui.text.TextRun] = Nil
   // the runs its words are drawn in, where they are
   private var styled: List[everyui.text.TextRun] = Nil
   // a run as the runtime reads one (`uiSetRuns`): its words, whether it has a face of its own, that face's file, weight
   // and size and whether its letters are to be slanted, its colour, its ground and the line under it, whether it is
-  // struck and underlined, its letter spacing and its picture
+  // struck and underlined, its letter spacing and its picture, where it goes and what that says, what it is when copied
+  // (bold, slanted, struck, code, as the web's `data-run`), and whether its ground is a code word's
   private def fields(r: everyui.text.TextRun): List[String] = {
     val own = RenderNode.faced(r)
     val family = if (r.family.nonEmpty) r.family else fontFamily
@@ -604,12 +669,34 @@ class RenderNode(val sg: SGNode) {
     List(r.text, said(own), if (own) slanted.map(_.file).getOrElse(Faces(family, weight).file) else "", weight.toString,
       r.size.toString, said(own && sloped && slanted.isEmpty), r.color, if (r.mark.nonEmpty) r.mark else r.background,
       if (r.mark.nonEmpty) r.markLine else "", said(r.strike), said(r.underline),
-      r.letterSpacing.map(_.toString).getOrElse(""), if (r.image.isEmpty) "" else Platform.address(r.image))
+      r.letterSpacing.map(_.toString).getOrElse(""), if (r.image.isEmpty) "" else Platform.address(r.image),
+      r.href, r.title, (if (r.weight >= 600) "b" else "") + (if (r.italic) "i" else "") + (if (r.strike) "s" else "") +
+        (if (r.family.toLowerCase.contains("mono")) "c" else ""), said(r.mark.isEmpty && r.background.nonEmpty))
   }
-  /** No run is found under a point: the runs are drawn as plain words, and there is no pointer. */
-  def runAt(x: Double, y: Double): Option[everyui.text.TextRun] = None
-  /** Nowhere: a label does not say where its letters are. */
-  def wordBoxes(from: Int, to: Int): Vector[everyui.spatial.Rect] = Vector.empty
+  /** The run drawn under `x`, `y` in its own box, where there is one: on a line's letters only, so a link wrapped over
+    * two lines is found on either, and nothing between lines or beside them. */
+  def runAt(x: Double, y: Double): Option[everyui.text.TextRun] = {
+    val at = if (handed.isEmpty) -1 else uiLetterAt(sg, x, y)
+    if (at < 0) None
+    else {
+      var rest = handed
+      var past = 0
+      while (rest.nonEmpty && at >= past + rest.head.text.length) {
+        past += rest.head.text.length
+        rest = rest.tail
+      }
+      rest.headOption
+    }
+  }
+  /** Where the words from character `from` up to `to` of its runs' words are drawn, in its own box: a rectangle for each
+    * stretch of a line, a picture reached whole. */
+  def wordBoxes(from: Int, to: Int): Vector[everyui.spatial.Rect] =
+    if (!text || to <= from) Vector.empty
+    else {
+      val sides = uiWordBoxes(sg, from, to).toVector
+      Vector.tabulate(sides.size / 4)(i =>
+        everyui.spatial.Rect(sides(i * 4), sides(i * 4 + 1), sides(i * 4 + 2), sides(i * 4 + 3)))
+    }
   /** Labels sit where they are placed. */
   /** A shadow behind the letters, `blur` its spread, or none for `""`: the label's layer's, which follows its
     * glyphs. */
@@ -625,7 +712,7 @@ class RenderNode(val sg: SGNode) {
   // its view told what VoiceOver reads of it: a text's words are its own label's, read as they are
   private def sayToReader(): Unit = {
     val r = reader
-    uiAccess(sg, text || r.element(), r.group(), r.label, r.traits(), r.value(), r.description)
+    uiAccess(sg, text || r.element(), r.group(), r.named(), r.traits(), r.value(), r.description)
   }
   /** What it is to VoiceOver: its role as UIKit's traits (a button, a link, a header, a picture, a slider), its name as
     * its view's label, a heading's level in its value (UIKit has no level of its own). */
@@ -657,7 +744,7 @@ class RenderNode(val sg: SGNode) {
     * hinted by its description and the words of what describes it on the screen (`describer`). */
   def readerFocus(describer: () => String, spoken: () => String): Unit = if (uiVoiceOverOn()) {
     val r = reading()
-    val label = if (r.label.nonEmpty) r.label else if (r.name.nonEmpty) r.name
+    val label = if (r.named().nonEmpty) r.named() else if (r.name.nonEmpty) r.name
       else r.labeller.map(l => l.getText()).getOrElse("")
     val shown = describer()
     val hint = if (shown.isEmpty || shown == r.description) r.description
@@ -667,9 +754,17 @@ class RenderNode(val sg: SGNode) {
   /** The row under a list's cursor (`VirtualList`): VoiceOver's focus moved to it, as the app's focus stays on the
     * list, named as a reader is told it. */
   def setActiveRow(row: RenderNode, name: () => String): Unit = if (uiVoiceOverOn()) uiReaderFocus(row.sg, name(), "")
-  /** A field's list of completions: a remote has no typing to complete, and no screen reader reaches these nodes. */
+  /** A field's list of completions: UIKit has no active row for a field, so where VoiceOver is on the lit row is read out
+    * as it is lit, once, as Android has it. An Apple TV's fields have no typing to complete. */
   def setCompletionList(on: Boolean, list: Option[RenderNode], active: Option[RenderNode],
-                        name: () => String): Unit = ()
+                        name: () => String): Unit = if (!Platform.tv() && uiVoiceOverOn()) {
+    val said = if (active.isEmpty) "" else name()
+    val r = reading()
+    if (said != r.completion) {
+      r.completion = said
+      if (said.nonEmpty) uiAnnounce(said)
+    }
+  }
   /** A press keeps a field's focus: nothing here takes it. */
   def holdFocusOnPress(): Unit = ()
   /** A ring in `hex` round the view, outside its box, where the focus layer draws one for it (`Focus.ring`: an iPad's
@@ -677,7 +772,12 @@ class RenderNode(val sg: SGNode) {
     * where negative), its corners the box's; "" takes it away. */
   def setFocusRing(hex: String, radius: Double, width: Double, offset: Double): Unit =
     uiSetFocusRing(sg, hex, width, offset)
-  def setAlt(text: String): Unit = ()
+  /** What a picture shows, in words: its name to VoiceOver, which reads it as a picture, and part of the name of what
+    * holds it. Empty, it is decoration, and passed over. */
+  def setAlt(text: String): Unit = if (text.nonEmpty || reader != null) {
+    reading().alt = text
+    sayToReader()
+  }
 
   /** "start", "center" or "end", by the reading direction: the app's (`Platform.setDirection`), or the words' own. */
   def setTextAlign(align: String): Unit = if (align != textAlign) {
@@ -698,9 +798,16 @@ class RenderNode(val sg: SGNode) {
     * given no width of their own wrap at `width` where they would run past it (kept to their box), the label as
     * wide. */
   def setTextLimit(width: Double, lines: Int): Unit = if (text && wrapping && explicitWidth < 0.0) {
-    wrapLimit = 0.0
-    if (width > 0.0 && wholeWidth() > width) wrapLimit = width
-    uiSetWidth(sg, wrapLimit)
+    // (let go of the limit before first: a label in a face not named is measured by its view, which then still gave the
+    // width it was held to, and held to the same width again it was taken to fit, and ran past it on one line)
+    if (wrapLimit > 0.0) {
+      wrapLimit = 0.0
+      uiSetWidth(sg, 0.0)
+    }
+    if (width > 0.0 && wholeWidth() > width) {
+      wrapLimit = width
+      uiSetWidth(sg, width)
+    }
   }
   /** Words cut by the platform itself as it draws them (Qt's layer): none here, where `TextView` measures and cuts
     * them, so it takes no cut (false). */
@@ -755,7 +862,8 @@ class RenderNode(val sg: SGNode) {
     if (field) uiFieldOnPasteFiles(sg, wanted, (mime: String, bytes: Array[Byte]) =>
       f(List(everyui.file.PickedFile("", bytes.length.toLong, mime, everyui.async.Task.pure(bytes)))))
   /** The field taking the keyboard: a tap on it while it is edited, or the app's `focusInput`. */
-  def onInputFocus(f: () => Unit): Unit = if (field) uiFieldOnFocus(sg, f)
+  def onInputFocus(f: () => Unit): Unit =
+    if (field) uiFieldOnFocus(sg, f) else if (rich != null) rich.focusHeard(f)
   /** The keyboard gone from the field: put away, another field taking it, `focusInput(false)`, or its return key where
     * the app hears that (`onInputAction`), as the web's blur and Android's Done. */
   def onInputDone(f: () => Unit): Unit = if (field) uiFieldOnDone(sg, f)
@@ -766,8 +874,9 @@ class RenderNode(val sg: SGNode) {
   /** All of its words chosen as it takes the keyboard, so what is typed next replaces them; not on an Apple TV, whose
     * fields are only their words, edited in the platform's keyboard. */
   def setSelectOnFocus(on: Boolean): Unit = if (field) uiFieldSelectOnFocus(sg, on)
-  /** Whether an input method is composing words in the field: not said here, so never. */
-  def inputComposing(): Boolean = false
+  /** Whether an input method is composing words in the field (its marked text: a Japanese or Chinese keyboard's before
+    * they are chosen), not yet the field's own. An Apple TV's keyboard composes its own before it hands them over. */
+  def inputComposing(): Boolean = field && uiFieldComposing(sg)
   /** Where the caret is, in characters from the start: the start of what is chosen. On an Apple TV, which has no caret,
     * 0. */
   def getCaret(): Int = if (field) uiFieldSelection(sg, false) else 0
@@ -789,18 +898,29 @@ class RenderNode(val sg: SGNode) {
     sayToReader()
     if (field) uiFieldEnabled(sg, !disabled)
   }
-  /** Put up over everything as a dialog (`Modal`): what is under it is passed over by VoiceOver (`setReaderHidden`). */
-  def setModal(on: Boolean): Unit = ()
+  /** Put up over everything as a dialog (`Modal`): VoiceOver stays in it (its view's accessibilityViewIsModal), and what
+    * is under it is passed over (`setReaderHidden`). */
+  def setModal(on: Boolean): Unit = uiSetModal(sg, on)
   /** Passed over by VoiceOver, with all it holds (its view's accessibilityElementsHidden): what a dialog covers. */
   def setReaderHidden(hidden: Boolean): Unit = uiReaderHidden(sg, hidden)
-  /** An embed whose guest paints its ground itself (`Embed.groundByGuest`): no guest runs here. */
+  /** An embed whose guest paints its ground itself (`Embed.groundByGuest`): nothing to change, its page's clear parts
+    * showing what is behind. */
   def setGroundByGuest(on: Boolean): Unit = ()
   /** What shows its name on the screen: UIKit has no relation for it, so its words name this one's view where it has no
-    * name of its own, as the focus lands (`readerFocus`). */
-  def setLabelledBy(label: Option[RenderNode]): Unit = reading().labeller = label
-  /** What shows its description on the screen: UIKit has no relation for it; its words are said in the hint, after this
-    * one's own description, as the focus lands (`readerFocus`). */
-  def setDescribedBy(by: Option[RenderNode]): Unit = ()
+    * name of its own, read as VoiceOver comes to it, by the app's focus (`readerFocus`) or by a finger. */
+  def setLabelledBy(label: Option[RenderNode]): Unit = {
+    reading().labeller = label
+    label match {
+      case Some(l) => uiSetLabelledBy(sg, l.sg)
+      case None => uiSetLabelledBy(sg, null)
+    }
+  }
+  /** What shows its description on the screen: UIKit has no relation for it; its words, as they are when VoiceOver comes to
+    * it, are said in the hint, after this one's own description. */
+  def setDescribedBy(by: Option[RenderNode]): Unit = by match {
+    case Some(d) => uiSetDescribedBy(sg, d.sg)
+    case None => uiSetDescribedBy(sg, null)
+  }
   /** Read-only: its words can be chosen and copied, but it takes no typing or paste and brings up no keyboard. On an
     * Apple TV a field is only its words, and new ones are asked for by the app (`Platform.editField`), which a
     * read-only field does not do: there is nothing to stop. */
@@ -822,8 +942,10 @@ class RenderNode(val sg: SGNode) {
   def setScrollContained(on: Boolean): Unit = ()
   /** The keyboard given to the field (on an iPhone, the one on the screen comes up) or taken away from it: its touches
     * are its own only while it has it, so until then a tap or a drag on it is the app's (the component it is in starts
-    * editing it; a scroll it is in takes the drag), as Android's FieldView is. On an Apple TV, nothing. */
-  def focusInput(on: Boolean): Unit = if (field) uiFieldFocus(sg, on)
+    * editing it; a scroll it is in takes the drag), as Android's FieldView is. A rich editor's is taken away by this, and
+    * given by `focusRich`. On an Apple TV, nothing. */
+  def focusInput(on: Boolean): Unit =
+    if (field) uiFieldFocus(sg, on) else if (rich != null && !on) rich.blur()
 }
 
 object RenderNode {
@@ -831,7 +953,7 @@ object RenderNode {
   private[render] def faced(r: everyui.text.TextRun): Boolean =
     r.family.nonEmpty || r.weight > 0 || r.italic || r.size > 0.0
   private[render] def plain(r: everyui.text.TextRun): Boolean = !faced(r) && r.color.isEmpty && r.background.isEmpty &&
-    r.mark.isEmpty && !r.strike && !r.underline && r.letterSpacing.isEmpty && r.image.isEmpty
+    r.mark.isEmpty && !r.strike && !r.underline && r.letterSpacing.isEmpty && r.image.isEmpty && r.href.isEmpty
 
   /** How many lines `text` was written with: one, and one more for each line break. */
   def lineCount(text: String): Int = {
@@ -847,8 +969,13 @@ object RenderNode {
 
 /** Backend node factories. */
 object Nodes {
-  /** A rich document's editing surface (everyui.rich.RichTextEditor): none here yet (`Platform.richEditing`). */
-  def richEditor(): RenderNode = container()
+  /** A rich document's editing surface (everyui.rich.RichTextEditor): a UITextView on an iPhone or an iPad
+    * (AppleRichEditor); none on an Apple TV (`Platform.richEditing`). */
+  def richEditor(): RenderNode = if (Platform.tv()) container() else {
+    val node = new RenderNode(uiRich())
+    node.rich = new AppleRichEditor(node.sg)
+    node
+  }
 
   /** A form (`everyui.form.Form`): a container here. */
   def form(kind: String): RenderNode = container()
@@ -870,13 +997,18 @@ object Nodes {
     everyui.theme.Theme.colorScheme.attach(scheme => uiWebScheme(scheme))
   }
 
-  /** An embed's box (everyui.component.Embed): a plain view, which holds its fallback. */
-  def embed(name: String, site: everyui.component.EmbedSite): RenderNode = container()
+  /** An embed's box (everyui.component.Embed): for a `site`, where guests run (`Platform.embeds`), a WebKit view showing it
+    * from the app's bundle; otherwise a plain view, which holds its fallback. */
+  def embed(name: String, site: everyui.component.EmbedSite): RenderNode =
+    if (site == null || !Platform.embeds()) container()
+    else new RenderNode(uiGuest(name, site.root, site.page, everyui.component.EmbedGuest.script))
 
   /** The root view controller's render root; and the drive's answers (everyui.drive.Drive) lent the runtime, where the
     * build takes a test's input (tools/apple-drive.sh). */
   def root(): RenderNode = {
     if (uiDriveOn()) uiOnDrive((line: String) => everyui.drive.Drive.answer(line))
+    // which scrolls a flick still carries on, for the finger put down on one (HandsRuntime.swift's glidingScroll)
+    everyui.event.Gliding.told = (node: RenderNode, on: Boolean) => uiSetGliding(node.sg, on)
     new RenderNode(uiRoot())
   }
   /** A paragraph of styled runs (`everyui.component.RichText`): a text node here, which draws them. */
@@ -941,7 +1073,6 @@ object Platform {
   /** The sizes of `nodes` (`MeasuredFeature`'s batch), each read in turn. */
   def sizesOf(nodes: List[RenderNode]): List[(Double, Double)] = nodes.map(_.getSize())
 
-  /** Whether this device can go on playing in a corner of whatever the viewer does next, and doing it. */
   /** Whether this platform has a browser engine to lend a page (Nodes.web): WebKit on iOS, none on tvOS. */
   def webViews(): Boolean = uiWebViews()
   /** One web view made ready, its page process started, for the next page to take (WebView.prewarm): on iOS. */
@@ -954,8 +1085,9 @@ object Platform {
       "video/x-m4v", "video/quicktime", "application/vnd.apple.mpegurl", "application/x-mpegurl", "audio/mpeg",
       "audio/mp3", "audio/mp4", "audio/x-m4a", "audio/aac", "audio/wav", "audio/x-wav", "audio/wave", "audio/flac",
       "audio/x-flac"))))
-  /** Whether a web guest runs in an embed here: no engine to run one. */
-  def embeds(): Boolean = false
+  /** Whether a web guest runs in an embed here: on an iPhone or an iPad, in an app whose bundle carries a guest's files
+    * (AppleApp.embeds); an Apple TV has no engine to run one. */
+  def embeds(): Boolean = uiEmbedsHere()
   /** Why what is behind a WebView does not show through it where its page is clear (`WebView.seenThrough`): None on
     * iOS, whose WebKit view is drawn clear in place; tvOS has no web engine. */
   def webNotSeenThrough(): Option[String] = if (webViews()) None else Some("tvOS has no web engine")
@@ -964,12 +1096,20 @@ object Platform {
   def webFollowsAddress(): Boolean = webViews()
   def webStopsNavigations(): Boolean = webViews()
   def webNotFresh(): Option[String] = if (webViews()) None else Some("tvOS has no web engine")
-  /** The same of an embed's guest (`Embed.seenThrough`): no guest runs in an embed on iOS or tvOS. */
-  def embedNotSeenThrough(): Option[String] = Some("no guest runs in an embed on iOS or tvOS")
+  /** The same of an embed's guest (`Embed.seenThrough`): None where guests run, in views drawn clear in place. */
+  def embedNotSeenThrough(): Option[String] =
+    if (embeds()) None
+    else if (webViews()) Some("the app's bundle has no guest's files (AppleApp.embeds)")
+    else Some("tvOS has no web engine")
 
-  def corners(): Boolean = false
+  /** Whether what plays can go on in a corner of whatever the viewer does next (AVPictureInPictureController): not where
+    * the device has none, where the app's Info.plist has no `audio` among its UIBackgroundModes, nor of what only VLC
+    * plays (MKV, a pinned origin's, one with a Cookie or a Referer). With nothing playing, whether it can at all. */
+  def corners(): Boolean = uiCorners()
 
-  def toCorner(): Boolean = false
+  /** The video on the screen sent there, which takes a moment: it hears `corner` once it is there, `cornerback` and
+    * `cornerclosed` after, or `cornererror`. Only while the app is in front. */
+  def toCorner(): Boolean = uiToCorner()
 
   /** What to do when the app is at the front again after being away: active again after it resigned (another app
     * opened over it, the TV's own home screen or app switcher, the device asleep), told once and never at launch. */
@@ -979,7 +1119,11 @@ object Platform {
     () => resumers = resumers.filterNot(_ eq f)
   }
 
-  def resumed(): Unit = resumers.foreach(f => f())
+  /** Said by the platform when it happens: a frame first, so what moved on while the app was away is drawn. */
+  def resumed(): Unit = {
+    everyui.task.Frames.resumed()
+    resumers.foreach(f => f())
+  }
 
   private var resumers: List[() => Unit] = Nil
 
@@ -1030,11 +1174,19 @@ object Platform {
   def log(message: String): Unit = uiLog(message)
   def logError(message: String, t: Throwable): Unit = uiLog("ERROR " + message + ": " + t.getMessage)
   def ticks(): Double = uiTicks()
-  /** Frames as the platform measured them: not here, where the app times its own frames instead. */
-  def frameTimings(f: (Double, Double) => Unit): Boolean = false
-  /** Every frame runs here (`everyui.task.Frames`). */
-  def framesOnDemand(): Boolean = false
-  def nextFrame(f: () => Unit): Unit = later(f)
+  /** Each frame the app runs, `f(ms, buildMs)`, on the main thread: from when the display asked for it until UIKit and
+    * Core Animation had laid it out, drawn it and handed it on to be shown, and how much of that had passed once the app
+    * was done with it. What the system's render server does after is in neither: nothing tells an app that. */
+  def frameTimings(f: (Double, Double) => Unit): Boolean = {
+    uiFrameTimes(f)
+    true
+  }
+  /** Frames on demand (`everyui.task.Frames`): the app asks for each frame it needs, and the display link is stopped
+    * while nothing moves or changes. */
+  def framesOnDemand(): Boolean = true
+  /** `f` once, on the display's next frame (a CADisplayLink's), before it is drawn. None comes while the app is in the
+    * background: it is run as the app is back. */
+  def nextFrame(f: () => Unit): Unit = uiNextFrame(f)
   def animate(tick: () => Unit): Unit = uiAnimate(tick)
 
   /** Assets live in the app bundle; the runtime resolves a site-absolute path against it. */
@@ -1065,9 +1217,13 @@ object Platform {
       val server = origin()
       if (server.isEmpty || uiBundled(uri)) uri else server.stripSuffix("/") + uri
     }
-  /** A picture's cells, its average colour in each (`everyui.access.Access`): none read here, so words over a picture
-    * are judged as over the worst it could be. */
-  def pictureCells(uri: String, across: Int, down: Int, read: List[Int] => Unit): Unit = read(Nil)
+  /** The picture at `uri` as `across` by `down` cells, each its average colour (0xRRGGBB, row by row): what words over
+    * it are judged against (`everyui.access.Access`). Drawn eight times as fine and each cell's pixels averaged, off the
+    * main thread. Nothing where it cannot be had. */
+  def pictureCells(uri: String, across: Int, down: Int, read: List[Int] => Unit): Unit = {
+    ApplePictures.lend()
+    uiPictureCells(address(uri), across, down, read)
+  }
 
   /** Bundled faces are registered at launch. */
   def loadFont(family: String, weight: Int, loaded: () => Unit): Unit = loaded()
@@ -1122,8 +1278,9 @@ object Platform {
   /** `f` once the page has been painted at least once: here, at once, there being no page painted before the app. */
   def afterFirstPaint(f: () => Unit): Unit = f()
 
-  /** Whether a `Backdrop` plays a video behind a screen (`videoSource`): not here, where it keeps its picture. */
-  def backdropVideo(): Boolean = false
+  /** Whether a `Backdrop` plays a video behind a screen (`videoSource`): where the app is built with what
+    * plays it. It has no sound, and touches neither the audio session nor what the system says is playing. */
+  def backdropVideo(): Boolean = uiMediaPlays()
 
   /** A light tick under the finger (`everyui.event.Haptics`): an iPhone's selection, which it gives as System Haptics
     * is set; none on an Apple TV. */
@@ -1163,11 +1320,12 @@ object Platform {
   /** Whether copyText reaches a clipboard: the pasteboard on an iPhone or an iPad; an Apple TV has none to paste from,
     * so a caller offers something else there. */
   def clipboard(): Boolean = !tv()
-  /** Whether people select text with a pointer (`Component.selectable`): not here. */
-  def selectsText(): Boolean = false
-  def selectedText(): String = ""
-  /** The words selected, as HTML and as text (`Clipboard.selection`): none here. */
-  def selectedRich(): Option[(String, String)] = None
+  /** Whether people select text (`Component.selectable`): with a finger on an iPhone or an iPad; nobody does on an Apple
+    * TV. */
+  def selectsText(): Boolean = !tv()
+  def selectedText(): String = if (tv()) "" else TextSelection.text()
+  /** The words selected, as HTML and as text (`Clipboard.selection`), where they lie in views that say how they copy. */
+  def selectedRich(): Option[(String, String)] = if (tv()) None else TextSelection.selection()
   /** `text` on the pasteboard, in place of what was there: nothing on an Apple TV. */
   def copyText(text: String): Unit = if (!tv()) uiClipboardSet(text, "")
   /** `text` on the pasteboard, then `done` told whether it was put there: false on an Apple TV, which has none. */
@@ -1263,14 +1421,24 @@ object Platform {
     !presence.isAway
   }
 
-  /** Nothing says the app is closed for good here: it is sent away (`onAway`), and ended there. */
-  def onClose(f: () => Unit): () => Unit = () => ()
+  /** What to do as the system ends the app while it runs (UIKit's willTerminate: swiped away while it is in front, or
+    * working in the background). Only what can be done at once, then and there. An app away for long is asleep, and is
+    * ended with no word: what must be kept is kept as it goes away (`onAway`). What stops it being told. */
+  def onClose(f: () => Unit): () => Unit = {
+    if (closers.isEmpty) uiOnClosing(() => closers.foreach(c => c()))
+    closers = closers :+ f
+    () => closers = closers.filterNot(_ eq f)
+  }
+  private var closers: List[() => Unit] = Nil
 
-  /** One screen, one app: a second window is not opened. */
+  /** One screen, one app: a second window is not opened. An iPad's second window is a scene of its own in this process, and
+    * the runtime holds one root (UI.root, its keys, its size, the touch and the pointer it follows), so none is opened
+    * rather than one that shows nothing. */
   def openWindow(path: String, geometry: Option[everyui.WindowGeometry] = None, name: String = ""): Boolean = false
 
-  /** Whether a rich document is edited in place here (everyui.rich.RichTextEditor): not yet, its Markdown instead. */
-  def richEditing(): Boolean = false
+  /** Whether a rich document is edited in place here (everyui.rich.RichTextEditor): on an iPhone and an iPad; on an Apple
+    * TV, which has no typing in place, its Markdown instead. */
+  def richEditing(): Boolean = !tv()
 
   /** The screen's safe area, in the app's units: on an iPhone or an iPad what the status bar, the Dynamic Island or the
     * camera's cutout, the home indicator and the rounded corners take from each edge, which the app is already laid out
@@ -1306,13 +1474,26 @@ object Platform {
 
   private val onlineNow = reactify.Var[Boolean](true)
 
-  /** Whether the device has a network: always here, where nothing follows it; a socket finds out by trying. */
-  def online: reactify.Val[Boolean] = onlineNow
+  private var followingNetwork = false
 
-  /** Nothing runs beside the interface here yet: the work is done at once, a throw out of it caught and told
-    * (`Errors.onCallbackThrow`, as "Platform.offThread"), as on the other platforms. */
-  def offThread(f: () => Unit): Unit = everyui.error.Errors.callback("Platform.offThread", f)
-  /** Whether this is the thread that draws: the only one there is here. */
+  /** Whether the device has a network, as the system says (NWPathMonitor), followed from the first that asks: false is
+    * sure, true only that there is one, not that the server answers. Told on the main thread. True until the system has
+    * said, a moment after. */
+  def online: reactify.Val[Boolean] = {
+    if (!followingNetwork) {
+      followingNetwork = true
+      onlineNow @= uiOnline(on => onlineNow @= on)
+    }
+    onlineNow
+  }
+
+  /** `f` once the main thread has nothing else to do: after the frame that shows what was changed with it has been handed
+    * on to be drawn, and after what was put off before it, one at a time, a touch or a frame coming between two. It is on
+    * the main thread all the same, which alone may run the app's code here (swift/runtime/SystemRuntime.swift says why),
+    * so a long one holds the frames up while it runs: work in pieces is put off a piece at a time. A throw out of it is
+    * caught and told (`Errors.onCallbackThrow`, as "Platform.offThread"), as on the other platforms. */
+  def offThread(f: () => Unit): Unit = uiOffThread(() => everyui.error.Errors.callback("Platform.offThread", f))
+  /** Whether this is the thread that draws: the only one that runs the app's code. */
   def onDrawingThread(): Boolean = true
   /** Whether `node` is read on the thread that draws rather than here: never, this being it. */
   def readsLater(node: RenderNode): Boolean = false
@@ -1368,16 +1549,14 @@ object Platform {
 
   /** The device's own store of documents (see [[everyui.store.Store]]). Files under the app's Caches directory: a
     * television app has no other place of its own to keep them, and the system may empty it whenever it wants the
-    * room, so a read can always come back empty. The work is done before the callback, on the thread that draws; one
-    * small document at a time is what this is for. */
+    * room, so a read can always come back empty. A document is written off the main thread, in the order asked for, and
+    * what is asked of the store after waits for it; a read is done before the callback, on the thread that draws. */
   def storeGet(space: String, key: String, got: Option[String] => Unit): Unit = {
     val text = uiStoreGet(space, key)
     got(if (text.isEmpty) None else Some(text))
   }
-  def storePut(space: String, key: String, value: String, done: () => Unit): Unit = {
-    uiStorePut(space, key, value)
-    done()
-  }
+  def storePut(space: String, key: String, value: String, done: () => Unit): Unit =
+    uiStoreKeep(space, key, value, done)
   def storeDelete(space: String, key: String, done: () => Unit): Unit = {
     uiStoreDelete(space, key)
     done()
@@ -1394,23 +1573,46 @@ object Platform {
 
   def launchesApps(): Boolean = true
   // nothing here says which codecs it has, so none is ruled out: a wrong no costs a transcode nobody needed
-  /** The hardware facts a performance report is read with: none this platform will say. */
-  def deviceProfile(): List[(String, String)] = Nil
+  /** The facts a performance report is read with, each as a name and a value, named as Android's are where it has them:
+    * the processor, the system's release, the device's memory, what the app may still have and may have in all (not on a
+    * simulator, which does not say), whether that is short, its cores, the display's fastest refresh, and whether it is in
+    * Low Power Mode and how hot it is ("nominal", "fair", "serious", "critical"), either of which slows it. */
+  def deviceProfile(): List[(String, String)] = uiDeviceProfile()
 
-  /** What the device says of itself at launch (`everyui.perf.Perf.device`): its model. */
+  /** What the device says of itself at launch (`everyui.perf.Perf.device`): its model, its memory and how much of it the
+    * app may use (not said on a simulator), and its cores. */
   def deviceHint(): everyui.perf.DeviceHint = {
     val model = deviceModel()
-    everyui.perf.DeviceHint(model = if (model.isEmpty) None else Some(model))
+    val left = uiDeviceNumber(1)
+    everyui.perf.DeviceHint(
+      model = if (model.isEmpty) None else Some(model),
+      ramMb = Some((uiDeviceNumber(2) / 1048576.0).toInt),
+      appMemoryMb = if (left > 0.0) Some(((uiDeviceNumber(0) + left) / 1048576.0).toInt) else None,
+      cores = Some(uiDeviceNumber(3).toInt))
   }
-  /** Nothing is read of its memory here. */
-  def memoryLevel(): String = ""
-  def memoryUsedPct(): Int = -1
-  /** Nothing more is said of its memory here. */
-  def memoryNote(): String = ""
+  /** "critical" for a minute after the system warned that memory is short, and where a twentieth or less is left of what
+    * the app may use; "low" under a seventh; else "normal". */
+  def memoryLevel(): String = uiMemoryLevel()
+  /** The share in use of the memory the app may have, past which the system ends it; -1 on a simulator, which does not
+    * say. */
+  def memoryUsedPct(): Int = {
+    val left = uiDeviceNumber(1)
+    val used = uiDeviceNumber(0)
+    if (left <= 0.0) -1 else (used * 100.0 / (used + left)).toInt
+  }
+  /** Its memory in words, for `everyui.perf.FrameLog`: what the app uses, of what it may, and the program's objects. */
+  def memoryNote(): String = {
+    val left = uiDeviceNumber(1)
+    val used = uiDeviceNumber(0)
+    "footprint " + everyui.perf.FrameLog.megabytes(used) +
+      (if (left > 0.0) " of " + math.round((used + left) / 1048576.0).toString + " MB (" + memoryUsedPct().toString + "%)"
+        else " MB") + ", " + uiDeviceNumber(4).toLong.toString + " objects"
+  }
 
-  /** How often the display is drawn, in Hz, for where a frame counts as dropped (`everyui.perf.QualityPolicy`): not
-    * read here, 0. */
-  def refreshRate(): Double = 0.0
+  /** How often the display is drawn, in Hz, for where a frame counts as dropped (`everyui.perf.QualityPolicy`): as it last
+    * gave the app its frames, which is less than it can do in Low Power Mode, on a device grown hot, and on a ProMotion
+    * iPhone whose app's Info.plist has no CADisableMinimumFrameDurationOnPhone (60 then). */
+  def refreshRate(): Double = uiRefreshRate()
   /** How many errors nothing caught this run has seen: a handler the platform called (a key, a touch, a frame, a timer,
     * a request), a started task's failure, an Objective-C exception. */
   def errorsSeen(): Int = uiErrorsSeen()
@@ -1434,8 +1636,13 @@ object Platform {
   def beacon(name: String): Unit = ()
   /** Whether the viewer is signed in: told to a Roku (its Roku Event Dispatcher, certification's 4.3); nothing here. */
   def signedIn(on: Boolean): Unit = ()
-  /** A throwable's stack: none to be had here. */
-  def stackOf(t: Throwable): String = ""
+  /** Where `t` was thrown: the app's own functions it was thrown under, the nearest first, by the names the build's symbols
+    * give them, each with how far into the app it was; that alone in a build that was stripped, for `atos` and the build's
+    * dSYM to read. "" for one never thrown, or since which a score of others were. */
+  def stackOf(t: Throwable): String = {
+    val from = uiStackOf(t)
+    if (from.isEmpty) "" else t.toString + "\n" + from
+  }
   /** Turns cut off by the platform (a Roku's): none here. */
   def turnsCutOff(): Int = 0
 
@@ -1459,18 +1666,32 @@ object Platform {
     done(Some("Updates install only on Android"))
   // only a browser says which of a site's own apps are installed
   def relatedApps(): everyui.async.Task[Option[List[everyui.RelatedApp]]] = everyui.async.Task.pure(None)
-  /** Something large was let go: nothing to do where the runtime collects on its own. */
-  def collect(): Unit = ()
+  /** Something large was let go: what of it refers to itself in a ring, which counting its references never frees, is
+    * collected once no frame is waited for. */
+  def collect(): Unit = uiCollect()
   /** Whether `blur` is drawn: at Full quality, as on the other platforms (`everyui.perf.Quality`). */
   def blurs(): Boolean = everyui.perf.Quality.effects
   /** Whether text can hold emoji: the system draws them. */
   def emoji(): Boolean = true
-  // nothing here turns speech into words
-  def dictation(): Boolean = false
-  def dictate(heard: (String, Boolean) => Unit, ended: () => Unit): () => Unit = {
-    ended()
-    () => ()
-  }
+  /** Whether it can listen: an iPhone's and an iPad's speech recognizer (SFSpeechRecognizer), in the app's language or
+    * the device's, where the app's Info.plist says why it asks (NSSpeechRecognitionUsageDescription and
+    * NSMicrophoneUsageDescription: iOS ends an app that asks without). An Apple TV lends an app no microphone. */
+  def dictation(): Boolean = !tv() && uiDictation(spoken())
+  private def spoken(): String = everyui.i18n.Strings.language().code.replace("_", "-")
+
+  /** One utterance, as words: `heard` hears the whole of what is heard so far each time and whether it is settled,
+    * `ended` that it is over (said, stopped, gone wrong, or the person said no, asked by iOS the first time). On the
+    * device where it has the language there, else by Apple's servers. What comes back stops it, what was heard
+    * settling. */
+  def dictate(heard: (String, Boolean) => Unit, ended: () => Unit): () => Unit =
+    if (tv()) {
+      ended()
+      () => ()
+    }
+    else {
+      val id = uiDictate(spoken(), heard, ended)
+      () => uiDictateStop(id)
+    }
   def localAddress(): String = ""
   def deviceSerial(): String = ""
 
@@ -1478,15 +1699,23 @@ object Platform {
     * whose Swift was compiled with `-D EVERYUI_DRIVE` or `-D DEBUG`. */
   def debugBuild: Boolean = uiDebugBuild()
 
-  /** Where the app came from: nothing this platform can say. Which build it is: the Info.plist's, as AppleApp.version
+  /** Where the app came from: "com.apple.AppStore", "com.apple.TestFlight", or "" for a build its maker put there (a
+    * development or ad hoc one, a simulator's). Which build it is: the Info.plist's, as AppleApp.version
     * wrote it from the app's release, CFBundleVersion as the build's number (Android's versionCode) and
     * CFBundleShortVersionString as the release (its versionName, "2.0.0"). */
-  def installStore(): String = ""
+  def installStore(): String = uiInstallStore()
   def appVersion(): Int = uiAppVersion()
   def appVersionName(): String = uiAppVersionName()
 
-  /** The device's own caption settings, where it has any: not here. */
-  def captionStyle(): Option[everyui.text.CaptionStyle] = None
+  /** How the viewer has subtitles look (Settings, Accessibility, Subtitles and Captioning, Style), as MediaAccessibility
+    * says it: the colours with how solid each is, the edge and the size. The system has no colour for the edge: black. Each
+    * call reads it again; a change is heard by `Captions.listen`. */
+  def captionStyle(): Option[everyui.text.CaptionStyle] = uiCaptionStyle() match {
+    case List(text, background, window, edge, scale) =>
+      Some(everyui.text.CaptionStyle(everyui.Color.fromHex(text), everyui.Color.fromHex(background),
+        everyui.Color.fromHex(window), edge, everyui.Color.fromHex("#000000"), scale.toDouble))
+    case _ => None
+  }
 
   /** The system's version, as UIDevice has it ("26.0"). */
   def osVersion(): String = uiOsVersion()
@@ -1540,10 +1769,13 @@ object Platform {
   /** No other apps to know of here. */
   def installedApps(ids: List[String]): List[String] = Nil
 
-  /** None yet. tvOS can ask, but only with the com.apple.developer.networking.multicast entitlement (granted by
-    * Apple on request) and an NSLocalNetworkUsageDescription, and the system asks the viewer for the local network
-    * the first time. */
-  def findMediaServers(seconds: Double, found: List[everyui.MediaServer] => Unit): Unit = later(() => found(Nil))
+  /** Each address of the local network asked by itself (ServerSearch in swift/runtime/PlayRuntime.swift), which takes no
+    * entitlement, as a broadcast would (com.apple.developer.networking.multicast, Apple's to grant). It takes an
+    * NSLocalNetworkUsageDescription in the app's Info.plist, without which nothing is looked for, and the system asks
+    * the viewer for the local network the first time. */
+  def findMediaServers(seconds: Double, found: List[everyui.MediaServer] => Unit): Unit =
+    uiFindMediaServers(seconds, said => found(List.tabulate(said.size / 4)(i =>
+      everyui.MediaServer(said(i * 4), said(i * 4 + 1), said(i * 4 + 2), said(i * 4 + 3)))))
 
   /** `--name=value` on the launch, or "". */
   def launchArg(name: String): String = if (launchWords(name)) uiLaunchArg(name) else ""
@@ -1590,11 +1822,28 @@ object Platform {
 
   /** Every key of the remote, by the web's name (OK is "Enter"), pressed or released; on an iPhone or an iPad a
     * keyboard's, where one is attached. */
-  def onKey(f: (String, Boolean) => Boolean): Unit = uiOnKey((name: String, pressed: Boolean) => {
-    // a press timed to the frame that answers it, where it is measured
-    if (pressed && everyui.perf.Perf.on) everyui.perf.Perf.keyed()
-    f(name, pressed)
-  })
+  def onKey(f: (String, Boolean) => Boolean): Unit = {
+    uiOnKey((name: String, pressed: Boolean) => {
+      // a press timed to the frame that answers it, where it is measured
+      if (pressed && everyui.perf.Perf.on) everyui.perf.Perf.keyed()
+      f(name, pressed)
+    })
+    if (!tv()) uiOnShortcuts(() => shortcuts())
+  }
+  // the commands of the keymaps in force made with Command, for iPadOS to list while it is held: each by the first such
+  // chord it has, a keymap's own hiding one of the same id after it
+  private def shortcuts(): List[String] = {
+    var seen = Map.empty[String, Boolean]
+    everyui.keymap.Keymap.active.flatMap(_.commands()).flatMap { c =>
+      if (seen.contains(c.id)) Nil
+      else {
+        seen = seen + (c.id -> true)
+        val chord = if (c.enabled()) c.chords().find(h => !h.doubleTap && (h.primary || h.meta)) else None
+        chord.map(h => List(c.label, everyui.keymap.Chord.along(h.key),
+          "m" + (if (h.ctrl) "c" else "") + (if (h.alt) "a" else "") + (if (h.shift) "s" else ""))).getOrElse(Nil)
+      }
+    }
+  }
   /** The modifiers held for the key or the pointer event being reported: a remote holds none, a keyboard says its own. */
   def modifiers(): everyui.event.Modifiers =
     everyui.event.Modifiers(uiModifier(0), uiModifier(1), uiModifier(2), uiModifier(3))
@@ -1604,10 +1853,12 @@ object Platform {
     val at = said.indexOf("\n")
     if (at < 0) everyui.event.OptionKey.none else everyui.event.OptionKey(said.substring(0, at), said.substring(at + 1))
   }
-  /** Whether the key being reported is one held down repeating: a remote never says so. */
-  def keyRepeat(): Boolean = false
-  /** A remote composes no words. */
-  def keyComposing(): Boolean = false
+  /** Whether the key being reported is one held down repeating, an iPad's or an iPhone's keyboard's (the runtime's
+    * KeyHold: iOS tells a press once); a remote never says so. */
+  def keyRepeat(): Boolean = uiKeyRepeat()
+  /** Whether the key being reported belongs to an input method composing words in the field typed in: a keyboard's Return
+    * then finishes them, and sends nothing. A remote composes none. */
+  def keyComposing(): Boolean = !tv() && uiKeyComposing()
   /** Which of the platform's pointer events is being reported, the same for each component one climbs through: not
     * told here (-1), so a moment's time stands for it (`Pointer.blocks`). */
   def pointerEvent(): Long = -1L
@@ -1616,10 +1867,12 @@ object Platform {
   /** Whether a finger made the pointer event being reported, and not an iPad's trackpad or mouse. No finger touches a
     * television, whose remote's touch surface moves the focus. */
   def pointerFinger(): Boolean = !tv() && uiPointerFinger()
-  /** Every key is the focus layer's: nothing here handles its own. */
-  def keyEmbed(): String = ""
-  /** No shortcuts are made on a remote. */
-  def commandKey(): Boolean = false
+  /** What the key being reported is meant for, "" for the app's focus layer: a rich editor while it has the keyboard
+    * ("rich", as on the web, the app's shortcuts alone taken from it), or the embed whose guest UIKit gives the keys to. */
+  def keyEmbed(): String = if (!tv() && uiRichTyping()) "rich" else uiKeysGuest()
+  /** Whether shortcuts are made with Command rather than Ctrl: on an iPad's or an iPhone's keyboard, as the web has it
+    * there. None are made on a remote. */
+  def commandKey(): Boolean = !tv()
 
   /** `f` as the root changes size: an iPhone or an iPad turned, an iPad's split view or Slide Over, and the keyboard on
     * the screen coming, going or changing height (`screenHeight`). An Apple TV's screen never changes size. */

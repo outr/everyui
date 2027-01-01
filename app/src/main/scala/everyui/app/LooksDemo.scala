@@ -271,6 +271,32 @@ object LooksDemo {
         TextRun("marked", mark = "#1e88e540", markLine = blue.toHex))
       t.children += r
     }),
+    "held to a width" -> (t => {
+      // in a face not named, and held to its width more than once, as a list's row does as it is sized
+      val w = new TextView {
+        content @= "Words longer than the room they have"
+        font.size @= 14.0
+        color := Theme.text()
+      }
+      t.children += w
+      w.maxWidth @= 130.0
+      w.maxWidth @= 110.0
+      val one = new TextView {
+        content @= "Words"
+        font.size @= 14.0
+        visible @= false
+      }
+      t.children += one
+      Platform.after(0.5, () => {
+        w.maxWidth @= 120.0
+        w.measure.trigger()
+      })
+      Platform.after(1.0, () => {
+        val kept = w.size.width() <= 120.5 && w.size.height() > one.size.height() * 1.5
+        Platform.log(if (kept) "looks held ok"
+          else "[error] looks: words held to 120 are " + w.size.width() + " by " + w.size.height())
+      })
+    }),
     "tab stops, 4" -> (t => {
       val w = words("a\tb\tc\n\td\te")
       w.whiteSpace @= WhiteSpace.Pre

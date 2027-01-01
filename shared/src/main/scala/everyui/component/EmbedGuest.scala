@@ -6,7 +6,7 @@ package everyui.component
   *
   * A guest talks to the app through `everyuiEmbed.channel(name)`: `send(text)` to it, `onMessage(f)` from it. The app
   * says things to the guest by calling `everyuiEmbed.receive(text)`, and hears them through the host's own object (a
-  * JavaScript interface on Android, a member set on the desktop), `connect`ed as the page finishes loading; what the
+  * JavaScript interface on Android, WebKit's message handler on iOS, a member set on the desktop), `connect`ed as the page finishes loading; what the
   * guest says before then waits for it. `container(id)` is the element a guest draws into: the one with that id, on
   * the web the embed's own box, and in a web view of its own a box filling the page, made on first asking.
   * `hosted` says which.

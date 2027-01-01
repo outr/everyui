@@ -90,7 +90,7 @@ object DebugPerf {
       cause = if (Frames.held > 0) "a hold (Frames.hold) x" + Frames.held.toString
         else if (Frames.wants) "the loop's own: " + wanting()
         else if (Frames.owed > 0) "the frames owed after a change"
-        else if (!Frames.onDemand) "every frame (the platform runs each one: a Roku's, an Apple TV's loop)"
+        else if (!Frames.onDemand) "every frame (the platform runs each one: a Roku's loop)"
         else "the platform"
     }
     asking = ""

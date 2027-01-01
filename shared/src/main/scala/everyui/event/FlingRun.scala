@@ -10,6 +10,9 @@ class FlingRun(velocity: Double, by: Double => Double) {
   private var v = velocity
   private var last = -1.0
   private var over = false
+  /** Called once as it comes to rest by itself, with the speed it still had where that was at an end of the content (0
+    * where it slowed to a stop); not where it is stopped. */
+  private[everyui] var ended: Double => Unit = (_: Double) => ()
 
   /** Whether it is still carrying the content on. */
   def gliding: Boolean = !over
@@ -24,6 +27,7 @@ class FlingRun(velocity: Double, by: Double => Double) {
     else {
       by(Fling.distance(v))
       over = true
+      ended(0.0)
     }
     this
   }
@@ -43,7 +47,9 @@ class FlingRun(velocity: Double, by: Double => Double) {
     val (step, after) = Fling.step(v, ms / everyui.perf.Quality.pace)
     v = after
     val went = if (step == 0.0) 0.0 else by(step)
-    over = math.abs(v) < Fling.rest || math.abs(went) < math.abs(step) / 2.0
+    val short = math.abs(went) < math.abs(step) / 2.0
+    over = math.abs(v) < Fling.rest || short
+    if (over) ended(if (short && math.abs(v) >= Fling.slowest) v else 0.0)
     !over
   }
 }

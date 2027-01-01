@@ -7,7 +7,7 @@ import everyui.render.FileAccess
 /** Files from the person, and files for them: chosen in the platform's own picker, dragged onto a component from
   * outside the app, or saved where they choose. The web takes them with a file input and the page's drag and drop, the
   * desktop with its file dialog and the window's, Android with the system's document picker and its drag and drop, and an
-  * iPhone or an iPad with the photo library or Files, with nothing dropped and nowhere to save. A Roku and an Apple TV
+  * iPhone or an iPad with the photo library or Files, its sheet to save, and its drag and drop. A Roku and an Apple TV
   * have none of it. Each says what it lacks (`pickable`, `droppable`, `savable` false), so an app hides what would offer
   * it.
   *
@@ -31,7 +31,7 @@ object Files {
     Task.async[List[PickedFile]](done => FileAccess.pick(types, multiple, done))
 
   /** Done with a file's `preview` address, or a `source`: the web lets its object URL (and what it holds) go, the
-    * desktop and Android the file it was written to, or the bytes held `inMemory`; elsewhere nothing is held but those.
+    * desktop, Android and Apple devices the file it was written to, or the bytes held `inMemory`; a Roku holds only those.
     * After this the address shows nothing. */
   def release(preview: String): Unit = {
     typed = typed - preview
@@ -41,9 +41,9 @@ object Files {
 
   /** `bytes` as an address a picture (ImageView), a video, a sound or a page (WebView: HTML, a PDF where the engine
     * shows one) can be shown from, of type `mime` (`image/png`, `text/html`, `video/mp4`), however large, where a
-    * `data:` address would be too long: an object URL on the web, a file of the app's own on the desktop and Android
-    * (a WebView there reads it whatever its sandbox). Held until `release`, which every source wants once it is shown
-    * no more. "" where the platform shows none (a Roku, an Apple TV).
+    * `data:` address would be too long: an object URL on the web, a file of the app's own on the desktop, Android and
+    * Apple devices (a WebView there reads it whatever its sandbox). Held until `release`, which every source wants once it is shown
+    * no more. "" where the platform shows none (a Roku).
     *
     * With `inMemory` no copy is left on the device's disk (0.1.109), for a picture nobody else may read: `bytes`, held
     * as they are, are the picture, at a short address an ImageView, an Avatar and a picture in styled words draw, on a
@@ -115,7 +115,7 @@ object Files {
   def savable: Boolean = FileAccess.savable()
 
   /** `bytes` saved as a file, the platform's way: the browser's save picker where it has one (Chromium's), otherwise a
-    * download; the desktop's save dialog; Android's document creator. `name` is the name suggested and `mime` its type
+    * download; the desktop's save dialog; Android's document creator; the sheet of an iPhone or an iPad. `name` is the name suggested and `mime` its type
     * (by the name's extension when None). Best started from a click, since a browser opens its picker only for one. */
   def save(bytes: Array[Byte], name: String, mime: Option[String] = None): Task[SaveResult] = {
     if (everyui.debug.Debug.memory) everyui.debug.Debug.held(bytes.length, "Files.save of " + name)
@@ -139,7 +139,7 @@ object Files {
   /** A file whose bytes are made once the person has chosen where it goes: the picker opens first (from the click, as a
     * browser wants it), then `bytes` runs, and what it answers is written. `Left(why)` writes nothing and answers
     * `SaveFailed(why)` (Android deletes the document it made). A browser without a picker downloads the bytes once they
-    * come. For bytes from a server, `everyui.network.HttpFiles.save` runs the request this way.
+    * come, and an iPhone's or an iPad's sheet opens once they have, as it takes a file that is there. For bytes from a server, `everyui.network.HttpFiles.save` runs the request this way.
     *
     * {{{
     *   Files.saveLater("export.zip")(Task.async(done => build(zip => done(Right(zip))))).map(said).start()
@@ -152,7 +152,7 @@ object Files {
     * the next, for a file too big to make in one go (an export of every row a server has). What it answers ends the
     * file: `Right` keeps it, `Left(why)` lets it go (the desktop and Android delete it) and answers `SaveFailed(why)`.
     * Where the browser has no picker the pieces are kept by the browser as they come (a Blob's parts) and downloaded
-    * once `write` is done.
+    * once `write` is done; an iPhone or an iPad keeps them on its disk and opens its sheet then.
     *
     * {{{
     *   Files.saveStream("rows.csv")(sink => pages.foldLeft(Task.pure(true))((ok, page) =>

@@ -1701,7 +1701,71 @@ func RtThrow(_ e: V) throws -> V {
     var ex = e
     if case .vObj = e {} else { ex = rtException("RuntimeException", rtS(e)) }
     if case .vStr = ex[Name.n_message] {} else { ex[Name.n_message] = _str(ex[Name.n__cls]) }
+    RtTraces.note(ex)
     throw RtError(v: ex)
+}
+
+/** Where the program's latest exceptions were thrown, for what asks it of one (Platform.stackOf): a few of them, each
+  * with the addresses it was thrown under, which cost little to note and are made into names only when they are asked
+  * for. The exception itself holds nothing of it, and is not held. */
+enum RtTraces {
+    private final class Thrown {
+        weak var what: Obj? = nil
+        var from = [UnsafeMutableRawPointer?](repeating: nil, count: RtTraces.room)
+        var count = 0
+    }
+    private static let room = 64
+    private static let kept: [Thrown] = (0..<16).map { _ in Thrown() }
+    private static var next = 0
+
+    /// `e` is thrown here, for the first time: thrown on by what caught it, it is from where it was.
+    @inline(never) static func note(_ e: V) {
+        guard case .vObj(let o) = e, Thread.isMainThread else { return }
+        for t in kept where t.what === o { return }
+        let t = kept[next]
+        next = (next + 1) % kept.count
+        t.what = o
+        t.count = Int(backtrace(&t.from, Int32(room)))
+    }
+
+    /// The functions of the app's own `e` was thrown under, a line each, the nearest first, by the names its symbols have
+    /// and how far into the app each was: a build that was stripped has only the last, for `atos` and its dSYM to read.
+    /// "" for one that was not thrown, or too long ago.
+    static func lines(_ e: V) -> String {
+        guard case .vObj(let o) = e, let t = kept.first(where: { $0.what === o }) else { return "" }
+        let app = Bundle.main.executableURL?.lastPathComponent ?? ""
+        var all: [String] = []
+        for at in t.from[0..<t.count] {
+            var info = Dl_info()
+            guard let at = at, dladdr(at, &info) != 0, let path = info.dli_fname,
+                  let base = info.dli_fbase else { continue }
+            let image = (String(cString: path) as NSString).lastPathComponent
+            if image != app { continue }
+            let name = info.dli_sname.map { readable(String(cString: $0)) } ?? "?"
+            // (this, RtThrow and what calls a closure say nothing of where it was)
+            if name.hasPrefix("Rt") || name.hasPrefix("rt") { continue }
+            let into = String(UInt(bitPattern: at) - UInt(bitPattern: base), radix: 16)
+            all.append("\tat " + name + "(" + image + " + 0x" + into + ")")
+            if all.count == 40 { break }
+        }
+        return all.joined(separator: "\n")
+    }
+
+    /// The function's own name out of a symbol's, "$s3App22TranscriptView_measure…" being the module's and then it, each
+    /// after how long it is; the symbol as it is where it is not written so.
+    private static func readable(_ symbol: String) -> String {
+        guard symbol.hasPrefix("$s") else { return symbol }
+        var rest = symbol.dropFirst(2)
+        var names: [String] = []
+        while names.count < 2 {
+            let digits = rest.prefix { $0.isNumber }
+            guard !digits.hasPrefix("0"), let length = Int(digits), rest.count >= digits.count + length else { return symbol }
+            rest = rest.dropFirst(digits.count)
+            names.append(String(rest.prefix(length)))
+            rest = rest.dropFirst(length)
+        }
+        return names[1]
+    }
 }
 
 func Exception_new(_ msg: V = .vStr("")) -> V { rtException("Exception", rtS(msg)) }
@@ -2423,7 +2487,7 @@ enum RtErrors {
 
 /** `error`, thrown out of `place` (a key, a frame, a timer, a task) with nothing to catch it: written to the console
   * as `[error] in <place>: <class>: <message>` and handed to the app's hook as the message and a stack, which here is
-  * where it was thrown out of, the Swift runtime having no Scala stack to give. A throw from the hook itself is
+  * where it was thrown out of and the app's functions it was thrown under (RtTraces). A throw from the hook itself is
   * written and not told again. The app goes on, as a Roku channel does. */
 func RtReportError(_ place: String, _ error: Error) {
     let v = rtErrorValue(error)
@@ -2435,7 +2499,8 @@ func RtReportError(_ place: String, _ error: Error) {
     } else {
         message = rtS(v)
     }
-    RtReportProblem(place, message, "thrown in " + place + ", and nothing caught it")
+    let from = RtTraces.lines(v)
+    RtReportProblem(place, message, "thrown in " + place + ", and nothing caught it" + (from.isEmpty ? "" : "\n" + from))
 }
 
 /** A problem with its message and stack as they are: written and told, as RtReportError does. */

@@ -2,9 +2,9 @@ package everyui.task
 
 import everyui.render.Platform
 
-/** When the app's frames run. Where the platform can (`onDemand`: the web, the desktop, Android), the frame loop runs
-  * only while something needs it, and otherwise asks the platform for nothing: a screen showing what it last heard,
-  * open for days, costs no frames at all, and a battery nothing. It runs again, on the platform's next frame (the
+/** When the app's frames run. Where the platform can (`onDemand`: the web, the desktop, Android, Apple devices), the
+  * frame loop runs only while something needs it, and otherwise asks the platform for nothing: a screen showing what it
+  * last heard, open for days, costs no frames at all, and a battery nothing. It runs again, on the platform's next frame (the
   * same one on the web), when:
   *
   *  - anything drawn changes (a component's property, its size, its children): [[wake]], by the components
@@ -16,7 +16,7 @@ import everyui.render.Platform
   *  - or something asks: [[request]] for a frame or a few, [[hold]] for every frame until it lets go.
   *
   * Motion (`Component.motion`) runs on the platform's own animation, with no frames of the app's. Where the platform
-  * cannot (a Roku, an Apple TV), every frame runs, as it always has.
+  * cannot (a Roku), every frame runs, as it always has.
   *
   * Everything drawn is changed on the thread that draws, and so is the loop: a change made on another (a socket's,
   * a pool's) is a fault of the app's. Android's frames are asked for on its main thread whichever thread wakes the

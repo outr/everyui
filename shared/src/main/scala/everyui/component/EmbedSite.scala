@@ -5,7 +5,8 @@ package everyui.component
   *
   * `root` is the one place the files are found by, on every platform: the address they are served at next to the app's
   * own page on the web (relative to it, or whole), the classpath directory they are read from on the desktop, and the
-  * directory under the APK's assets on Android. A version in it (`everyui-monaco/0.55.1`) lets them be cached for
+  * directory under the APK's assets on Android, and in the app's bundle on an iPhone and an iPad (named `everyui-…`, as
+  * every guest's is). A version in it (`everyui-monaco/0.55.1`) lets them be cached for
   * good.
   *
   * On the web the guest runs in the app's own page, so its `scripts` are loaded there, in order, once for however
