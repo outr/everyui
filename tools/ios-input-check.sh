@@ -393,6 +393,25 @@ drive "type Hi" > /dev/null
 tapped "a row tapped while it is written in is chosen at once" "Row 3" 0 "taps chose Row 3"
 if grep -aq '\[error\]' "$log"; then bad "demo=taps" "$(grep -a '\[error\]' "$log" | head -n 1)"; fi
 xcrun simctl terminate "$UDID" $BUNDLE > /dev/null 2>&1
+
+# a row of a picker that has a tip (its words cut short; demo=picker), which only watches a press and a hold: a tap on it is
+# the list's, which chooses it, and a finger held on it asks the list for its menu
+log="$LOGS/picker.log"
+picked() {
+  local what=$1 want=$2 said; shift 2
+  launch "$log" --demo=picker --switch=1 --badge=vc --drive=$PORT
+  heard "$log" "[ui] drive: listening" "$SECONDS_EACH" || bad "$what" "the app never listened on 127.0.0.1:$PORT"
+  sleep 3
+  FROM=$(wc -l < "$log" | tr -d ' ')
+  drive "$*" > /dev/null
+  sleep 2
+  xcrun simctl io "$UDID" screenshot "$LOGS/picker-$1.png" > /dev/null 2>&1
+  said=$(tail -n +$((FROM + 1)) "$log" | grep -ao 'picker .*' | tr -d '\r' | tr '\n' '|')
+  if [[ "$said" == *"$want"* ]]; then ok "$what"; else bad "$what" "the app logged \"$said\" (\"$want\" wanted)"; fi
+}
+picked "a picker's row with a tip is chosen by a tap" "picker chose NaboTV" tap 90 290
+picked "a finger held on it has the list's menu" "picker menu NaboTV" hold 90 290 900
+xcrun simctl terminate "$UDID" $BUNDLE > /dev/null 2>&1
 xcrun simctl shutdown "$UDID" > /dev/null 2>&1
 
 finish

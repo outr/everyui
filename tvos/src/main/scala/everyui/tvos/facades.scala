@@ -646,6 +646,10 @@ class SGNode
 @native object uiPointerButton {
   def apply(): Int = native.value
 }
+/** The hold the view hears is only watched (`only`), and left to what it is in. */
+@native object uiWatchesHold {
+  def apply(node: SGNode, only: Boolean): Unit = native.value
+}
 /** A view that scrolls its content down or across: a finger's drag along it is its own. */
 @native object uiSetScrollable {
   def apply(node: SGNode, vertical: Boolean, horizontal: Boolean): Unit = native.value

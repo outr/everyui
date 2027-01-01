@@ -3,8 +3,8 @@ package everyui.app
 import everyui.render.Platform
 import everyui.tvos.uiNoticeFront
 
-/** The demos an Apple device runs beside `Main`'s: of `app/full`'s, the pinned origin's, what it keeps sealed, and
-  * signing in; and, on an iPhone or an iPad, its rich editor and dictation, and its notifications. */
+/** The demos an Apple device runs beside `Main`'s: of `app/full`'s, the pinned origin's and the
+  * picker; what it keeps sealed, and signing in; and, on an iPhone or an iPad, its rich editor and dictation, and its notifications. */
 object FullDemos {
   /** Run the demo named `demo`, if it is one of these. Whether it was. */
   def run(demo: String): Boolean =
@@ -16,6 +16,11 @@ object FullDemos {
     else if (demo == "sealed") {
       // records kept sealed (SealedStore) under a key in the Keychain (SecureKeys), one of them from the launch before
       SealedDemo.run()
+      true
+    }
+    else if (demo == "picker") {
+      // a picker narrowed by what is typed, its rows chosen by a tap with the keyboard up
+      PickerDemo.run()
       true
     }
     else if (demo == "pages") {

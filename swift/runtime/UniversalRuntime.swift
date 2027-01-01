@@ -5002,6 +5002,15 @@ final class PointerHandlers {
     var keepsDrag = false
     /// A finger's tap a little outside it is its own (uiSetTapReach).
     var reaches = false
+    /// The hold it hears it only watches (a tip shown for one), leaving it to what has a menu (uiWatchesHold).
+    var watchesHold = false
+    /// Whether a touch that lands on it is its own, as Android's PressOwner.owns has it: what answers a click, a menu, a move
+    /// or the lift, or is dragged. One that only watches a press go down, or a hold (a tip's, which a press hides and a
+    /// hold shows), leaves the touch to what it is in.
+    var owns: Bool {
+        along != 0 || keepsDrag || kinds["click"] != nil || kinds["up"] != nil || kinds["move"] != nil ||
+            (kinds["menu"] != nil && !watchesHold)
+    }
     /// Its tip, its shape, its scroll's place and mark (HandsRuntime.swift), once any is said.
     var hands: HandsOf? = nil
 }
@@ -5138,6 +5147,8 @@ enum Touch {
         for f in due { f() }
     }
     static var target: UIView? = nil
+    /// What the finger went down on that only watches the press (PointerHandlers.owns), the innermost first.
+    static var watching: [UIView] = []
     /// The small control a finger went down near rather than on, whose click its tap is (pointerReached).
     static var reached: UIView? = nil
     static var downAt = CGPoint.zero
@@ -5174,6 +5185,17 @@ func uiTouch(_ phase: String, _ p: CGPoint, _ finger: Bool) {
         PlainTip.hide()
         #endif
         Touch.target = root.flatMap { pointerHit($0, p) { !$0.kinds.isEmpty } }
+        // what only watches the press leaves it to what it is in that takes presses, and hears it first, as a page's would on
+        // its way up: a picker's row whose words were cut short (it has a tip) held the tap, and the list never chose it
+        Touch.watching = []
+        if let hit = Touch.target, hit !== root, let owner = pressOwner(hit), owner !== hit {
+            var at: UIView? = hit
+            while let v = at, v !== owner {
+                if let h = pointerHandlers(v, false), !h.kinds.isEmpty { Touch.watching.append(v) }
+                at = v.superview
+            }
+            Touch.target = owner
+        }
         let gliding = finger ? glidingScroll(Touch.target) : nil
         Touch.caught = gliding != nil
         if let g = gliding { Touch.target = g }
@@ -5185,12 +5207,14 @@ func uiTouch(_ phase: String, _ p: CGPoint, _ finger: Bool) {
         Touch.pressedLong = false
         Touch.taken = false
         Touch.held?.cancel()
+        for v in Touch.watching { pointerFire("down", v, p) }
         pointerFire("down", Touch.target, p)
         // and the root after it: what listens there for any press (a message's buttons, kept for a press on them as
         // the click lets the focus go) heard none that landed on a button
         if Touch.target !== root { pointerFire("down", root, p) }
         let holder = Touch.target.flatMap(pointerHolder)
-        if !Touch.caught, holder != nil || wordsAnswerHold(p) {
+        let watching = Touch.watching.filter { pointerHandlers($0, false)?.kinds["menu"] != nil }
+        if !Touch.caught, holder != nil || !watching.isEmpty || wordsAnswerHold(p) {
             let target = Touch.target
             // (one that asked what is around it, which put no menu up, is still a press of its own: its lift clicks)
             let ask = { (at: CGPoint) in
@@ -5200,8 +5224,13 @@ func uiTouch(_ phase: String, _ p: CGPoint, _ finger: Bool) {
                     pointerFire("menu", h, at)
                     if h !== target { Touch.pressedLong = Touch.answered }
                 }
+                // (each looks for itself, a turn later, whether a menu went up; and the hold it heard is no click)
+                for v in watching {
+                    Touch.pressedLong = true
+                    pointerFire("menu", v, at)
+                }
                 // where the app put no menu up: a link's, or the word under the finger selected
-                if !Touch.answered && wordsHold(at) { Touch.pressedLong = true }
+                if !Touch.answered && watching.isEmpty && wordsHold(at) { Touch.pressedLong = true }
             }
             if UI.button == 2 {
                 ask(p)
@@ -5265,8 +5294,26 @@ func uiTouch(_ phase: String, _ p: CGPoint, _ finger: Bool) {
         Touch.link = nil
         Touch.reached = nil
         Touch.target = nil
+        Touch.watching = []
         Touch.lifted()
     }
+}
+
+/// What a touch that landed on `v` is the touch of: `v`, or the nearest thing around it short of the root that takes presses,
+/// where `v` does not; nil where nothing does, and it is `v`'s after all.
+private func pressOwner(_ v: UIView) -> UIView? {
+    var at: UIView? = v
+    while let a = at, a !== UI.root {
+        if let h = pointerHandlers(a, false), h.owns { return a }
+        at = a.superview
+    }
+    return nil
+}
+
+/// The hold `v` hears is only watched (`only`), or asked of it after all.
+func uiWatchesHold(_ node: V, _ only: V) -> V {
+    if let v = view(node) { pointerHandlers(v, true)?.watchesHold = rtB(only) }
+    return .vNull
 }
 
 // MARK: - the drive: input from a test, over localhost, in a build made for it (tools/apple-drive.sh)

@@ -401,9 +401,10 @@ class RenderNode(val sg: SGNode) {
   /** Whether the pointer is over it as what is under a still one moves: told on an iPad as something scrolls under its
     * trackpad's or its mouse's. */
   def onOver(told: Boolean => Unit): Unit = if (!Platform.tv()) uiOnOver(sg, told)
-  /** Whether what hears `kind` here only watches it (a tip's hold): Android's alone, where the view a touch starts on
-    * has all of it; no touch comes here. */
-  def watchesOnly(kind: PointerKind, only: Boolean): Unit = ()
+  /** The hold it hears is only watched (a tip shown for one): a touch on it is left to what it is in that takes presses, as
+    * on Android (PointerHandlers.owns in swift/runtime/UniversalRuntime.swift). */
+  def watchesOnly(kind: everyui.event.PointerKind, only: Boolean): Unit =
+    if (kind == everyui.event.PointerKind.Menu) uiWatchesHold(sg, only)
   /** A pointer event of `kind` ("down", "up", "move", "enter", "leave", "click"). */
   def onPointer(kind: PointerKind, f: (Double, Double) => Unit): Unit =
     if (kind == PointerKind.Menu) uiOnPointer(sg, kind.toString, (x: Double, y: Double) => {

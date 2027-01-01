@@ -583,7 +583,8 @@ lazy val tvos = (project in file("tvos"))
     // (an Apple TV runs a few of app/full's demos, which app/apple picks: a pinned origin's, what is kept sealed)
     Compile / unmanagedSourceDirectories ++= backendSources("native", spice = false).filterNot(_ == demoSources("native")),
     Compile / unmanagedSourceDirectories += (file("app") / "apple" / "src" / "main" / "scala").getAbsoluteFile,
-    Compile / unmanagedSources += (file("app") / "full" / "src" / "main" / "scala" / "everyui" / "app" / "PinnedDemo.scala").getAbsoluteFile,
+    Compile / unmanagedSources ++= Seq("PinnedDemo.scala", "PickerDemo.scala").map(n =>
+      (file("app") / "full" / "src" / "main" / "scala" / "everyui" / "app" / n).getAbsoluteFile),
     libraryDependencies += "com.outr" %% "spice-core" % spiceVersion,
     emitSwift := {
       val outDir = emitSwiftTask("out-swift", networkLibraries).value
