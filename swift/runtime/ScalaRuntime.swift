@@ -1068,9 +1068,9 @@ func _chOf(_ c: V) -> V {
 }
 func _chLower(_ c: V) -> V { rtLower(_chOf(c)) }
 func _chUpper(_ c: V) -> V { rtUpper(_chOf(c)) }
-/// A String read as a whole number (`toIntOption`), or None (null) when the whole of it, trimmed, is not one.
+/// A String read as a whole number (`toIntOption`), or None (null) when it is not one whole, spaces and all.
 func _strToIntOpt(_ s: V) -> V {
-    if let n = Int(rtS(s).trimmingCharacters(in: .whitespaces)) { return .vInt(n) }
+    if let n = Int(rtS(s)) { return .vInt(n) }
     return .vNull
 }
 /// A String read as a number (`toDoubleOption`), or None (null) when the whole of it, trimmed, is not one.
@@ -1473,7 +1473,7 @@ func println(_ s: V) -> V {
 
 func RtTodo(_ label: String) -> V { .vStr("[todo: " + label + "]") }
 /// A call into a type nothing constructs (the emitter's reachability analysis): it cannot run.
-func RtDead(_ what: V) throws -> V { throw RtError(v: .vStr("unreachable: " + rtS(what))) }
+func RtDead(_ what: V) throws -> V { throw RtError(v: rtException("RuntimeException", "unreachable: " + rtS(what))) }
 
 // MARK: - numbers
 
@@ -1585,24 +1585,41 @@ func rtEq(_ a: V, _ b: V) -> Bool {
 
 /** Call a closure value with an argument array. */
 func RtInvoke(_ cl: V, _ args: V) throws -> V {
-    guard case .vObj(let o) = cl, case .vFn(let f) = o.get(Name.fn.id) else { return .vNull }
+    guard case .vObj(let o) = cl, case .vFn(let f) = o.get(Name.fn.id) else { return rtNotCalled(cl) }
     let env = o.held(cl)
     if case .closure(let g) = f.code { return try g(env, args[0], args[1], args) }
     return try f.call([env, args])
 }
+/// What is called as a function and is none (null, most of all) answers null, and says so on the console, once for each
+/// place: a press that does nothing was all there was to see of it. The functions above it are as the app's symbols name
+/// them, the nearest first. Nothing of this is on the way of a call that finds its function.
+private enum NotCalled {
+    @exclusivity(unchecked) static var places = Set<[UInt]>()
+}
+@inline(never) func rtNotCalled(_ v: V) -> V {
+    let place = Thread.callStackReturnAddresses.prefix(6).map { $0.uintValue }
+    if NotCalled.places.count >= 100 || !NotCalled.places.insert(place).inserted { return .vNull }
+    // ("3   App   0x0000000104 $s3App12closure36925yAA1VVAD_A3DtKF + 60": the name is the fourth word)
+    let above = Thread.callStackSymbols.dropFirst(1).prefix(8).map { line -> String in
+        let words = line.split(separator: " ", omittingEmptySubsequences: true)
+        return words.count > 3 ? String(words[3]) : line
+    }
+    print("[error] called as a function, and none: " + rtKindName(v) + " < " + above.joined(separator: " < "))
+    return .vNull
+}
 /// A closure called with two arguments or fewer: handed them as they are.
 func RtCall(_ cl: V) throws -> V {
-    guard case .vObj(let o) = cl, case .vFn(let f) = o.get(Name.fn.id) else { return .vNull }
+    guard case .vObj(let o) = cl, case .vFn(let f) = o.get(Name.fn.id) else { return rtNotCalled(cl) }
     if case .closure(let g) = f.code { return try g(o.held(cl), .vNull, .vNull, .vNull) }
     return try f.call([o.held(cl), rtArr([])])
 }
 func RtCall(_ cl: V, _ a: V) throws -> V {
-    guard case .vObj(let o) = cl, case .vFn(let f) = o.get(Name.fn.id) else { return .vNull }
+    guard case .vObj(let o) = cl, case .vFn(let f) = o.get(Name.fn.id) else { return rtNotCalled(cl) }
     if case .closure(let g) = f.code { return try g(o.held(cl), a, .vNull, .vNull) }
     return try f.call([o.held(cl), rtArr([a])])
 }
 func RtCall(_ cl: V, _ a: V, _ b: V) throws -> V {
-    guard case .vObj(let o) = cl, case .vFn(let f) = o.get(Name.fn.id) else { return .vNull }
+    guard case .vObj(let o) = cl, case .vFn(let f) = o.get(Name.fn.id) else { return rtNotCalled(cl) }
     if case .closure(let g) = f.code { return try g(o.held(cl), a, b, .vNull) }
     return try f.call([o.held(cl), rtArr([a, b])])
 }
@@ -2486,6 +2503,40 @@ func _json_merge(_ j: V, _ other: V) -> V {
     guard case .vObj(let a) = j, case .vObj(let b) = other else { return other }
     return rtBag(a.fields.merging(b.fields) { _json_merge($0, $1) })
 }
+/// What one of fabric's filters leaves of a value, gone through from the leaves up; nil where it takes it away.
+private func rtJsonKept(_ j: V, _ filter: String) -> V? {
+    var whole = j
+    switch j {
+    case .vObj(let o):
+        var fields: [String: V] = [:]
+        for (k, x) in o.fields { if let kept = rtJsonKept(x, filter) { fields[k] = kept } }
+        if filter == "RemoveEmptyFilter" && fields.isEmpty { return nil }
+        whole = rtBag(fields)
+    case .vArr:
+        var items: [V] = []
+        for x in rtItems(j) { if let kept = rtJsonKept(x, filter) { items.append(kept) } }
+        if filter == "RemoveEmptyFilter" && items.isEmpty { return nil }
+        whole = rtArr(items)
+    case .vNull: if filter == "RemoveNullsFilter" { return nil }
+    case .vStr: if filter == "RemoveEmptyStringFilter" && rtS(_trim(j)).isEmpty { return nil }
+    default: break
+    }
+    return whole
+}
+private func rtJsonFiltered(_ j: V, _ filters: V) -> V? {
+    var left = j
+    for f in rtItems(filters) {
+        guard let kept = rtJsonKept(left, rtS(f)) else { return nil }
+        left = kept
+    }
+    return left
+}
+func _json_filter(_ j: V, _ filters: V) -> V { rtJsonFiltered(j, filters) ?? .vNull }
+func _json_filterOne(_ j: V, _ filters: V) throws -> V {
+    if let left = rtJsonFiltered(j, filters) { return left }
+    let names = rtItems(filters).map { rtS($0) }.joined(separator: ", ")
+    return try RtThrow(rtException("RuntimeException", "No results returned for filter: " + names))
+}
 /// Json.value: an object's fields as a Scala Map; anything else is its own value.
 func _json_value(_ j: V) -> V {
     guard case .vObj(let o) = j else { return j }
@@ -3160,22 +3211,95 @@ func RtIsA(_ v: V, _ tag: Tag) -> V {
     case .vObj:
         guard case .vObj(let o) = v else { return .vBool(true) }
         if let known = o.cls?._withUnsafeGuaranteedRef({ $0.isA(tag) }) { return .vBool(known) }
-        guard case .vStr(let s) = v[Name.n__isa] else { return .vBool(true) }
-        return .vBool(s.contains(tag.text))
+        if case .vStr(let s) = v[Name.n__isa] { return .vBool(s.contains(tag.text)) }
+        // what the runtime made: by its class's name, where it has one; a tuple, a map and a function are of none
+        if case .vStr(let cls) = v[Name.n__cls] { return .vBool(tag.text == "|" + cls + "|") }
+        return .vBool(!(rtHas(v, Name.n__1) || rtHas(v, Name.n__map) || rtHas(v, Name.fn)))
+    case .vArr, .vFn: return .vBool(false)
     default: return .vBool(true)
     }
 }
+/// The parents of the exceptions of Java's and Scala's that the runtime makes, or an app asks for.
+private let rtThrownParents: [String: String] = ["Exception": "Throwable", "Error": "Throwable",
+    "RuntimeException": "Exception", "IOException": "Exception", "TimeoutException": "Exception",
+    "InterruptedException": "Exception", "GeneralSecurityException": "Exception", "URISyntaxException": "Exception",
+    "CloneNotSupportedException": "Exception", "ReflectiveOperationException": "Exception", "ClassNotFoundException": "ReflectiveOperationException",
+    "ExecutionException": "Exception", "IllegalArgumentException": "RuntimeException", "NumberFormatException": "IllegalArgumentException",
+    "PatternSyntaxException": "IllegalArgumentException", "IllegalFormatException": "IllegalArgumentException", "MissingFormatArgumentException": "IllegalFormatException",
+    "UnknownFormatConversionException": "IllegalFormatException", "IllegalStateException": "RuntimeException", "CancellationException": "IllegalStateException",
+    "NoSuchElementException": "RuntimeException", "IndexOutOfBoundsException": "RuntimeException", "ArrayIndexOutOfBoundsException": "IndexOutOfBoundsException",
+    "StringIndexOutOfBoundsException": "IndexOutOfBoundsException", "ArithmeticException": "RuntimeException", "ClassCastException": "RuntimeException",
+    "NullPointerException": "RuntimeException", "UnsupportedOperationException": "RuntimeException", "ConcurrentModificationException": "RuntimeException",
+    "SecurityException": "RuntimeException", "UncheckedIOException": "RuntimeException", "BufferUnderflowException": "RuntimeException",
+    "BufferOverflowException": "RuntimeException", "MatchError": "RuntimeException", "FileNotFoundException": "IOException",
+    "EOFException": "IOException", "SocketException": "IOException", "ConnectException": "SocketException",
+    "UnknownHostException": "IOException", "InterruptedIOException": "IOException", "SocketTimeoutException": "InterruptedIOException",
+    "MalformedURLException": "IOException", "SSLException": "IOException", "SSLPeerUnverifiedException": "SSLException",
+    "SSLHandshakeException": "SSLException", "CharacterCodingException": "IOException", "AssertionError": "Error",
+    "NotImplementedError": "Error", "LinkageError": "Error", "ExceptionInInitializerError": "LinkageError",
+    "VirtualMachineError": "Error", "OutOfMemoryError": "VirtualMachineError", "StackOverflowError": "VirtualMachineError",
+]
+/// `case e: IOException` for an exception of Java's or Scala's: one of the program's by its tag, which has its parents'
+/// names, and one the runtime made by its name and the parents that has on the JVM (one it does not know, by what its
+/// name ends in).
+func RtIsThrown(_ v: V, _ asked: V) -> V {
+    guard case .vObj = v else { return .vBool(false) }
+    let name = rtS(asked)
+    if case .vStr(let tags) = v[Name.n__isa] { return .vBool(tags.contains("|" + name + "|")) }
+    guard case .vStr(let cls) = v[Name.n__cls] else { return .vBool(false) }
+    if cls == name { return .vBool(true) }
+    var at: String? = cls
+    if rtThrownParents[cls] == nil {
+        at = cls.hasSuffix("Exception") ? "RuntimeException" : cls.hasSuffix("Error") ? "Error" : nil
+    }
+    while let one = at {
+        if one == name { return .vBool(true) }
+        at = rtThrownParents[one]
+    }
+    return .vBool(false)
+}
 /// `x.isInstanceOf[T]` and `case x: T` for one of Scala's own: "s" a String (or a Char, a one-character string here),
-/// "i" a whole number, "d" a fraction, "b" a Boolean, "" anything but null.
+/// "i" a whole number, "d" a fraction, "b" a Boolean, "" anything but null, "o" anything but those and null, "0" an
+/// Option for certain (None, which is null, or a Some of what is null), "?" such a Some; "a" an array (a List, a Vector, a Set or an Array), "m" a Map, "c" either, "t" a tuple ("t2" one of two),
+/// "p" a product (a case class or a tuple), "f" a function, "e" an Either, "y" a Try, "N" a BigDecimal, "I" a BigInt, "#"
+/// any number.
 func RtTypeIs(_ v: V, _ kind: V) -> V {
     let k = rtS(kind)
     switch v {
-    case .vNull: return .vBool(false)
+    case .vNull: return .vBool(k == "0")
     case .vStr: return .vBool(k == "" || k == "s")
     case .vBool: return .vBool(k == "" || k == "b")
-    case .vInt: return .vBool(k == "" || k == "i")
-    case .vDbl: return .vBool(k == "" || k == "d")
-    default: return .vBool(k == "")
+    case .vInt: return .vBool(k == "" || k == "i" || k == "#")
+    case .vDbl: return .vBool(k == "" || k == "d" || k == "#")
+    case .vArr: return .vBool(k == "" || k == "o" || k == "a" || k == "c")
+    case .vFn: return .vBool(k == "" || k == "o" || k == "f")
+    case .vRef(let r):
+        guard let n = r as? RtNumber else { return .vBool(k == "" || k == "o") }
+        return .vBool(k == "" || k == "o" || k == "#" || k == (n.big ? "I" : "N"))
+    case .vObj: return .vBool(k == "" || k == "o" || rtObjectIs(v, k))
+    }
+}
+private func rtObjectIs(_ v: V, _ k: String) -> Bool {
+    var cls = ""
+    if case .vStr(let s) = v[Name.n__cls] { cls = s }
+    let tuple = cls.isEmpty && rtHas(v, Name.n__1)
+    switch k {
+    case "0", "?": return rtIsWrapped(v)
+    case "f": return rtHas(v, Name.fn)
+    case "t": return tuple
+    case "p":
+        if tuple || rtHas(v, Name.n__enum) { return true }
+        if case .vArr = v[Name.fields] { return true }
+        return false
+    case "e": return cls == "Left" || cls == "Right"
+    case "y": return cls == "Success" || cls == "Failure"
+    case "m", "c":
+        if rtHas(v, Name.n__map) { return true }
+        if case .vStr = v[Name.n__isa] { return false }
+        return cls.isEmpty && !tuple && !rtHas(v, Name.fn)
+    default:
+        guard k.hasPrefix("t"), let n = Int(k.dropFirst()) else { return false }
+        return tuple && rtHas(v, "_\(n)") && !rtHas(v, "_\(n + 1)")
     }
 }
 /// `x.asInstanceOf[T]` for a class or trait of the program's own: x where it is one (or null), else a
@@ -3214,6 +3338,7 @@ func floatArrayOps(_ a: V = .vNull) -> V { a }
 func booleanArrayOps(_ a: V = .vNull) -> V { a }
 func byteArrayOps(_ a: V = .vNull) -> V { a }
 func shortArrayOps(_ a: V = .vNull) -> V { a }
+func charArrayOps(_ a: V = .vNull) -> V { a }
 func option2Iterable(_ o: V) -> V { _optToList(o) }
 /// What the compiler could not translate, said once each on the console, with an empty value of the right kind.
 func RtTodoSay(_ label: V) {

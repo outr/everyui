@@ -1359,6 +1359,18 @@ func _decScale(_ a: V) throws -> V { .vInt(try number(a).scale) }
 func _decPrecision(_ a: V) throws -> V { .vInt(try number(a).n.places) }
 func _decSetScale(_ a: V, _ to: V, _ mode: V) throws -> V { .vRef(try number(a).scaled(rtInt(to), rtS(mode))) }
 func _decIsWhole(_ a: V) throws -> V { let x = try number(a); return .vBool(x.scale <= 0 || x.stripped().scale <= 0) }
+/// Whether it is a whole number that a `kind` (Byte, Short, Char, Int or Long) holds.
+func _decFits(_ a: V, _ kind: V) throws -> V {
+    let x = try number(a), n = x.whole.long
+    guard RtNumber.compare(x, RtNumber(RtWhole(n))) == 0 else { return .vBool(false) }
+    switch rtS(kind) {
+    case "Byte": return .vBool(Int8(exactly: n) != nil)
+    case "Short": return .vBool(Int16(exactly: n) != nil)
+    case "Char": return .vBool(UInt16(exactly: n) != nil)
+    case "Int": return .vBool(Int32(exactly: n) != nil)
+    default: return .vBool(true)
+    }
+}
 func _decToBig(_ a: V) throws -> V { .vRef(RtNumber(try number(a).whole, big: true)) }
 func _decLong(_ a: V) throws -> V { .vInt(try number(a).whole.long) }
 func _decInt(_ a: V) throws -> V { .vInt(Int(Int32(truncatingIfNeeded: try number(a).whole.long))) }

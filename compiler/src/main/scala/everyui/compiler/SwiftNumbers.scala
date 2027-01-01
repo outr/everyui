@@ -155,11 +155,21 @@ class SwiftNumbers {
       else plain(e)
 
     /** `e` as Swift's own `k`. */
-    private def as(e: Node, k: Kind): String = kind(e) match {
+    private def as(e: Node, k: Kind): String = if (k == Kind.B && truth(e).isDefined) truth(e).get else kind(e) match {
       case Some(`k`) if own(e) => native(e)
       case Some(Kind.I) if own(e) && k == Kind.D => s"Double(${bare(native(e))})"
       case _ => k.of(plain(e))
     }
+
+    /** `true` or `false` written out, which a test that always answers alike is: Swift's own, and no `V` to ask. */
+    private def truth(e: Node): Option[String] = e match {
+      case Node.Paren(a) => truth(a)
+      case Node.Text(t @ ("true" | "false")) => Some(t)
+      case _ => None
+    }
+    /** Not `test`, a Bool as it is written: one that begins with a `!` is without it, as Swift takes no two together. What
+      * follows a `!` is always one thing (a name, a call, or what stands in brackets). */
+    private def negated(test: String): String = if (test.startsWith("!")) test.substring(1) else "!" + test
 
     private def native(e: Node): String = e match {
       case Node.Id(n) =>
@@ -169,7 +179,7 @@ class SwiftNumbers {
       case Node.Boxed(_, a) =>
         val t = plain(a)
         if (t.startsWith("-")) s"($t)" else t
-      case Node.Unary("!", a) => s"!${as(a, Kind.B)}"
+      case Node.Unary("!", a) => negated(as(a, Kind.B))
       case Node.Unary(_, a) =>
         val k = kind(a).get
         s"(${if (k == Kind.I) "0 &- " else "-"}${as(a, k)})"
@@ -244,7 +254,7 @@ class SwiftNumbers {
       case Line.Return(in, e) => s"${in}return ${tried(e)}${v(untried(e))}"
       case Line.If(in, word, not, e, inside) =>
         val test = as(untried(e), Kind.B)
-        s"$in$word ${tried(e)}${if (not) "!" else ""}$test {${inside.fold("")(l => " " + write(l).trim + " }")}"
+        s"$in$word ${tried(e)}${if (not) negated(test) else test} {${inside.fold("")(l => " " + write(l).trim + " }")}"
     }
   }
 
@@ -375,7 +385,7 @@ object SwiftNumbers {
   private val operators = Map("_quot" -> "/", "_rem" -> "%", "_div" -> "/", "_band" -> "&", "_bor" -> "|", "_xor" -> "^")
   /** The runtime's functions that always give a number or a truth. */
   private val answers: Map[String, Kind] = List("rtLen", "rtCount", "rtRound", "rtFloor", "rtCeil", "rtIndexOf", "_cmpNum")
-    .map(_ -> Kind.I).toMap ++ List("_eq", "RtIsA", "RtTypeIs", "_startsWith", "_endsWith", "_strContains", "_setHas",
+    .map(_ -> Kind.I).toMap ++ List("_eq", "RtIsA", "RtIsThrown", "RtTypeIs", "_startsWith", "_endsWith", "_strContains", "_setHas",
     "_optExists", "_optContains", "_arrExists", "_isNaN").map(_ -> Kind.B)
 
   /** The emitted Swift's expressions, read from `s`. */

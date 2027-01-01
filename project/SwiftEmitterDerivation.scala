@@ -74,11 +74,18 @@ object SwiftEmitterDerivation {
     val fixed = runtime.map(f => numbered.matcher(read(f))).find(_.find()).map(_.group(1))
       .getOrElse(sys.error("the Swift runtime has no `let rtFixedNames: [String] = [...]` on one line"))
     val lines = names.grouped(8).map(_.map("\"" + _ + "\"").mkString("    ", ", ", ",")).mkString("\n")
+    // the names the runtime gives a field or a method of what it makes, and reads of what it is given
+    val fields = Pattern.compile("""\[?"([A-Za-z_]\w*)"[\]:]|Name\.n_(\w+)|Names\.id\("(\w+)"\)""")
+    val slots = runtime.flatMap { f =>
+      val m = fields.matcher(read(f))
+      Iterator.continually(m).takeWhile(_.find()).flatMap(x => (1 to 3).map(x.group).filter(_ != null)).toList
+    }.distinct.sorted.grouped(8).map(_.map("\"" + _ + "\"").mkString("    ", ", ", ",")).mkString("\n")
     val src = "package everyui.compiler\n\n" +
       "/** Generated from the Swift runtime by project/SwiftEmitterDerivation.scala: what it declares for the\n" +
       "  * emitted Swift to name. */\nobject SwiftRuntimeNames {\n  val all: Set[String] = Set(\n" + lines +
       "\n  )\n  /** The names the runtime numbers itself (rtFixedNames), first in every program's. */\n" +
-      s"  val fixed: Seq[String] = Seq($fixed)\n}\n"
+      s"  val fixed: Seq[String] = Seq($fixed)\n" +
+      "  /** The names the runtime gives a field or a method itself, or looks for. */\n  val slots: Set[String] = Set(\n" + slots + "\n  )\n}\n"
     out.getParentFile.mkdirs()
     Files.write(out.toPath, src.getBytes(StandardCharsets.UTF_8))
     out

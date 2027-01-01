@@ -8,11 +8,12 @@ import everyui.theme.Theme
 import everyui.ui
 
 /** Notifications on an iPhone or an iPad, at `/notices` (PhoneNoticesScreen), and `/notices/opened`
-  * (PhoneNoticesOpenedScreen), where a press on one lands, with the app closed too: a message with a reply and an approval
-  * whose Approve asks for the unlock, each shown five seconds later as a server's push would be, so that the phone can be
-  * locked meanwhile; a notice of the app's own with a button; the close by tag, and the count on the icon. What is done of
-  * one with the app away is PhoneBackground's, and logged ("notices: ..."). `Subscribe` logs the device's token, for a
-  * push from Apple's push console or, on a simulator, `xcrun simctl push`. */
+  * (PhoneNoticesOpenedScreen), where a press on one lands, with the app closed too: a message with a reply and an
+  * approval whose Approve asks for the unlock, each shown five seconds later with the app open (iOS stops its timers
+  * soon after it is left), to be acted on from Notification Centre or the locked screen; a notice of the app's own with
+  * a button; the close by tag, and the count on the icon. What is done of one with the app away is PhoneBackground's,
+  * and logged ("notices: ..."). `Subscribe` logs the device's token, for a push from Apple's push console or, on a
+  * simulator, `xcrun simctl push`. */
 object PhoneNoticesDemo extends everyui.app.screen.ScreenManager {
   lazy val main: PhoneNoticesScreen = new PhoneNoticesScreen
   lazy val opened: PhoneNoticesOpenedScreen = new PhoneNoticesOpenedScreen

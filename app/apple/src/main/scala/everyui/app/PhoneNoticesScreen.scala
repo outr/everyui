@@ -20,7 +20,7 @@ class PhoneNoticesScreen extends UIScreen {
 
   override def createUI(): Task[Unit] = Task {
     container.children += Column(12.0, padding = 16.0)(TextView("Notifications", 22.0),
-      TextView("The message and the approval come five seconds later: lock the phone meanwhile.", 14.0, Theme.muted()),
+      TextView("The first two come five seconds later, the app open.", 14.0, Theme.muted()),
       allow,
       new Button("Subscribe", () => PhoneNoticesDemo.subscribe()),
       new Button("A message", () => PhoneNoticesDemo.message()),

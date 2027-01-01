@@ -12,10 +12,10 @@ import reactify.*
   * sorted by, every second row striped where the look says (by where it shows, sorted and filtered), and a chosen row
   * washed in the selection's colour. Where the table's rows open something (`DataTable.onOpen`), a row is named by
   * its words and told that it opens, shows the pointer's hand and a wash under it, and the one open is washed faintly
-  * in the accent and current. The cells of the columns in `sized` are also measured out of sight on one line and a
+  * in the accent and current. The cells of the columns in `probed` are also measured out of sight on one line and a
   * word to a line, for how wide their columns are to be. A row the filter hides takes no room (and so no place in
   * the table's column of rows). */
-private[table] class DataRow(table: DataTable, val index: Int, first: Vector[DataCell], val sized: Set[Int])
+private[table] class DataRow(table: DataTable, val index: Int, first: Vector[DataCell], val probed: Set[Int])
   extends Container {
   private var held = first
   /** Its cells as they are drawn. */
@@ -28,9 +28,9 @@ private[table] class DataRow(table: DataTable, val index: Int, first: Vector[Dat
   val cells: Vector[RichText] = content.indices.toVector.map(cell)
   // the cells on one line, and a word to a line, where they are measured, until they have been read (`settle`)
   private var lines: Vector[Option[RichText]] =
-    content.indices.toVector.map(c => if (sized(c)) Some(twin(c, words = false)) else None)
+    content.indices.toVector.map(c => if (probed(c)) Some(twin(c, words = false)) else None)
   private var words: Vector[Option[RichText]] =
-    content.indices.toVector.map(c => if (sized(c)) Some(twin(c, words = true)) else None)
+    content.indices.toVector.map(c => if (probed(c)) Some(twin(c, words = true)) else None)
   // what each was read at, on one line and a word to a line, once it has been
   private val read: Var[Vector[Option[(Double, Double)]]] = own(Var(Vector.fill(content.size)(None)))
   /** Whether the filter lets it show. */
@@ -156,7 +156,7 @@ private[table] class DataRow(table: DataTable, val index: Int, first: Vector[Dat
 
   /** Each measured column, how wide its cell is on one line and a word to a line, as they are (not read for the
     * asking). */
-  def measures: Vector[(Int, Double, Double)] = sized.toVector.flatMap { c =>
+  def measures: Vector[(Int, Double, Double)] = probed.toVector.flatMap { c =>
     (lines.lift(c).flatten, words.lift(c).flatten) match {
       case (Some(l), Some(w)) => Vector((c, l.size.width.get, w.size.width.get))
       case _ => read.get.lift(c).flatten.toVector.map(r => (c, r._1, r._2))

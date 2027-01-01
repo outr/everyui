@@ -39,7 +39,7 @@ class SwiftEmitterSpec extends AnyWordSpec with Matchers {
         """func Shape_area(_ this: V) throws -> V {
           |  x = try _div(this["w"], V.vDbl(2.0))
           |  if (try (x > V.vInt(0))).rtTrue { return try Shape_area(this) }
-          |  _ = try this["draw"](this, rtObj(["self": this, "invalid": V.vNull]))
+          |  _ = try this["draw"](this, rtObj(["self": this, "invalid": V.vNull, "draw": V.vNull]))
           |  return try rtCharAt(V.vStr("Mid(s, 1) and invalid"), _quot(x, V.vInt(2)))
           |}
           |""".stripMargin
@@ -48,11 +48,24 @@ class SwiftEmitterSpec extends AnyWordSpec with Matchers {
     "name a function the runtime does not define, with how often it is called" in {
       val code = "func f(_ this: V) throws -> V {\n  _ = try _noSuchHelper(V.vInt(1)) + _noSuchHelper(V.vInt(2))\n}\n"
       SwiftEmitter.gaps(code) shouldBe
-        List("unsupported: the Swift runtime has no `_noSuchHelper`, which the emitted Swift calls 2 time(s)")
+        List("unsupported: the Swift runtime has no `_noSuchHelper`, which the emitted Swift calls 2 time(s), in `f`")
+    }
+    "say which function a closure's call is in" in {
+      val code = "func closure3(_ env: V, _ args: V) throws -> V {\n  return try _noSuchHelper(args)\n}\n" +
+        "func Shape_area(_ this: V) throws -> V {\n  return try rtClosure(closure3, rtObj([\"self\": this]))\n}\n"
+      SwiftEmitter.gaps(code) shouldBe
+        List("unsupported: the Swift runtime has no `_noSuchHelper`, which the emitted Swift calls 1 time(s), in `Shape_area`")
+    }
+    "name what is read and defined by nothing: an instance, a package, a library's object" in {
+      val code = "func f(_ a: V) throws -> V {\n  return try this[\"a\"][a]\n}\n" +
+        "func g(_ a: V) throws -> V {\n  b = try scala[\"None\"]   // what\n  if (b != V.vNull).rtTrue { return ga }\n  return f\n}\n"
+      SwiftEmitter.gaps(code) shouldBe List(
+        "unsupported: nothing defines `scala`, which the emitted Swift names in `g`",
+        "unsupported: nothing defines `this`, which the emitted Swift names in `f`")
     }
     "name BrightScript the derivation left in the Swift" in {
       val code =
-        "func f(_ this: V) throws -> V {\n  x = try _arrNew(n, invalid)\n  y = try _until(V.vInt(0), xs.count())\n}\n"
+        "func f(_ n: V, _ xs: V) throws -> V {\n  x = try _arrNew(n, invalid)\n  y = try _until(V.vInt(0), xs.count())\n}\n"
       SwiftEmitter.gaps(code) shouldBe List(
         "unsupported: BrightScript left in the Swift: `.count()` (1 time(s))",
         "unsupported: BrightScript left in the Swift: `invalid` (1 time(s))")

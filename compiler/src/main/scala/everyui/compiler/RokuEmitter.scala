@@ -245,6 +245,23 @@ class RokuEmitter(
       * is then one of the object model, whose `__init` runs them with its vals when it is first used, as the JVM does.
       * A plain object is its members' functions, which had nowhere to run them, so they did nothing. */
     def hasStatements(cd: ClassDef): Boolean = cd.body.exists { case _: Term => true; case _ => false }
+    /** The objects written in a class that are an instance's own (`private object tabs` in a screen), each with the class:
+      * one is made for each instance that names it, and reads that instance as an anonymous class does (`__outer`). As the
+      * functions of a plain object they had no instance to read, and two screens shared what one kept. */
+    val instanceObjects = mutable.Map[Symbol, Symbol]()
+    /** The missing classes (see isMissing) a program that runs may hold one of: made in what `main` reaches, or answered there by what is
+      * not compiled either (see "reachability"). */
+    val missingLive = mutable.Set[Symbol]()
+    /** (see "a library's types") What a match's subjects are in Scala, each by its name in the emitted code (`_mt7`). */
+    val subjTypes = mutable.Map[String, TypeRepr]()
+    /** Which kind of array each subject has been asked about. */
+    val arraysAsked = mutable.Map[String, String]()
+    /** Where the test being written stands. */
+    var testedAt: Option[Tree] = None
+    /** The classes and traits written in a class (`private final class GroupPin` in GroupPins) that read the instance they
+      * are of, each with that class: it is handed to their constructor and kept in them (`outerKey`), as an anonymous
+      * class's is. Without it what they read of the outer was read of themselves, and nothing said so. */
+    val memberOuter = mutable.Map[Symbol, Symbol]()
     /** Whether `m` is an object of the object model (`modelModules`) and the code being written is not its own body, but
       * a class or an anonymous class written in it: there `self` is that class's object, and the object's own members
       * (`Width` in `new Container { size.width @= Width }`) are read through the object. */
@@ -445,8 +462,24 @@ class RokuEmitter(
     def classSymbolOf(tp: TypeRepr): Symbol = {
       val w = tp.widen.dealias
       val s = w.typeSymbol
-      if (!s.exists || !s.flags.is(Flags.Opaque)) s
-      else (try w.baseClasses.headOption catch case _: Throwable => None).filterNot(b => universal.contains(b.name)).getOrElse(s)
+      // `(if (found) some else others).groupBy(…)`, whose type is either's: the first class both are of
+      def either(a: TypeRepr, b: TypeRepr): Symbol = {
+        val (one, other) = (classSymbolOf(a), classSymbolOf(b))
+        def nothing(name: String): Boolean = name == "scala.Null" || name == "scala.Nothing"
+        if (!one.exists || nothing(one.fullName)) other
+        else if (one == other || !other.exists || nothing(other.fullName)) one
+        else {
+          val others = (try other.typeRef.baseClasses catch case _: Throwable => Nil).toSet
+          // (not one of those the library shares its code by, which the tests of a type know nothing of)
+          (try one.typeRef.baseClasses catch case _: Throwable => Nil).find(c => others(c) && !c.name.startsWith("Abstract") &&
+            !c.name.endsWith("Ops") && !c.name.contains("Optimized") && !c.name.contains("Factory")).getOrElse(Symbol.noSymbol)
+        }
+      }
+      w match {
+        case OrType(a, b) => either(a, b)
+        case _ if !s.exists || !s.flags.is(Flags.Opaque) => s
+        case _ => (try w.baseClasses.headOption catch case _: Throwable => None).filterNot(b => universal.contains(b.name)).getOrElse(s)
+      }
     }
     // A function VALUE (`T => R`, i.e. scala.FunctionN). Such values are
     // defunctionalised {fn, env} closures and must be invoked via RtInvoke.
@@ -455,7 +488,8 @@ class RokuEmitter(
       case OrType(a, b) => isFunctionType(a) && isFunctionType(b)
       case t =>
         val s = t.typeSymbol
-        s.exists && (s.fullName.matches("scala\\.Function\\d+") || s.fullName == "scala.PartialFunction")
+        // (one of context parameters, `Batch ?=> Unit`, is called as any is, its `given` its argument)
+        s.exists && (s.fullName.matches("scala\\.(?:Context)?Function\\d+") || s.fullName == "scala.PartialFunction")
     }
 
     // Option lowers to a plain nullable (Some(x)→x, None→invalid), so its ops
@@ -679,6 +713,7 @@ class RokuEmitter(
           val fvs = freeVars(dd)
           val binds = (fvs.map { case (nm, _) => s"  $nm = env.fv_$nm" } :+ s"  ${params.head} = args[0]").mkString("\n")
           val mv = s"_mt${matchCounter}"; matchCounter += 1
+          subjTypes(mv) = scrut.tpe
           val head = withStatement(s"  $mv = ${emitTerm(scrut)}")
           // (`asks`: whether a case takes the argument, and the case itself not run)
           val yes = Literal(BooleanConstant(true))
@@ -795,6 +830,9 @@ class RokuEmitter(
     def isModel(s: Symbol): Boolean = s.exists && objectModelTypes.contains(s)
     def typeName(s: Symbol): String =
       typeNameOverride.getOrElse(s, if (sharedClassNames(s.name)) fullIdent(s) else brIdent(s.name))
+    /** What an object of `c` keeps the instance it was made in under: a class written in a class has a name of its own for
+      * it, as a subclass made elsewhere has an outer too, and not the same one. */
+    def outerKey(c: Symbol): String = if (memberOuter.contains(c)) "__outer_" + typeName(c) else "__outer"
     /** What an object of the program is tagged with (`_cls`), which it prints and is matched by: Scala's simple name. */
     // (a named local class is its own name, as a pattern on a local case class and its text read it: its functions' name
     // is one of its own, typeName)
@@ -852,9 +890,13 @@ class RokuEmitter(
       * passes on, which holds the same value, a member it overrides, or one it is kept apart from), if any. */
     def shadowedBy(p: Symbol): Option[Symbol] =
       try p.owner.typeRef.baseClasses.drop(1).find { b =>
-        userTypeDefs.contains(b) && b.declarations.exists(d => d.name == p.name && !d.flags.is(Flags.ParamAccessor))
+        userTypeDefs.contains(b) && b.declarations.exists(d => d.name == p.name && !d.flags.is(Flags.ParamAccessor) && !apartAlready(d))
       }.filter(_ => p.allOverriddenSymbols.isEmpty && !p.flags.is(Flags.Override) && !keptApart(p))
       catch case _: Throwable => None
+    /** Whether `d`, a class's own, shares no key with a subclass's member of its name: a private method is a function called
+      * by its class's name and never kept in the object, and a private field is kept under a name of its class's
+      * (`hidesPrivately`). */
+    def apartAlready(d: Symbol): Boolean = d.flags.is(Flags.Private) && !d.flags.is(Flags.Module) && (d.isDefDef || keptApart(d))
     def fieldKey(s: Symbol): String =
       if (isVirtualField(s)) "__v_" + brSafe(s.name)
       else if (keptApart(s)) brSafe(s.name) + "__" + typeName(s.owner)
@@ -863,7 +905,14 @@ class RokuEmitter(
     def fieldName(s: Symbol, name: String): String = if (keptApart(s)) fieldKey(s) else brSafe(name)
     /** Whether the field `s` is kept under a name of its own class (`built__UIScreen`): a parameter hiding an inherited
       * one, or a private field named like a member of another class its objects are also made of. */
-    def keptApart(s: Symbol): Boolean = hidesInheritedParam(s) || hidesPrivately(s)
+    def keptApart(s: Symbol): Boolean = hidesInheritedParam(s) || hidesPrivately(s) || hidesMember(s)
+    /** Whether the constructor parameter `p`, which its class alone reads, is named like a member a class it extends has for
+      * all to see (`class Bold(key: String) extends Pin(key)`, `key` a def of a trait of Pin's): handed on or not, it is
+      * no part of that member, and under its name it took the member's place. */
+    def hidesMember(p: Symbol): Boolean = p.exists && p.flags.is(Flags.ParamAccessor) && p.flags.is(Flags.Private) &&
+      p.owner.exists && userTypeDefs.contains(p.owner) && !(p.owner.flags.is(Flags.Case) && p.owner.caseFields.contains(p)) &&
+      (try p.owner.typeRef.baseClasses.drop(1).exists(b => userTypeDefs.contains(b) && b.declarations.exists(d =>
+        d.name == p.name && d.isTerm && !d.flags.is(Flags.ParamAccessor) && !d.flags.is(Flags.Private))) catch case _: Throwable => false)
     /** The names declared by the other classes and traits an object of `cls` may be made of: its ancestors, the
       * classes made of it, and what they mix in beside it. */
     def namesBesideOf(cls: Symbol): Set[String] = namesBeside.getOrElseUpdate(cls, {
@@ -936,7 +985,12 @@ class RokuEmitter(
       case _ => false
     }
 
-    def emitModelCall(recv: Option[Term], sy: Symbol, args: List[Term]): String = {
+    def emitModelCall(recv: Option[Term], sy: Symbol, args: List[Term]): String =
+      // (a class nothing in the program constructs has none of its functions written, and no value has its slots)
+      if (pruning && allClassDefs.contains(sy.owner) && !keepClass(sy.owner))
+        s"RtDead(${brStr(sy.owner.name.stripSuffix("$") + "." + sy.name)})"
+      else emitLiveCall(recv, sy, args)
+    def emitLiveCall(recv: Option[Term], sy: Symbol, args: List[Term]): String = {
       val recvPart: () => String = () => recv match {
         case None                 => "self"
         case Some(r) if isThis(r) => "self"
@@ -1108,7 +1162,7 @@ class RokuEmitter(
         var ref = "self"
         var guard = 0
         while (c.exists && !(c == target || c.typeRef.baseClasses.contains(target)) && anonOuter.contains(c) && guard < 16) {
-          ref = ref + ".__outer"
+          ref = ref + "." + outerKey(c)
           c = anonOuter(c)
           guard += 1
         }
@@ -1123,7 +1177,7 @@ class RokuEmitter(
         if (anonCaptures.get(c).exists(_.contains(sy))) found = Some(s"$ref.__fv_${brSafe(sy.name)}")
         else anonOuter.get(c) match {
           case Some(o) =>
-            ref = ref + ".__outer"
+            ref = ref + "." + outerKey(c)
             c = o
           case None => c = Symbol.noSymbol
         }
@@ -2349,7 +2403,8 @@ class RokuEmitter(
       def marked(n: String) = fields.exists(_.annotations.exists(_.tpe.typeSymbol.fullName == n)) ||
         (try cls.declarations.exists(_.annotations.exists(_.tpe.typeSymbol.fullName == n)) catch case _: Throwable => false)
       val typeParams = try cls.primaryConstructor.paramSymss.headOption.exists(_.exists(_.isTypeParam)) catch case _: Throwable => false
-      if (typeParams) rwGap(s"${cls.name}, a generic case class (fabric writes its `_generic`)")
+      if (memberOuter.contains(cls)) rwGap(s"${cls.name}, a class that reads the instance it is written in")
+      else if (typeParams) rwGap(s"${cls.name}, a generic case class (fabric writes its `_generic`)")
       else if (marked("fabric.rw.serialized") || marked("fabric.rw.notSerialized"))
         rwGap(s"${cls.name}'s @serialized or @notSerialized members")
       else if (tp <:< TypeRepr.of[AnyVal]) rwGap(s"${cls.name}, a value class (fabric writes its one field alone)")
@@ -3139,6 +3194,7 @@ class RokuEmitter(
         case "trySuccess" if args.size == 1 => Some(helper("_promiseTry", f, helper("Success", a(0))))
         case "tryFailure" if args.size == 1 => Some(helper("_promiseTry", f, helper("Failure", a(0))))
         case "tryComplete" if args.size == 1 => Some(helper("_promiseTry", f, a(0)))
+        case "completeWith" | "tryCompleteWith" if args.size == 1 => Some(helper("_promiseCompleteWith", f, a(0)))
         case "failure" if args.size == 1 => Some(helper("_promiseComplete", f, helper("Failure", a(0))))
         case "complete" if args.size == 1 => Some(helper("_promiseComplete", f, a(0)))
         case _ => None
@@ -3162,6 +3218,13 @@ class RokuEmitter(
           case _ if isOrderingLibrary(s) => orderingCall(t, fn, args)
           case _ if fnIs(fn, "scala.Predef", "require") && args.nonEmpty =>
             Some(helper("_require", a(0), args.lift(1).fold(noneValue)(emitThunk)))
+          // a case class made of a tuple or another product by its Mirror: by its constructor, given their parts
+          case _ if madeByMirror(t).isDefined =>
+            val cls = madeByMirror(t).get
+            Some(helper("_fromProduct", brStr(cls.name), rwArr(cls.caseFields.map(f => brStr(fieldKey(f)))),
+              if (isModel(cls)) rwFn(s"${typeName(cls)}_new") else rwNone, a(0)))
+          case Select(_, "fromArray" | "fromIArray") if ownerIs(fn, "scala.Tuple") && args.nonEmpty => Some(helper("_tupleOf", a(0)))
+          case Select(_, "fromProduct") if ownerIs(fn, "scala.Tuple") && args.size == 1 => Some(helper("_tupleOf", helper("_productItems", a(0))))
           case _ if s.name == "lazyZip2ToIterable" && args.size == 1 => Some(emitTerm(args(0)))
           case _ if ownerIs(fn, "scala.reflect.ClassTag") && s.name == "apply" && args.size == 1 => Some(classTag(t.tpe))
           case Select(recv, "apply") if isOptionModule(recv) && args.size == 1 && mayBeNull(args(0).tpe) && isOptionTpe(args(0).tpe) => Some(helper("_someOf", a(0)))
@@ -3221,6 +3284,21 @@ class RokuEmitter(
       }
     }
 
+    /** The case class of the program `t` makes one of by its Mirror (`summon[Mirror.ProductOf[P]].fromProduct(p)`), where it
+      * says which: a Mirror of a type parameter does not. */
+    def madeByMirror(t: Term): Option[Symbol] = t match {
+      case Apply(fn @ Select(q, "fromProduct"), List(_)) if ownerFqn(fn.symbol).startsWith("scala.deriving.Mirror") =>
+        def mirrored(tp: TypeRepr): Option[TypeRepr] = tp match {
+          case Refinement(_, "MirroredMonoType", TypeBounds(_, hi)) => Some(hi)
+          case Refinement(parent, _, _) => mirrored(parent)
+          case AndType(a, b) => mirrored(a).orElse(mirrored(b))
+          case _ => None
+        }
+        (t.tpe :: mirrored(q.tpe.widen.dealias).toList).map(_.widen.dealias.typeSymbol)
+          .find(c => c.exists && c.isClassDef && c.flags.is(Flags.Case) && allClassDefs.contains(c) && !memberOuter.contains(c))
+      case _ => None
+    }
+
     /** What is read of a value of Scala's library without arguments, as libraryCall is what is called. */
     def libraryGetter(t: Term): Option[String] = t match {
       // the elements of a varargs argument, handed to what takes them as one collection
@@ -3259,6 +3337,7 @@ class RokuEmitter(
       // a Promise, a Future
       case "future" if fqnOf(q.tpe) == "scala.concurrent.Promise" => Some(emitTerm(q))
       case "isCompleted" if Set("scala.concurrent.Promise", "scala.concurrent.Future").contains(fqnOf(q.tpe)) => Some(helper("_promiseDone", emitTerm(q)))
+      case "failed" if fqnOf(q.tpe) == "scala.concurrent.Future" => Some(helper("_futureFailure", emitTerm(q)))
       case "unit" if ownerFqn(t.symbol) == "scala.concurrent.Future" => Some(helper("_futureOf", noneValue))
       // a tuple, a product, a function
       case "swap" if fqnOf(q.tpe) == "scala.Tuple2" => Some(helper("_tupleSwap", emitTerm(q)))
@@ -3419,7 +3498,7 @@ class RokuEmitter(
     def moduleAccessor(mc: Symbol): String =
       if (mc.flags.is(Flags.Case) && !(currentClass.exists && modelModules.contains(currentClass)))
         s"ga.__mod_${typeName(mc)}"
-      else s"${typeName(mc)}__module()"
+      else s"${typeName(mc)}__module(${instanceObjects.get(mc).map(thisRef).getOrElse("")})"
 
     def emitApply(t: Term): String = {
       someArg(t) match {
@@ -3506,8 +3585,15 @@ class RokuEmitter(
             // `RW.gen[T]`, `RW.poly(…)(…)` … reach here as plain calls (the macro's expansion is not in the TASTy the emitter
             // reads): the codec is decided as fabric would (see "fabric's codecs")
             case _ if isRwBuilder(fn) && rwOf(t.tpe).isDefined => emitRw(t)(site => rwOfTerm(t, site, Nil))
+            // a Set asked as a function (`allowed(kind)(name)`): whether it holds the value
+            case Select(recv, "apply") if args.size == 1 && isSetTpe(recv.tpe) && !isModuleRef(recv) => s"_setHas(${emitTerm(recv)}, ${emitArgVal(args.head)})"
             case Select(recv, "apply") if isFabricJson(fn) && args.size == 1 => shimCall("_jsonGet", Some(recv), args)
             case Select(recv, "get") if isFabricJson(fn) && args.size == 1   => shimCall("_jsonOpt", Some(recv), args)
+            // two filters, one after the other; a filter of the program's own is asked with a path, which nothing here has
+            case Select(one, "&&" | "$amp$amp") if ownerFqn(fn.symbol) == "fabric.filter.JsonFilter" && args.size == 1 =>
+              s"_concat(${emitTerm(one)}, ${emitArgVal(args.head)})"
+            case Select(_, "filter" | "filterOne") if isFabricJson(fn) &&
+                args.exists(a => allClassDefs.contains(a.tpe.widen.dealias.typeSymbol)) => todo(t)
             // (merged at a path, or by other settings than fabric's own, it has no counterpart)
             case Select(_, "merge") if isFabricJson(fn) && args.drop(1).exists(a => !isDefaultArg(a)) => todo(t)
             case Select(recv, m) if isFabricJson(fn) =>
@@ -4363,6 +4449,8 @@ class RokuEmitter(
         case ("substring", 1) => Some(s"_substr1($text, ${emitArgVal(args.head)})")
         case ("indexOf", 1) => Some(s"_strIndexOf($text, ${emitArgVal(args.head)})")
         case ("lastIndexOf", 1) => Some(s"_strLastIndexOf($text, ${emitArgVal(args.head)})")
+        case ("indexOf", 2) => Some(s"_strIndexFrom($text, ${args.map(emitArgVal).mkString(", ")})")
+        case ("lastIndexOf", 2) => Some(s"_strLastIndexFrom($text, ${args.map(emitArgVal).mkString(", ")})")
         case ("insert", 2) => Some(s"_sbReplace($sb, ${emitArgVal(args(0))}, ${emitArgVal(args(0))}, _str(${emitArgVal(args(1))}))")
         case ("delete", 2) => call("_sbReplace", brStr(""))
         case ("replace", 3) => call("_sbReplace")
@@ -4600,7 +4688,17 @@ class RokuEmitter(
         case "java.nio.ByteOrder" if n == 0 && Set("BIG_ENDIAN", "LITTLE_ENDIAN").contains(name) => Some(brStr(name))
         case "scala.sys.package" if name == "env" => Some("_sysEnv()")
         case "scala.concurrent.duration.FiniteDuration" | "scala.concurrent.duration.Duration" if name == "apply" && n == 2 =>
+          val said = unwrap(args(1)) match {
+            case Literal(StringConstant(u)) => u
+            case _ => ""
+          }
           val ms = args(1).symbol.name match {
+            // (`FiniteDuration(5, "seconds")`: the unit by its word)
+            case _ if Set("ms", "milli", "millis", "millisecond", "milliseconds").contains(said) => Some(1)
+            case _ if Set("s", "sec", "secs", "second", "seconds").contains(said) => Some(1000)
+            case _ if Set("m", "min", "mins", "minute", "minutes").contains(said) => Some(60000)
+            case _ if Set("h", "hr", "hrs", "hour", "hours").contains(said) => Some(3600000)
+            case _ if Set("d", "day", "days").contains(said) => Some(86400000)
             case "MILLISECONDS" => Some(1)
             case "SECONDS" => Some(1000)
             case "MINUTES" => Some(60000)
@@ -4608,7 +4706,7 @@ class RokuEmitter(
             case "DAYS" => Some(86400000)
             case _ => None
           }
-          ms.filter(_ => ownerFqn(args(1).symbol) == "java.util.concurrent.TimeUnit" && isIntegral(args.head.tpe))
+          ms.filter(_ => (said.nonEmpty || ownerFqn(args(1).symbol) == "java.util.concurrent.TimeUnit") && isIntegral(args.head.tpe))
             .map(m => s"RtDuration((${emitArgVal(args.head)} * ${intV(m)}))")
         case _ => None
       }
@@ -4809,6 +4907,8 @@ class RokuEmitter(
         case ("pow", 1) => call("_decPow")
         case ("bigDecimal" | "bigInteger", 0) => Some(emitTerm(recv))
         case ("hashCode" | "##", 0) => call("_hashOf")
+        case ("isValidByte" | "isValidShort" | "isValidChar" | "isValidInt" | "isValidLong", 0) =>
+          call("_decFits", brStr(name.stripPrefix("isValid")))
         case _ if isDecimalTpe(of) => (name, args.size) match {
           case ("scale", 0) => call("_decScale")
           case ("precision", 0) => call("_decPrecision")
@@ -4900,6 +5000,25 @@ class RokuEmitter(
       case Inlined(_, bs, e) if bs.nonEmpty && pendingStack.nonEmpty =>
         bs.foreach { bd => val st = emitStat(bd); if (st.trim.nonEmpty) pendingStack.top += st }
         emitTerm(e)
+      case TypeApply(Select(q, "isInstanceOf"), List(t)) =>
+        val subj = emitTerm(q)
+        val was = subjTypes.get(subj)
+        subjTypes(subj) = q.tpe
+        testedAt = Some(t0)
+        try typeTest(t.tpe, subj) finally was match {
+          case Some(tp) => subjTypes(subj) = tp
+          case None => subjTypes -= subj
+        }
+      case _ if memberMade(t0).isDefined =>
+        val (as, cls, ctor, args) = memberMade(t0).get
+        s"${newName(cls, ctor)}(${(outerOfType(as, cls) :: emitArgList(args, ctor)).mkString(", ")})"
+      case _ if plainlyNamed(t0).isDefined => plainlyNamed(t0).get
+      // a class that is not among what is compiled: `new` of it, and a member of one called or read (see "missing classes")
+      case _ if missingMade(t0).isDefined => missingGap("new " + missingMade(t0).get.fullName, t0)
+      case _ if missingMember(t0).isDefined =>
+        val s = missingMember(t0).get
+        if (pruning && !missingLive(s.owner)) s"RtDead(${brStr(s.owner.name + "." + s.name)})"
+        else missingGap(s"${s.name} on ${s.owner.fullName}", t0)
       // a library's object named as a value, whose definition is not among what is compiled: a gap, where it was a name
       // nothing defines
       case r: Ref if isLibraryObject(r.symbol) => textCall(r).orElse(changingRead(r)).getOrElse {
@@ -4908,6 +5027,188 @@ class RokuEmitter(
       }
       case _ => textCall(t0).getOrElse(emitRead(t0))
     }
+    /** What is named by a path, or is nothing here, wherever it is named: `scala.None` and `scala.Nil` in full, an
+      * ExecutionContext (the program has the one thread, and every call given one leaves it out), fabric's own filters,
+      * and an object in a class, read of an instance (`screen.tabs`). */
+    def plainlyNamed(t: Term): Option[String] = t match {
+      case Select(_, "None") if t.symbol.exists && t.symbol.fullName.stripSuffix("$") == "scala.None" => Some(noneValue)
+      case Select(_, "Nil") if t.symbol.exists && t.symbol.fullName.startsWith("scala.") => Some(emptyArray)
+      case r @ (_: Ident | _: Select) if r.symbol.exists && Set("global", "parasitic").contains(r.symbol.name) &&
+          ownerFqn(r.symbol).startsWith("scala.concurrent.ExecutionContext") => Some(noneValue)
+      // `super.ready` of a trait, a def without parameters: named by the accessor Scala makes for it, as a call of one is
+      case Select(q, _) if isSuperAccessor(t.symbol) =>
+        Some(superAccessorImpl(t.symbol).map(impl => s"${modelImplName(impl)}(${emitTerm(q)})").getOrElse(noneValue))
+      case r: Ref if jsonFilterOf(r.symbol).isDefined => Some(rwArr(List(brStr(jsonFilterOf(r.symbol).get))))
+      case Select(q, _) if modelModuleOf(t.symbol).exists(instanceObjects.contains) =>
+        Some(s"${typeName(modelModuleOf(t.symbol).get)}__module(${emitTerm(q)})")
+      case _ => None
+    }
+    /** One of fabric's filters by name (`RemoveNullsFilter`): a filter is the list of those it is made of, and the runtime
+      * has these. Another of fabric's is a gap where it is named. */
+    def jsonFilterOf(s: Symbol): Option[String] =
+      if (!s.exists || !s.flags.is(Flags.Module) || !s.name.startsWith("Remove") && !s.name.startsWith("NoOp")) None
+      else Some(s.fullName.stripSuffix("$")).filter(_.startsWith("fabric.filter.")).map(_.stripPrefix("fabric.filter."))
+        .filter(Set("RemoveNullsFilter", "RemoveEmptyFilter", "RemoveEmptyStringFilter", "NoOpFilter").contains)
+
+    // ── the members of a class that are classes and objects ──
+    /** The class, or the object in one, that `c` is a member of, where that has instances: none for what is written in an
+      * object of its own or a package, and none for a class made in a method, which has its own way (`emitLocalClass`). */
+    def memberOf(c: Symbol): Option[Symbol] = {
+      val o = try c.owner catch case _: Throwable => Symbol.noSymbol
+      if (!o.exists || !o.isClassDef || o.isPackageDef || hasNative(o) || o.name.startsWith("$anon") || isTermOwned(c)) None
+      else if (o.flags.is(Flags.Module) && memberOf(o).isEmpty) None
+      else Some(o)
+    }
+    /** Whether the object `cd`, written in a class, keeps a var or a val that is more than a constant, or has statements. (A
+      * codec's `given` is the same for all; nor does a val make an extractor one, whose pattern calls a plain object's
+      * function.) */
+    def keepsOwn(cd: ClassDef): Boolean = hasStatements(cd) ||
+      !cd.body.exists { case dd: DefDef => dd.name == "unapply" || dd.name == "unapplySeq"; case _ => false } && cd.body.exists {
+        case vd @ ValDef(_, _, Some(rhs)) if userMember(vd.symbol) && !vd.symbol.flags.is(Flags.Module) &&
+            !vd.symbol.flags.is(Flags.Given) && !vd.symbol.flags.is(Flags.Implicit) =>
+          vd.symbol.flags.is(Flags.Mutable) || (unwrap(rhs) match { case Literal(_) => false; case _ => true })
+        case _ => false
+      }
+    /** The members of classes that need the instance they are of: those that read it, or one around it, and those that make,
+      * extend or name another of its that does. */
+    def needingOuter: Set[Symbol] = {
+      val members = allClassDefs.filter((c, _) => memberOf(c).isDefined && !hasNative(c) && !isBuiltin(c)).toMap
+      def around(c: Symbol): List[Symbol] = memberOf(c).toList.flatMap(o => o :: around(o))
+      // what each names: the instances, and the other members
+      val named = members.map { (c, cd) =>
+        val instances = mutable.Set[Symbol]()
+        val others = mutable.Set[Symbol]()
+        val walker = new TreeTraverser {
+          override def traverseTree(t: Tree)(owner: Symbol): Unit = {
+            t match {
+              case th: This => instances += th.symbol
+              case New(tpt) => others += tpt.tpe.dealias.typeSymbol
+              case child: ClassDef if child.symbol.flags.is(Flags.Module) => others += child.symbol
+              case r: Ref if r.symbol.exists =>
+                if (r.symbol.flags.is(Flags.Module)) others += (try r.symbol.moduleClass catch case _: Throwable => Symbol.noSymbol)
+                // (a case class made by its companion)
+                if (r.symbol.name == "apply" && r.symbol.owner.exists) others += r.symbol.owner.companionClass
+                r match {
+                  case id: Ident => id.tpe match {
+                    case TermRef(ThisType(of), _) => instances += of.typeSymbol
+                    case _ =>
+                  }
+                  case _ =>
+                }
+              case _ =>
+            }
+            super.traverseTree(t)(owner)
+          }
+        }
+        cd.body.foreach(s => walker.traverseTree(s)(c))
+        cd.parents.foreach { p =>
+          walker.traverseTree(p)(c)
+          others += parentInfo(p)._1
+        }
+        c -> (instances.toSet, others.toSet)
+      }
+      val need = mutable.Set[Symbol]()
+      need ++= members.collect { case (c, cd) if c.flags.is(Flags.Module) && !c.flags.is(Flags.Case) && keepsOwn(cd) => c }
+      var more = true
+      while (more) {
+        val found = named.collect { case (c, (instances, others)) if !need(c) && {
+          val outers = around(c)
+          outers.exists(o => instances(o) && (!o.flags.is(Flags.Module) || need(o))) ||
+            others.exists(k => need(k) && k != c && memberOf(k).exists(of => of == c && k.flags.is(Flags.Module) && c.flags.is(Flags.Module) ||
+              outers.exists(o => o == of || (try o.typeRef.baseClasses.contains(of) catch case _: Throwable => false))))
+        } => c }
+        need ++= found
+        more = found.nonEmpty
+      }
+      need.toSet
+    }
+    /** The instance a class written in a class is made in, as the type it is named by says: this one's own (`new GroupPin(g)`
+      * in GroupPins, or anywhere in it), or another's (`new pins.GroupPin(g)`). */
+    def outerOfType(tp: TypeRepr, cls: Symbol): String = {
+      val of = tp.dealias match {
+        case AppliedType(c, _) => c
+        case t => t
+      }
+      of match {
+        case TypeRef(ThisType(c), _) if c.typeSymbol.exists => thisRef(c.typeSymbol)
+        case TypeRef(t: TermRef, _) => emitTerm(Ref.term(t))
+        case _ => thisRef(memberOuter(cls))
+      }
+    }
+    /** `new C(…)` of such a class, or `C(…)` of a case class among them: the type it is named by, its constructor and the
+      * arguments of all its clauses. */
+    def memberMade(t: Term): Option[(TypeRepr, Symbol, Symbol, List[Term])] = if (memberOuter.isEmpty) None else {
+      def peel(f: Term, acc: List[Term]): Option[(TypeRepr, Symbol, Symbol, List[Term])] = f match {
+        case Apply(g, as) => peel(g, as ++ acc)
+        case TypeApply(g, _) => peel(g, acc)
+        case ctor @ Select(New(tpt), _) if memberOuter.contains(tpt.tpe.dealias.typeSymbol) =>
+          Some((tpt.tpe, tpt.tpe.dealias.typeSymbol, ctor.symbol, acc))
+        case s @ Select(_, "apply") if s.symbol.exists && s.symbol.flags.is(Flags.Synthetic) && s.symbol.owner.flags.is(Flags.Module) &&
+            memberOuter.contains(s.symbol.owner.companionClass) =>
+          val cls = s.symbol.owner.companionClass
+          Some((t.tpe.widen, cls, cls.primaryConstructor, acc))
+        case _ => None
+      }
+      t match {
+        case ap: Apply => peel(ap, Nil)
+        case _ => None
+      }
+    }
+    /** The classes written in a class that `sym` extends, by what each keeps its own outer instance under, and that. */
+    def parentOuters(sym: Symbol): List[(String, String)] = (try sym.typeRef.baseClasses catch case _: Throwable => Nil)
+      .filter(b => b != sym && memberOuter.contains(b)).map { b =>
+        val as = sym.typeRef.baseType(b)
+        as.dealias match {
+          case TypeRef(t: TermRef, _) if t.termSymbol.exists && t.termSymbol.owner == sym =>
+            todos += s"unsupported: ${sym.name}, which extends a class of its own parameter ${t.termSymbol.name}" +
+              allClassDefs.get(sym).map(where).getOrElse("")
+          case _ =>
+        }
+        outerKey(b) -> outerOfType(as, b)
+      }
+
+    // ── missing classes ──
+    // A library is compiled through by its TASTy, and an app may leave a part of it out (Spice's files over a socket, which
+    // are java.nio's). What is left still names the classes that are not there: DurableSocket makes a FileChannel where it
+    // is first asked for one, and hands it what comes only where there is one. So a program that never reaches the making
+    // has none, and each call to one is dead, as a call into any class nothing constructs is; a program that reaches it
+    // has a gap, named where the class is made. Only the Swift runtime's names are known here: a Roku's are the lint's.
+
+    lazy val missingAsked: mutable.HashMap[Symbol, Boolean] = mutable.HashMap[Symbol, Boolean]()
+    /** Whether `c` is a class of neither the program, what is compiled through with it, Scala's or Java's libraries, nor the
+      * runtime (one whose functions it has, or a library's whose calls are lowered: rapid, fabric, scribe). */
+    def isMissing(c: Symbol): Boolean = onSwift && c.exists && c.isClassDef && !allClassDefs.contains(c) &&
+      missingAsked.getOrElseUpdate(c, !c.flags.is(Flags.Module) && !c.isPackageDef && !isBuiltin(c) && !hasNative(c) &&
+        !c.name.startsWith("<") && !List("rapid.", "fabric.", "scribe.", "sourcecode.").exists(c.fullName.startsWith) &&
+        !SwiftRuntimeNames.all.exists(_.startsWith(brIdent(c.name) + "_")))
+    /** The missing class `t` makes one of. */
+    def missingMade(t: Term): Option[Symbol] = t match {
+      case Apply(f, _) => missingMade(f)
+      case TypeApply(f, _) => missingMade(f)
+      case Select(New(tpt), _) => Some(tpt.tpe.typeSymbol).filter(isMissing)
+      case _ => None
+    }
+    /** The method of a missing class `t` calls or reads, where it would be a function of the class's. */
+    def missingMember(t: Term): Option[Symbol] = t match {
+      case Apply(f, _) => missingMember(f)
+      case TypeApply(f, _) => missingMember(f)
+      case Select(_, _) => Some(t.symbol).filter(s => onSwift && s.exists && s.isDefDef && !s.isClassConstructor &&
+        !s.flags.is(Flags.FieldAccessor) && s.owner.exists && isMissing(s.owner) && isUserClassSym(s.owner))
+      case _ => None
+    }
+    def missingGap(what: String, t: Term): String = {
+      val label = s"$what, a class not among what is compiled"
+      todos += s"unsupported: $label${where(t)}"
+      s"RtTodoOpt(${brStr(label)})"
+    }
+    /** The missing classes a value of type `tp` is, holds or answers with. */
+    def missingIn(tp: TypeRepr, deep: Int = 0): List[Symbol] = if (!onSwift || deep > 4) Nil else tp.widen.dealias match {
+      case m: MethodType => missingIn(m.resType, deep)
+      case p: PolyType => missingIn(p.resType, deep)
+      case w => List(w.typeSymbol).filter(isMissing) ++
+        (try w.typeArgs catch case _: Throwable => Nil).flatMap(missingIn(_, deep + 1))
+    }
+
     /** The object of the object model a name was imported from, where what it names is one the object inherits
       * (`object Shelf extends Stock`, `import Shelf.label`): its owner is the parent then, which says nothing of whose. */
     def importedOf(id: Ident): Option[Term] =
@@ -5313,6 +5614,99 @@ class RokuEmitter(
       case _                   => Symbol.noSymbol
     }
 
+    // ── a library's types ──
+    // What a value of Scala's or Java's own is here is often less than what it was: an Option is its value or null, and a
+    // List, a Vector, a Set and an Array are one kind of array. A test is of what there is to tell by, and is a gap where
+    // the answer would be a guess: `RtTypeIs(x, "")` for all of these took anything that was there, so a handler of
+    // `OutOfMemoryError` ran for every failure.
+
+    /** The Scala type of `subj`, a match's subject or a part of it a pattern has reached (`_mt7._1`), where it is known. */
+    def staticOf(subj: String): Option[TypeRepr] = subjTypes.get(subj).orElse {
+      val part = """^(.+?)(?:\.([A-Za-z_]\w*)|\["([^"]+)"\])$""".r
+      subj match {
+        case part(of, a, b) =>
+          val name = if (a != null) a else b
+          staticOf(of).map(_.widen.dealias).flatMap { tp =>
+            val fields = try tp.typeSymbol.caseFields catch case _: Throwable => Nil
+            fields.find(f => fieldKey(f) == name).flatMap(f => try Some(tp.memberType(f).widen.dealias) catch case _: Throwable => None)
+              // (a type parameter of the class itself says nothing of what it stands for)
+              .filterNot(r => r.typeSymbol.exists && !r.typeSymbol.isClassDef && r.typeSymbol.owner == tp.typeSymbol)
+          }
+        case _ => None
+      }
+    }
+    /** Whether `subj` is a `ts` as its own type has it, so that being there is all there is to ask. */
+    def knownAs(subj: String, ts: Symbol): Boolean = {
+      def is(tp: TypeRepr): Boolean = classSymbolOf(tp) == ts ||
+        (try tp.widen.dealias.baseClasses.contains(ts) catch case _: Throwable => false) ||
+        // (what a Some holds is the Option itself here: `case Some((a, b))`)
+        isOptionTpe(tp) && tp.widen.dealias.typeArgs.headOption.exists(is)
+      staticOf(subj).exists(is)
+    }
+    /** A test nothing here can answer for certain, `test` the nearest to it. */
+    def testGap(ts: Symbol, why: String, test: String): String = {
+      todos += s"unsupported: a test for ${ts.fullName}, $why${testedAt.map(where).getOrElse("")}"
+      test
+    }
+    /** A test for an object's own type (`case _: Home.type`), for Unit, and for what nothing or only null is: each took
+      * everything. */
+    def oddTest(ts: Symbol, subj: String): Option[String] = {
+      def is(kind: String): String = s"RtTypeIs($subj, ${brStr(kind)})"
+      if (!ts.exists || !ts.isClassDef || knownAs(subj, ts)) None
+      else if (ts.flags.is(Flags.Module))
+        if (ts.fullName == "scala.None$") Some(presentTest(subj).replace(binOps("!="), binOps("==")))
+        else if (modelModules.contains(ts)) Some(s"RtIdentity($subj, ${moduleAccessor(ts)})")
+        else Some(testGap(ts, "an object that is no more than its functions here", is("?")))
+      else ts.fullName match {
+        case "scala.Null" => Some(is("0"))
+        case "scala.Nothing" => Some(is("?"))
+        case "scala.Unit" => Some(testGap(ts, "which is null here", is("0")))
+        case "scala.AnyVal" => Some(testGap(ts, "which a String may be as well as a Char", is("#")))
+        case _ => None
+      }
+    }
+    def libraryTest(ts: Symbol, subj: String): Option[String] = {
+      def is(kind: String): String = s"RtTypeIs($subj, ${brStr(kind)})"
+      val name = ts.fullName
+      val bases = try ts.typeRef.baseClasses.map(_.fullName) catch case _: Throwable => Nil
+      // a class of neither the program nor Scala's or Java's: only that it is an object is known of it
+      if (!isBuiltin(ts)) if (allClassDefs.contains(ts) || hasNative(ts)) None else Some(is("o"))
+      // an exception by its name and its parents' (RtIsThrown)
+      else if (bases.contains("java.lang.Throwable"))
+        Some(if (name == "java.lang.Throwable" && knownAs(subj, ts)) is("") else s"RtIsThrown($subj, ${brStr(ts.name)})")
+      else if (Set("scala.Unit", "scala.Null", "scala.Nothing", "scala.Any", "scala.AnyVal", "java.lang.String", "scala.Char",
+        "java.lang.Character", "scala.Int", "scala.Long", "scala.Short", "scala.Byte", "java.lang.Integer", "java.lang.Long",
+        "scala.Double", "scala.Float", "java.lang.Double", "java.lang.Float", "scala.Boolean", "java.lang.Boolean").contains(name)) None
+      else if (name == "scala.Option" || name == "scala.Some") {
+        if (knownAs(subj, ts) || staticOf(subj).exists(tp => fqnOf(tp) == "scala.Option")) None
+        else Some(testGap(ts, "which is its value here, or null", is(if (name == "scala.Some") "?" else "0")))
+      }
+      else if (knownAs(subj, ts)) Some(is(""))
+      else if (name.matches("scala\\.Tuple\\d+")) Some(is("t" + name.drop("scala.Tuple".length)))
+      else if (Set("scala.Tuple", "scala.NonEmptyTuple", "scala.*:").contains(name)) Some(is("t"))
+      else if (name == "scala.Product") Some(is("p"))
+      else if (bases.contains("scala.collection.Map") || bases.contains("java.util.Map")) Some(is("m"))
+      else if (Set("scala.collection.Iterable", "scala.collection.IterableOnce", "scala.collection.immutable.Iterable").contains(name)) Some(is("c"))
+      else if (name == "scala.Array" || bases.contains("scala.collection.Iterable")) {
+        val sort = if (name == "scala.Array" || bases.contains("scala.collection.Set")) ts.name else if (name.endsWith(".Seq")) "Seq" else ts.name
+        val before = arraysAsked.getOrElseUpdate(subj, sort)
+        if (name == "scala.Array" || bases.contains("scala.collection.Set") || before != sort)
+          Some(testGap(ts, "which is an array here, as every other sequence, Set and Array is", is("a")))
+        else Some(is("a"))
+      }
+      else if (name == "scala.util.Either") Some(is("e"))
+      else if (name == "scala.util.Try") Some(is("y"))
+      else if (Set("scala.util.Left", "scala.util.Right", "scala.util.Success", "scala.util.Failure").contains(name))
+        Some(s"RtIsA($subj, ${brStr("|" + ts.name + "|")})")
+      else if (isDecimalTpe(name)) Some(is("N"))
+      else if (isBigIntTpe(name)) Some(is("I"))
+      else if (name == "java.lang.Number" || name == "scala.math.ScalaNumber") Some(is("#"))
+      else if (name == "java.lang.CharSequence") Some(is("s"))
+      else if (name.matches("scala\\.(Context)?Function\\d+") || name == "scala.PartialFunction") Some(is("f"))
+      else if (staticOf(subj).isEmpty && RokuEmitter.runtimeClasses(ts.name)) Some(s"RtIsA($subj, ${brStr("|" + ts.name + "|")})")
+      else Some(testGap(ts, "which nothing here tells from any other object", is("o")))
+    }
+
     /** What `x.isInstanceOf[T]`, `case x: T` (T not a case class) and `x.asInstanceOf[T]` test, as the JVM answers:
       * a class or trait of the program's own (its library's or the app's) by the `_isa` every object the compiler
       * makes carries, its class's name and its ancestors' between bars, so a subclass, an anonymous one and a trait
@@ -5324,7 +5718,10 @@ class RokuEmitter(
       * was, and `x.isInstanceOf[EpisodeNav]` as a field of x nothing had, so it was always false. */
     def classTest(asked: Symbol, subj: String): String = {
       val ts = if (asked.exists && asked.isAliasType) asked.typeRef.dealias.typeSymbol else asked
-      if (!ts.exists || universal.contains(ts.name) || ts.flags.is(Flags.Module) || !ts.isClassDef) "true"
+      if (subj.nonEmpty && oddTest(ts, subj).isDefined) oddTest(ts, subj).get
+      else if (!ts.exists || universal.contains(ts.name) || ts.flags.is(Flags.Module) || !ts.isClassDef) "true"
+      // (`subj` is empty where only the sort of test is asked for: a cast's, a ClassTag's)
+      else if (subj.nonEmpty && libraryTest(ts, subj).isDefined) libraryTest(ts, subj).get
       else ts.fullName match {
         case "java.lang.String" | "scala.Char" | "java.lang.Character" => s"RtTypeIs($subj, ${brStr("s")})"
         case "scala.Int" | "scala.Long" | "scala.Short" | "scala.Byte" | "java.lang.Integer" | "java.lang.Long" =>
@@ -5367,7 +5764,51 @@ class RokuEmitter(
       // `case r(a, b)` for a Regex: its owner's name is no case class's, whose tag nothing would have
       case Unapply(fun, _, subs) if stripTypeApply(fun).symbol.exists && stripTypeApply(fun).symbol.name == "unapplySeq" &&
           isRegexTpe(ownerFqn(stripTypeApply(fun).symbol)) => regexPattern(stripTypeApply(fun), subs, subj)
-      case _ => libraryPattern(p, subj).getOrElse(patternTestOf(p, subj))
+      case _ =>
+        testedAt = Some(p)
+        optionOrTuple(p, subj).orElse(libraryPattern(p, subj)).orElse(unreadPattern(p)).getOrElse(patternTestOf(p, subj))
+    }
+    /** A pattern that `patternTestOf` has no test for: a gap that matches nothing, where it matched everything. */
+    def unreadPattern(p: Tree): Option[(String, List[String])] = p match {
+      case Wildcard() | Ident("_") | Bind(_, _) | Alternatives(_) | Literal(_) | Typed(_, _) | TypedOrTest(_, _) => None
+      case u @ Unapply(fun, _, _) =>
+        if (patternClass(u).exists || fun.symbol.exists && fun.symbol.name == "unapplySeq") None
+        else patternGap(p, if (fun.symbol.exists) fun.symbol.fullName else "of an extractor")
+      case t: Term if t.symbol.exists && (isEnumCase(t.symbol) || t.symbol.flags.is(Flags.Module) || t.symbol.isValDef) => None
+      case _ => patternGap(p, p.getClass.getSimpleName)
+    }
+    /** A pattern of an Option or of a tuple, on a value that may be something else: a test of which it is. */
+    def optionOrTuple(p: Tree, subj: String): Option[(String, List[String])] = {
+      def typed(inner: Tree, tpt: TypeTree): Option[(String, List[String])] = {
+        val ts = tpt.tpe.typeSymbol
+        val own = inner match {
+          case u: Unapply => patternClass(u) == ts
+          case _ => false
+        }
+        if (own || !ts.exists || !Set("scala.Option", "scala.Some").contains(ts.fullName)) None
+        else libraryTest(ts, subj).map { test =>
+          val (it, ib) = patternTest(inner, subj)
+          (andTests(List(test, it)), ib)
+        }
+      }
+      p match {
+        case TypedOrTest(inner, tpt) => typed(inner, tpt)
+        case Typed(inner: Term, tpt) => typed(inner, tpt)
+        case u @ Unapply(_, _, subs) =>
+          val c = patternClass(u)
+          val known = staticOf(subj)
+          if (!c.exists || known.isEmpty || knownAs(subj, c)) None
+          else if (c.fullName == "scala.Some" && subs.size == 1 && !known.exists(tp => fqnOf(tp) == "scala.Option")) {
+            testGap(c, "which is its value here", "")
+            None
+          }
+          else if (c.fullName.matches("scala\\.Tuple\\d+")) {
+            val (test, binds) = libraryPattern(p, subj).getOrElse(patternTestOf(p, subj))
+            Some((andTests(List(s"RtTypeIs($subj, ${brStr("t" + subs.size)})", test)), binds))
+          }
+          else None
+        case _ => None
+      }
     }
     def patternTestOf(p: Tree, subj: String): (String, List[String]) = p match {
       case Wildcard()        => ("true", Nil)
@@ -5654,7 +6095,58 @@ class RokuEmitter(
       val boxes = stats.collect { case vd: ValDef if isLazyLocal(vd.symbol) && vd.rhs.isDefined => s"  ${brLocal(vd.name)} = $lazyBox" }
       boxes ++ emitStatsIn(stats)
     }
-    def emitStatsIn(stats: List[Statement]): List[String] = {
+    /** `stats` with each local def moved to before the first statement that names it, where that stands above it: a lambda,
+      * a by-name argument or a class made there carries the def's closure, which is made by then, where it carried what the
+      * def's local held, nothing (a press that did nothing; an app that never heard that its socket was open). Scala lets
+      * no val stand between the two, so all the def reads is there as well. What a def names comes with it; two defs
+      * that name each other are left to `emitStatsIn`, which puts one in the other. */
+    def defsFirst(stats: List[Statement]): List[Statement] = {
+      val at = stats.zipWithIndex.collect { case (dd: DefDef, i) if isLocalDef(dd.symbol) => dd.symbol -> i }.toMap
+      if (at.isEmpty) stats
+      else {
+        /** What of `of` is named in `t`, a local class made in it read for what it carries. */
+        def named(t: Tree, of: Symbol => Boolean): Set[Symbol] = {
+          val found = mutable.Set[Symbol]()
+          new TreeTraverser {
+            override def traverseTree(t: Tree)(owner: Symbol): Unit = {
+              t match {
+                case id: Ident if of(id.symbol) => found += id.symbol
+                case New(tpt) => (try capturesToMake(tpt.tpe.typeSymbol) catch case _: Throwable => Nil).filter(of).foreach(found += _)
+                case _ =>
+              }
+              super.traverseTree(t)(owner)
+            }
+          }.traverseTree(t)(Symbol.noSymbol)
+          found.toSet
+        }
+        val vals = stats.zipWithIndex.collect { case (vd: ValDef, i) if !vd.symbol.flags.is(Flags.Lazy) => vd.symbol -> i }.toMap
+        val names = stats.map(named(_, at.contains)).toVector
+        val reads = stats.zipWithIndex.map((s, i) => if (at.values.exists(_ == i)) named(s, vals.contains) else Set.empty[Symbol]).toVector
+        /** The defs `from` name, and what those do. */
+        def all(from: Set[Symbol]): Set[Symbol] = {
+          var known = from
+          var more = from
+          while (more.nonEmpty) {
+            more = more.flatMap(d => names(at(d))) -- known
+            known ++= more
+          }
+          known
+        }
+        val out = mutable.ListBuffer[Statement]()
+        val made = mutable.Set[Int]()
+        stats.zipWithIndex.foreach {
+          case (dd: DefDef, i) if at.contains(dd.symbol) => if (made.add(i)) out += dd
+          case (st, i) =>
+            // (a class written above a val that a def it names reads, and made below both, has the def where it stands)
+            val ready = all(names(i)).filter(d => at(d) > i && all(Set(d)).forall(o => reads(at(o)).forall(v => vals(v) < i)))
+            ready.map(at).toList.sorted.foreach(j => if (made.add(j)) out += stats(j))
+            out += st
+        }
+        out.toList
+      }
+    }
+    def emitStatsIn(block: List[Statement]): List[String] = {
+      val stats = defsFirst(block)
       val defs = stats.collect { case dd: DefDef if isLocalDef(dd.symbol) => dd.symbol }.toSet
       if (defs.isEmpty) stats.map(emitStat)
       else {
@@ -5804,6 +6296,7 @@ class RokuEmitter(
 
     def emitMatchStat(scrut: Term, cases: List[CaseDef], sk: String): String = {
       val mv = s"_mt${matchCounter}"; matchCounter += 1
+      subjTypes(mv) = scrut.tpe
       val head = withStatement(s"  $mv = ${emitTerm(scrut)}")
       (head :: emitCasesOn(mv, cases, sk, s"    RtThrow(MatchError_new($mv))")).mkString("\n")
     }
@@ -6058,7 +6551,7 @@ class RokuEmitter(
       val ctorParams = termParams(cd.constructor.paramss)
       val isTrait = sym.flags.is(Flags.Trait)
       var newAt = -1   // where the primary constructor's `C_new` begins
-      val extraParams = anonCaptures.get(sym).map(cs => "__outer" :: cs.map(c => "__fv_" + brSafe(c.name))).getOrElse(Nil)
+      val extraParams = anonCaptures.get(sym).map(cs => outerKey(sym) :: cs.map(c => "__fv_" + brSafe(c.name))).getOrElse(Nil)
 
       // member implementations
       cd.body.foreach {
@@ -6158,11 +6651,16 @@ class RokuEmitter(
       // (a local object is made as a local class is, where its lazy val is first read: see isNamedLocalClass)
       if (sym.flags.is(Flags.Module) && !isNamedLocalClass(sym)) {
         val key = brStr("__mod_" + cn)
-        sb.append(s"function ${cn}__module() as object\n")
-        sb.append("  ga = GetGlobalAA()\n")
-        sb.append(s"  self = ga[$key]\n")
+        // (an instance's own is kept in the instance, which it is given)
+        val own = instanceObjects.contains(sym)
+        val kept = if (own) "__outer" else "ga"
+        sb.append(s"function ${cn}__module(${if (own) "__outer as object" else ""}) as object\n")
+        if (!own) sb.append("  ga = GetGlobalAA()\n")
+        sb.append(s"  self = $kept[$key]\n")
         sb.append("  if self <> invalid then return self\n")
         sb.append("  self = {}\n")
+        if (own) sb.append("  self.__outer = __outer\n")
+        parentOuters(sym).foreach((key, outer) => sb.append(s"  self.$key = $outer\n"))
         sb.append(s"  self._cls = ${brStr(clsTag(sym))}\n")
         { val tag = isaTag(sym); if (tag.nonEmpty) sb.append(s"  self._isa = ${brStr(tag)}\n") }
         sb.append(s"  self._name = ${brStr(sym.name.stripSuffix("$"))}\n")   // the Scala name, for toString
@@ -6172,7 +6670,7 @@ class RokuEmitter(
         // its slots are its own, and it is its own table (`_vt`), as there is only the one of it
         vtableFor(sym).foreach { case (slot, impl) => sb.append(s"  self.$slot = $impl\n") }
         if (vtableFor(sym).nonEmpty) sb.append("  self._vt = self\n")
-        sb.append(s"  ga[$key] = self\n")
+        sb.append(s"  $kept[$key] = self\n")
         sb.append(s"  ${cn}__init(self)\n")
         initGuards(sym).foreach(g => sb.append(s"  self.Delete($g)\n"))
         sb.append("  return self\nend function\n\n")
@@ -6186,6 +6684,7 @@ class RokuEmitter(
         // (its `_isa` is in its table, where it has one)
         { val tag = isaTag(sym); if (tag.nonEmpty && vtableFor(sym).isEmpty) sb.append(s"  self._isa = ${brStr(tag)}\n") }
         extraParams.foreach(ep => sb.append(s"  self.$ep = $ep\n"))
+        parentOuters(sym).foreach((key, outer) => sb.append(s"  self.$key = $outer\n"))
         // a class case of an enum, its ordinal (`isEnumOrdinal`)
         ordinalField(sym).foreach(o => sb.append(s"  self.ordinal = $o\n"))
         // a case class's fields, by name (the runtime compares and prints it by them): its table's list, where it has one
@@ -6491,6 +6990,12 @@ class RokuEmitter(
       eachClassDef(tasty.ast) { cd =>
         if (isUserTypeSym(cd.symbol) && !mainNames.contains(cd.symbol.name)) userTypeDefs(cd.symbol) = cd
       }
+    val needOuter = needingOuter
+    needOuter.filter(c => !c.flags.is(Flags.Module) && userTypeDefs.contains(c) && !isEnumLike(c)).foreach { c =>
+      memberOuter(c) = c.owner
+      anonOuter(c) = c.owner
+      anonCaptures(c) = Nil
+    }
     // Every user TYPE name (traits and case classes too) claims its namespace,
     // so a companion object's members take the `Obj` infix wherever they would
     // collide — `Reaction.apply` (trait) vs `Reaction.apply` (object).
@@ -6499,8 +7004,12 @@ class RokuEmitter(
         val sy = cd.symbol
         if (sy.flags.is(Flags.Module) && !hasNative(sy) && !isBuiltin(sy) && !isEnumLike(sy)
            && !sy.name.stripSuffix("$").endsWith("$package") && !mainNames.contains(sy.name)
-           && (sy.typeRef.baseClasses.exists(b => b != sy && userTypeDefs.contains(b)) || hasStatements(cd))) {
+           && (sy.typeRef.baseClasses.exists(b => b != sy && userTypeDefs.contains(b)) || hasStatements(cd) || needOuter(sy))) {
           modelModules += sy
+          if (memberOf(sy).isDefined && !sy.flags.is(Flags.Case)) {
+            instanceObjects(sy) = sy.owner
+            anonOuter(sy) = sy.owner
+          }
           userTypeDefs(sy) = cd
         }
       }
@@ -6531,7 +7040,7 @@ class RokuEmitter(
           userTypeDefs(sy).body.exists { case dd: DefDef => emittableMethod(dd) && !dd.name.contains("$default$"); case _ => false }
         // A `lazy val` needs the object model's lazy getter; the flat class path would evaluate it eagerly.
         val hasLazy = userTypeDefs(sy).body.exists { case vd: ValDef => vd.symbol.flags.is(Flags.Lazy) && !vd.symbol.flags.is(Flags.Module); case _ => false }
-        if (sy.flags.is(Flags.Trait) || bases.nonEmpty || extended || caseWithMethods || hasLazy || modelModules.contains(sy) || secondaryCtors(sy).nonEmpty)
+        if (sy.flags.is(Flags.Trait) || bases.nonEmpty || extended || caseWithMethods || hasLazy || modelModules.contains(sy) || memberOuter.contains(sy) || secondaryCtors(sy).nonEmpty)
           objectModelTypes += sy
       }
     }
@@ -6589,6 +7098,35 @@ class RokuEmitter(
         }
         named
       }
+      // A method that takes or answers with a class that is missing (Spice's `files: FileChannel[F]`) is not reached by its
+      // name alone, as others are: an app's own `files` made Spice's live, and with it the FileChannel it makes, in every
+      // app. It waits here until one that it may be called as is reached: one that an object of some class has both of.
+      val withheld = mutable.Map[(String, Int), mutable.ListBuffer[DefDef]]()
+      val called = mutable.Map[(String, Int), mutable.ListBuffer[Symbol]]()
+      // what answers with a missing class without being compiled itself, and the missing class it is a member of, if any:
+      // one is there to ask only where that one is
+      val answered = mutable.Set[(Symbol, Symbol)]()
+      def calledAs(m: Symbol, other: Symbol): Boolean = m.owner != other.owner && allClassDefs.keysIterator.exists { c =>
+        val all = try c.typeRef.baseClasses catch case _: Throwable => Nil
+        all.contains(m.owner) && all.contains(other.owner)
+      }
+      def namesMissing(dd: DefDef): Boolean = onSwift && (try (missingIn(dd.returnTpt.tpe) ++ dd.termParamss.flatMap(_.params)
+        .flatMap(p => missingIn(p.tpt.tpe))).nonEmpty catch case _: Throwable => false) &&
+        (try dd.symbol.allOverriddenSymbols.forall(o => allClassDefs.contains(o.owner)) catch case _: Throwable => false)
+      def markNamed(dd: DefDef): Unit = {
+        val key = (dd.name, arity(dd.symbol))
+        if (!namesMissing(dd) || called.get(key).exists(_.exists(calledAs(_, dd.symbol)))) markMember(dd.symbol)
+        else withheld.getOrElseUpdate(key, mutable.ListBuffer()) += dd
+      }
+      def markMissing(c: Symbol): Unit = missingLive ++= (c :: (try c.typeRef.baseClasses catch case _: Throwable => Nil)).filter(isMissing)
+      def markAnswer(t: Term): Unit = {
+        val s = t.symbol
+        if (onSwift && s.exists && s.isTerm && !s.flags.is(Flags.Module) && !s.isClassConstructor) {
+          val o = s.owner
+          if (o.exists && o.isClassDef && (!allClassDefs.contains(o) && !isBuiltin(o) || hasNative(o)))
+            missingIn(t.tpe).foreach(c => answered += ((if (isMissing(o)) o else Symbol.noSymbol, c)))
+        }
+      }
       /** The methods named `key` of the classes live now, the classes in the order `reachableClasses` gives them, which is
         * the order what they reach is walked in (and a codec's gap listed): only where two or more have one does the
         * order need asking for. */
@@ -6606,8 +7144,10 @@ class RokuEmitter(
         memberTree(m).foreach(queue += _)
         if (m.isDefDef) {
           val key = (m.name, arity(m))
+          if (onSwift) called.getOrElseUpdate(key, mutable.ListBuffer()) += m
           if (virtualKeys.add(key))
-            liveMethods(key).foreach(dd => if (dd.symbol != m) markMember(dd.symbol))
+            liveMethods(key).foreach(dd => if (dd.symbol != m) markNamed(dd))
+          else withheld.remove(key).foreach(_.foreach(markNamed))
         }
       }
       def markMember(m: Symbol): Unit =
@@ -6620,7 +7160,10 @@ class RokuEmitter(
       def markClass(c: Symbol): Unit =
         if (c.exists && allClassDefs.contains(c) && reachableClasses.add(c)) {
           val cd = allClassDefs(c)
-          (try c.typeRef.baseClasses catch case _: Throwable => Nil).foreach(b => if (b != c) markClass(b))
+          (try c.typeRef.baseClasses catch case _: Throwable => Nil).foreach { b =>
+            if (b != c) markClass(b)
+            if (isMissing(b)) markMissing(b)
+          }
           queue += cd.constructor
           // its other constructors, which are written with it, and what they call
           cd.body.foreach { case dd: DefDef if dd.name == "<init>" => queue += dd; case _ => () }
@@ -6634,7 +7177,8 @@ class RokuEmitter(
           }
           cd.body.foreach {
             case dd: DefDef if caseApply(c, dd) => ()
-            case dd: DefDef if runtimeNames(dd.name) || isOwnIterator(dd.symbol) || virtualKeys((dd.name, arity(dd.symbol))) => markMember(dd.symbol)
+            case dd: DefDef if runtimeNames(dd.name) || isOwnIterator(dd.symbol) => markMember(dd.symbol)
+            case dd: DefDef if virtualKeys((dd.name, arity(dd.symbol))) => markNamed(dd)
             case _ => ()
           }
           pending.remove(c).foreach(_.foreach(activate))
@@ -6660,6 +7204,7 @@ class RokuEmitter(
       def markRead(tp0: TypeRepr, site: Symbol): Unit = {
         val tp = try tp0.widen.dealias catch case _: Throwable => tp0
         val args = try tp.typeArgs catch case _: Throwable => Nil
+        if (isMissing(tp.typeSymbol)) markMissing(tp.typeSymbol)
         if (args.nonEmpty && (fqnOf(tp) == "scala.Option" || isSetTpe(tp) || isMapTpe(tp) || rwSeqs(fqnOf(tp))))
           args.foreach(markRead(_, site))
         else if (!rwPlain(tp) && read.add((tp.typeSymbol, site)))
@@ -6700,13 +7245,19 @@ class RokuEmitter(
       val walker = new TreeTraverser {
         override def traverseTree(t: Tree)(owner: Symbol): Unit = {
           t match {
-            case New(tpt)             => try markClass(tpt.tpe.typeSymbol) catch case _: Throwable => ()
+            case New(tpt)             =>
+              try {
+                markClass(tpt.tpe.typeSymbol)
+                if (isMissing(tpt.tpe.typeSymbol)) markMissing(tpt.tpe.typeSymbol)
+              } catch case _: Throwable => ()
+            case a: Apply => try madeByMirror(a).foreach(markClass) catch case _: Throwable => ()
             case _: Ident | _: Select =>
               try markRef(t.symbol) catch case _: Throwable => ()
               // a codec named (a context bound's `rw`) reads its case class
               try {
                 t match {
                   case term: Term =>
+                    markAnswer(term)
                     val w = term.tpe.widen
                     if (fqnOf(w).startsWith("fabric.rw.")) w.typeArgs.foreach(a => markRead(a, t.symbol.owner))
                   case _ => ()
@@ -6720,6 +7271,12 @@ class RokuEmitter(
       }
       for (dd <- mains; body <- dd.rhs) queue += body
       while (queue.nonEmpty) walker.traverseTree(queue.dequeue())(Symbol.noSymbol)
+      var more = true
+      while (more) {
+        val before = missingLive.size
+        answered.foreach((from, c) => if (!from.exists || missingLive(from)) markMissing(c))
+        more = missingLive.size > before
+      }
       // No `@main` (a library emitted alone, for the gap meter): nothing is a root, so everything is kept.
       if (mains.nonEmpty) pruning = true
     }
@@ -7798,14 +8355,15 @@ class RokuEmitter(
       |end function
       |' ── String → number, as Scala reads one: the whole string or nothing (the Option forms give invalid) ──
       |function _strToIntOpt(s as dynamic) as dynamic
-      |    t = _str(s).Trim()
+      |    t = _str(s)
       |    if not CreateObject("roRegex", "^[+-]?[0-9]+$", "").IsMatch(t) then return invalid
       |    return t.ToInt()
       |end function
       |function _strToDoubleOpt(s as dynamic) as dynamic
       |    t = _str(s).Trim()
       |    if not CreateObject("roRegex", "^[+-]?([0-9]+\.?[0-9]*|\.[0-9]+)([eE][+-]?[0-9]+)?$", "").IsMatch(t) then return invalid
-      |    return Cdbl(Val(t))
+      |    ' (Cdbl takes a whole number, and made 1 of 1.5)
+      |    return 0# + Val(t)
       |end function
       |function _strToInt(s as dynamic) as dynamic
       |    n = _strToIntOpt(s)
@@ -7952,13 +8510,35 @@ class RokuEmitter(
       |function RtInvoke(cl as dynamic, args as object) as dynamic
       |    if type(cl) = "roAssociativeArray"
       |        if cl.fn <> invalid then return cl.fn(cl, args)
+      |        RtNotCalled(cl)
       |        return invalid
       |    end if
       |    if cl <> invalid and GetInterface(cl, "ifAssociativeArray") <> invalid and cl.fn <> invalid
       |        return cl.fn(cl, args)
       |    end if
+      |    RtNotCalled(cl)
       |    return invalid
       |end function
+      |' What is called as a function and is none (null, most of all) answers nothing, and says so, once for each place: the
+      |' functions above it, as far as the device tells them
+      |sub RtNotCalled(cl as dynamic)
+      |    where = ""
+      |    try
+      |        throw "place"
+      |    catch e
+      |        if e.backtrace <> invalid
+      |            for i = e.backtrace.count() - 3 to 0 step -1
+      |                at = e.backtrace[i]
+      |                if at.function <> invalid and Len(where) < 200 then where = where + " < " + at.function + ":" + _str(at.line_number)
+      |            end for
+      |        end if
+      |    end try
+      |    ga = GetGlobalAA()
+      |    if ga.rtNotCalled = invalid then ga.rtNotCalled = {}
+      |    if ga.rtNotCalled.DoesExist(where) or ga.rtNotCalled.count() >= 100 then return
+      |    ga.rtNotCalled[where] = true
+      |    print "[error] called as a function, and none: "; _rtKind(cl); where
+      |end sub
       |function _node(nodeType as string) as object
       |    return CreateObject("roSGNode", nodeType)
       |end function
@@ -8123,7 +8703,7 @@ class RokuEmitter(
       |' value as a Double, as _eq compares 1 with 1.0), so an equal key is always found; two unequal ones may share it
       |function _mapIndexKey(k as dynamic) as string
       |    kind = _rtKind(k)
-      |    if kind = "n" then return "n" + Str(Cdbl(k))
+      |    if kind = "n" then return "n" + Str(0# + k)
       |    if kind = "s" then return "s" + k
       |    return kind + _str(k)
       |end function
@@ -8226,11 +8806,107 @@ class RokuEmitter(
       |            vt = v._vt
       |            if vt <> invalid then s = vt._isa
       |        end if
-      |        if s = invalid then return true
+      |        if s = invalid
+      |            ' what the runtime made: by its class's name, where it has one; a tuple, a map and a function are of none
+      |            if v._cls <> invalid then return tag = "|" + v._cls + "|"
+      |            return not (v.DoesExist("_1") or v.DoesExist("_map") or _rtKind(v.fn) = "fn")
+      |        end if
       |        return Instr(1, s, tag) > 0
       |    end if
       |    k = _rtKind(v)
-      |    return k <> "nil" and k <> "s" and k <> "n" and k <> "b"
+      |    return k <> "nil" and k <> "s" and k <> "n" and k <> "b" and k <> "arr" and k <> "fn"
+      |end function
+      |
+      |' `case e: IOException` for an exception of Java's or Scala's: one of the program's by its tag, which has its parents'
+      |' names, and one the runtime made by its name and the parents that has on the JVM. A failure of the device's own (a
+      |' number and a message, no name) is a RuntimeException.
+      |function RtIsThrown(v as dynamic, asked as string) as boolean
+      |    if _rtKind(v) <> "aa" then return false
+      |    s = v._isa
+      |    if s = invalid and v._vt <> invalid then s = v._vt._isa
+      |    if s <> invalid then return Instr(1, s, "|" + asked + "|") > 0
+      |    at = v._cls
+      |    if at = invalid
+      |        if v.number = invalid or v.message = invalid then return false
+      |        at = "RuntimeException"
+      |    end if
+      |    if at = asked then return true
+      |    parents = _thrownParents()
+      |    if not parents.DoesExist(at)
+      |        if Right(at, 9) = "Exception"
+      |            at = "RuntimeException"
+      |        else if Right(at, 5) = "Error"
+      |            at = "Error"
+      |        else
+      |            return false
+      |        end if
+      |    end if
+      |    while at <> invalid
+      |        if at = asked then return true
+      |        at = parents[at]
+      |    end while
+      |    return false
+      |end function
+      |function _thrownParents() as object
+      |    ga = GetGlobalAA()
+      |    if ga._thrownParents <> invalid then return ga._thrownParents
+      |    all = {}
+      |    all.SetModeCaseSensitive()
+      |    all["Exception"] = "Throwable"
+      |    all["Error"] = "Throwable"
+      |    all["RuntimeException"] = "Exception"
+      |    all["IOException"] = "Exception"
+      |    all["TimeoutException"] = "Exception"
+      |    all["InterruptedException"] = "Exception"
+      |    all["GeneralSecurityException"] = "Exception"
+      |    all["URISyntaxException"] = "Exception"
+      |    all["CloneNotSupportedException"] = "Exception"
+      |    all["ReflectiveOperationException"] = "Exception"
+      |    all["ClassNotFoundException"] = "ReflectiveOperationException"
+      |    all["ExecutionException"] = "Exception"
+      |    all["IllegalArgumentException"] = "RuntimeException"
+      |    all["NumberFormatException"] = "IllegalArgumentException"
+      |    all["PatternSyntaxException"] = "IllegalArgumentException"
+      |    all["IllegalFormatException"] = "IllegalArgumentException"
+      |    all["MissingFormatArgumentException"] = "IllegalFormatException"
+      |    all["UnknownFormatConversionException"] = "IllegalFormatException"
+      |    all["IllegalStateException"] = "RuntimeException"
+      |    all["CancellationException"] = "IllegalStateException"
+      |    all["NoSuchElementException"] = "RuntimeException"
+      |    all["IndexOutOfBoundsException"] = "RuntimeException"
+      |    all["ArrayIndexOutOfBoundsException"] = "IndexOutOfBoundsException"
+      |    all["StringIndexOutOfBoundsException"] = "IndexOutOfBoundsException"
+      |    all["ArithmeticException"] = "RuntimeException"
+      |    all["ClassCastException"] = "RuntimeException"
+      |    all["NullPointerException"] = "RuntimeException"
+      |    all["UnsupportedOperationException"] = "RuntimeException"
+      |    all["ConcurrentModificationException"] = "RuntimeException"
+      |    all["SecurityException"] = "RuntimeException"
+      |    all["UncheckedIOException"] = "RuntimeException"
+      |    all["BufferUnderflowException"] = "RuntimeException"
+      |    all["BufferOverflowException"] = "RuntimeException"
+      |    all["MatchError"] = "RuntimeException"
+      |    all["FileNotFoundException"] = "IOException"
+      |    all["EOFException"] = "IOException"
+      |    all["SocketException"] = "IOException"
+      |    all["ConnectException"] = "SocketException"
+      |    all["UnknownHostException"] = "IOException"
+      |    all["InterruptedIOException"] = "IOException"
+      |    all["SocketTimeoutException"] = "InterruptedIOException"
+      |    all["MalformedURLException"] = "IOException"
+      |    all["SSLException"] = "IOException"
+      |    all["SSLPeerUnverifiedException"] = "SSLException"
+      |    all["SSLHandshakeException"] = "SSLException"
+      |    all["CharacterCodingException"] = "IOException"
+      |    all["AssertionError"] = "Error"
+      |    all["NotImplementedError"] = "Error"
+      |    all["LinkageError"] = "Error"
+      |    all["ExceptionInInitializerError"] = "LinkageError"
+      |    all["VirtualMachineError"] = "Error"
+      |    all["OutOfMemoryError"] = "VirtualMachineError"
+      |    all["StackOverflowError"] = "VirtualMachineError"
+      |    ga._thrownParents = all
+      |    return all
       |end function
       |
       |' `x.isInstanceOf[T]` and `case x: T` for one of Scala's own: "s" a String (or a Char,
@@ -8238,14 +8914,46 @@ class RokuEmitter(
       |' Boolean, "" anything but null.
       |function RtTypeIs(v as dynamic, kind as string) as boolean
       |    k = _rtKind(v)
-      |    if k = "nil" then return false
+      |    if kind = "0" then return k = "nil"
+      |    if k = "nil" or kind = "?" then return false
       |    if kind = "" then return true
+      |    if kind = "o" then return k <> "s" and k <> "n" and k <> "b"
+      |    if kind = "a" then return k = "arr"
+      |    if kind = "#" then return k = "n"
+      |    if k = "arr" then return kind = "c"
+      |    if k = "aa" then return _rtObjectIs(v, kind)
       |    if kind = "s" or kind = "b" then return k = kind
       |    if k <> "n" then return false
       |    t = LCase(type(v))
       |    whole = t = "integer" or t = "roint" or t = "rointeger" or t = "longinteger" or t = "rolonginteger"
       |    if kind = "i" then return whole
       |    return not whole
+      |end function
+      |
+      |' What an assoc array stands for, of Scala's own: "m" a Map ("c" a collection), "t" a tuple ("t2" one of two), "p" a
+      |' product (a case class or a tuple), "f" a function, "e" an Either, "y" a Try
+      |function _rtObjectIs(v as object, kind as string) as boolean
+      |    cls = v._cls
+      |    isTuple = cls = invalid and v.DoesExist("_1")
+      |    isFn = _rtKind(v.fn) = "fn"
+      |    if kind = "f" then return isFn
+      |    if kind = "t" then return isTuple
+      |    if Left(kind, 1) = "t"
+      |        n = Val(Mid(kind, 2), 10)
+      |        return isTuple and v.DoesExist("_" + n.ToStr()) and not v.DoesExist("_" + (n + 1).ToStr())
+      |    end if
+      |    if kind = "p"
+      |        if isTuple or v._fields <> invalid then return true
+      |        if v._vt <> invalid and v._vt._fields <> invalid then return true
+      |        return v._enum <> invalid
+      |    end if
+      |    if kind = "e" then return cls = "Left" or cls = "Right"
+      |    if kind = "y" then return cls = "Success" or cls = "Failure"
+      |    if kind = "m" or kind = "c"
+      |        if v.DoesExist("_map") then return true
+      |        return cls = invalid and not isTuple and not isFn and v._vt = invalid and v._isa = invalid
+      |    end if
+      |    return false
       |end function
       |
       |' `x.asInstanceOf[T]` for a class or trait of the program's own: x where it is one (or
@@ -9010,6 +9718,49 @@ class RokuEmitter(
       |    end for
       |    return aa
       |end function
+      |' fabric's filters, each gone through from the leaves up: a value one takes away is an empty list here, and one it
+      |' keeps a list of it, as JSON's null is a value like any other
+      |function _jsonKept(j as dynamic, name as string) as object
+      |    whole = j
+      |    if type(j) = "roAssociativeArray"
+      |        whole = {}
+      |        whole.SetModeCaseSensitive()
+      |        for each k in j
+      |            kept = _jsonKept(j[k], name)
+      |            if kept.count() > 0 then whole[k] = kept[0]
+      |        end for
+      |        if name = "RemoveEmptyFilter" and whole.count() = 0 then return []
+      |    else if type(j) = "roArray"
+      |        whole = []
+      |        for each x in j
+      |            kept = _jsonKept(x, name)
+      |            if kept.count() > 0 then whole.push(kept[0])
+      |        end for
+      |        if name = "RemoveEmptyFilter" and whole.count() = 0 then return []
+      |    else if name = "RemoveNullsFilter"
+      |        if j = invalid then return []
+      |    else if name = "RemoveEmptyStringFilter" and _rtKind(j) = "s"
+      |        if _trim(j) = "" then return []
+      |    end if
+      |    return [whole]
+      |end function
+      |function _jsonFiltered(j as dynamic, filters as object) as object
+      |    kept = [j]
+      |    for each name in filters
+      |        if kept.count() > 0 then kept = _jsonKept(kept[0], name)
+      |    end for
+      |    return kept
+      |end function
+      |function _json_filter(j as dynamic, filters as object) as dynamic
+      |    kept = _jsonFiltered(j, filters)
+      |    if kept.count() = 0 then return invalid
+      |    return kept[0]
+      |end function
+      |function _json_filterOne(j as dynamic, filters as object) as dynamic
+      |    kept = _jsonFiltered(j, filters)
+      |    if kept.count() = 0 then RtThrow({ _cls: "RuntimeException", message: "No results returned for filter: " + filters.Join(", ") })
+      |    return kept[0]
+      |end function
       |' Json.value: an object's fields as a Scala Map; anything else is its own value
       |function _json_value(j as dynamic) as dynamic
       |    if type(j) <> "roAssociativeArray" then return j
@@ -9475,6 +10226,7 @@ class RokuEmitter(
       |function shortArrayOps(a as object) as object : return a : end function
       |function byteArrayOps(a as object) as object : return a : end function
       |function floatArrayOps(a as object) as object : return a : end function
+      |function charArrayOps(a as object) as object : return a : end function
       |' Short and Byte narrowing (toShort, toByte): the low 16 or 8 bits, read as signed
       |function _toShort(n as dynamic) as integer
       |    v = n and &hFFFF
@@ -10561,6 +11313,24 @@ class RokuEmitter(
       |function _tupleAt(t as object, i as integer) as dynamic
       |    return t["_" + (i + 1).ToStr()]
       |end function
+      |' A tuple of a list's items, however many, and a case class of a product's: by its constructor, or its fields alone
+      |function _tupleOf(items as dynamic) as object
+      |    t = {}
+      |    all = _rtItems(items)
+      |    for i = 0 to all.count() - 1
+      |        t["_" + (i + 1).ToStr()] = all[i]
+      |    end for
+      |    return t
+      |end function
+      |function _fromProduct(name as string, slots as object, ctor as dynamic, p as object) as object
+      |    args = _productItems(p)
+      |    if ctor <> invalid then return RtCallArgs(ctor, args)
+      |    o = { _cls: name, _fields: slots }
+      |    for i = 0 to slots.count() - 1
+      |        o[slots[i]] = args[i]
+      |    end for
+      |    return o
+      |end function
       |function _tupleSwap(t as object) as object
       |    return Tuple2(t._2, t._1)
       |end function
@@ -10692,6 +11462,15 @@ class RokuEmitter(
       |function _futureOf(v as dynamic) as object
       |    return _futureFromTry(Success(v))
       |end function
+      |' Ended as f is, unless it has ended by then
+      |function _promiseCompleteWith(p as object, f as object) as object
+      |    _futureOnComplete(f, { fn: _futureEndStep, r: p })
+      |    return p
+      |end function
+      |' f.failed: what f failed with, and a failure where it did not
+      |function _futureFailure(f as object) as object
+      |    return _futureThen(f, invalid, "failed")
+      |end function
       |function _futureFailed(e as dynamic) as object
       |    return _futureFromTry(Failure(e))
       |end function
@@ -10718,7 +11497,13 @@ class RokuEmitter(
       |    later = invalid
       |    good = _tryIsRight(answer)
       |    try
-      |        if good and env.how = "map"
+      |        if env.how = "failed"
+      |            if good
+      |                answer = Failure({ _cls: "NoSuchElementException", message: "Future.failed not completed with a throwable." })
+      |            else
+      |                answer = Success(answer.exception)
+      |            end if
+      |        else if good and env.how = "map"
       |            answer = Success(RtInvoke(env.cl, [answer.value]))
       |        else if good and env.how = "flatMap"
       |            later = RtInvoke(env.cl, [answer.value])

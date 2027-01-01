@@ -8,8 +8,9 @@ import fabric.*
 trait MonacoOptionSet extends Product {
   def raw: Json
 
-  def toJson: Json = Wire.merge(fabric.obj(productElementNames.zip(productIterator).toList.collect {
-    case (name, Some(value)) => name -> MonacoOptionSet.value(value)
+  // (each but `raw` an Option, taken as one: a pattern could not tell one from its value on an Apple device)
+  def toJson: Json = Wire.merge(fabric.obj(productElementNames.zip(productIterator).toList.filter(_._1 != "raw").flatMap { (name, set) =>
+    set.asInstanceOf[Option[Any]].map(value => name -> MonacoOptionSet.value(value))
   }*), raw)
 }
 

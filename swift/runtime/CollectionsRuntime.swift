@@ -16,6 +16,8 @@ func _someOf(_ x: V) -> V {
     default: return x
     }
 }
+/// Whether `x` is a Some for certain, one of what is null: any other is no more than what it holds.
+func rtIsWrapped(_ x: V) -> Bool { if case .vObj(let o) = x { return o.shape == rtNested }; return false }
 /// What an Option that is there holds.
 @inline(__always) func _someValue(_ o: V) -> V {
     if case .vObj(let b) = o { return rtSomeHeld(b, o) }
@@ -523,6 +525,18 @@ func rtTuple(_ items: [V]) -> V {
     for (i, v) in items.enumerated() { o.set(Names.id("_\(i + 1)"), v) }
     return .vObj(o)
 }
+func _tupleOf(_ items: V) -> V { rtTuple(rtItems(items)) }
+/// A case class made of a product's parts (its Mirror's `fromProduct`): by its constructor, or its fields alone.
+func _fromProduct(_ name: V, _ slots: V, _ ctor: V, _ p: V) throws -> V {
+    let parts = rtItems(_productItems(p)), keys = rtItems(slots)
+    if parts.count < keys.count {
+        return try RtThrow(rtException("IndexOutOfBoundsException", "\(parts.count) is out of bounds (min 0, max \(parts.count - 1))"))
+    }
+    if case .vFn(let f) = ctor { return try f.call(parts) }
+    let o = rtObj([Name.n__cls: name, Name.n__fields: slots])
+    for (i, k) in keys.enumerated() { o[rtS(k)] = parts[i] }
+    return o
+}
 func _tupleAt(_ t: V, _ i: V) -> V { t["_\(rtInt(i) + 1)"] }
 func _tupleSwap(_ t: V) -> V { Tuple2(t[Name.n__2], t[Name.n__1]) }
 /// `f.tupled`: a function of several values as one of their tuple.
@@ -673,6 +687,18 @@ func _promiseComplete(_ p: V, _ outcome: V) throws -> V {
 func _futureFromTry(_ outcome: V) throws -> V { try _promiseComplete(Promise_new(), outcome) }
 func _futureOf(_ v: V) throws -> V { try _futureFromTry(Success(v)) }
 func _futureFailed(_ e: V) throws -> V { try _futureFromTry(Failure(e)) }
+/// Ended as `f` is, unless it has ended by then.
+func _promiseCompleteWith(_ p: V, _ f: V) throws -> V {
+    _ = try _futureOnComplete(f, rtClosure({ _, args in try _promiseTry(p, args[V.vInt(0)]) }, rtArr([p])))
+    return p
+}
+/// `f.failed`: what `f` failed with, and a failure where it did not.
+func _futureFailure(_ f: V) throws -> V {
+    try rtFutureThen(f, [], { outcome in
+        rtIsRight(outcome) ? Failure(rtException("NoSuchElementException", "Future.failed not completed with a throwable."))
+            : Success(outcome[Name.n_exception])
+    }, plain: true)
+}
 func _futureForeach(_ f: V, _ cl: V) throws -> V { try _futureOnSuccess(f, cl) }
 func _futureOnComplete(_ f: V, _ cl: V) throws -> V {
     if f[Name.n_done].rtTrue { _ = try RtCall(cl, rtOutcome(f)) }

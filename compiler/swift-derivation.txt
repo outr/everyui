@@ -405,7 +405,7 @@ class SwiftEmitter(
     // A `val` (or case-class param) that overrides a `def` — `override val
 @@ old
 
-    def emitModelCall(recv: Option[Term], sy: Symbol, args: List[Term]): String = {
+    def emitLiveCall(recv: Option[Term], sy: Symbol, args: List[Term]): String = {
       val recvPart: () => String = () => recv match {
         case None                 => "self"
         case Some(r) if isThis(r) => "self"
@@ -414,7 +414,7 @@ class SwiftEmitter(
       val all = emitOrdered(recvPart :: argParts(args, sy)).filter(_ != dropArg)
 @@ new
 
-    def emitModelCall(recv: Option[Term], sy: Symbol, args: List[Term]): String = {
+    def emitLiveCall(recv: Option[Term], sy: Symbol, args: List[Term]): String = {
       val recvPart: () => String = () => recv match {
         case None                 => "this"
         case Some(r) if isThis(r) => "this"
@@ -502,7 +502,7 @@ class SwiftEmitter(
         var ref = "self"
         var guard = 0
         while (c.exists && !(c == target || c.typeRef.baseClasses.contains(target)) && anonOuter.contains(c) && guard < 16) {
-          ref = ref + ".__outer"
+          ref = ref + "." + outerKey(c)
           c = anonOuter(c)
           guard += 1
         }
@@ -520,7 +520,7 @@ class SwiftEmitter(
         var ref = "this"
         var guard = 0
         while (c.exists && !(c == target || c.typeRef.baseClasses.contains(target)) && anonOuter.contains(c) && guard < 16) {
-          ref = field(ref, "__outer")
+          ref = field(ref, outerKey(c))
           c = anonOuter(c)
           guard += 1
         }
@@ -535,7 +535,7 @@ class SwiftEmitter(
         if (anonCaptures.get(c).exists(_.contains(sy))) found = Some(s"$ref.__fv_${brSafe(sy.name)}")
         else anonOuter.get(c) match {
           case Some(o) =>
-            ref = ref + ".__outer"
+            ref = ref + "." + outerKey(c)
             c = o
           case None => c = Symbol.noSymbol
         }
@@ -550,7 +550,7 @@ class SwiftEmitter(
         if (anonCaptures.get(c).exists(_.contains(sy))) found = Some(field(ref, "__fv_" + brSafe(sy.name)))
         else anonOuter.get(c) match {
           case Some(o) =>
-            ref = field(ref, "__outer")
+            ref = field(ref, outerKey(c))
             c = o
           case None => c = Symbol.noSymbol
         }
@@ -739,7 +739,7 @@ class SwiftEmitter(
     def moduleAccessor(mc: Symbol): String =
       if (mc.flags.is(Flags.Case) && !(currentClass.exists && modelModules.contains(currentClass)))
         s"ga.__mod_${typeName(mc)}"
-      else s"${typeName(mc)}__module()"
+      else s"${typeName(mc)}__module(${instanceObjects.get(mc).map(thisRef).getOrElse("")})"
 
     def emitApply(t: Term): String = {
 @@ new
@@ -747,7 +747,7 @@ class SwiftEmitter(
     def moduleAccessor(mc: Symbol): String =
       if (mc.flags.is(Flags.Case) && !(currentClass.exists && modelModules.contains(currentClass)))
         field("ga", "__mod_" + typeName(mc))
-      else s"${typeName(mc)}__module()"
+      else s"${typeName(mc)}__module(${instanceObjects.get(mc).map(thisRef).getOrElse("")})"
 
     def emitApply(t: Term): String = {
 @@ old
@@ -1272,7 +1272,9 @@ class SwiftEmitter(
         case Select(q, "mkString") if isCollType(q) => s"_mkString(${emitTerm(q)}, ${brStr("")})"
         case Select(q, "toIntOption" | "toLongOption") if isStringLike(q.tpe) => s"_strToIntOpt(${emitTerm(q)})"
         case Select(q, "toDoubleOption" | "toFloatOption") if isStringLike(q.tpe) => s"_strToDoubleOpt(${emitTerm(q)})"
+        case Select(q, "toDouble" | "toFloat") if isStringLike(q.tpe) => s"_strToDouble(${emitTerm(q)})"
         case Select(q, "toDouble" | "toFloat") => s"rtToDbl(${emitTerm(q)})"
+        case Select(q, "toInt" | "toLong") if isStringLike(q.tpe) => s"_strToInt(${emitTerm(q)})"
         case Select(q, "toInt" | "toLong")     => s"rtToInt(${emitTerm(q)})"
         case Select(q, "tail") if isCollType(q) => s"_drop(${emitTerm(q)}, ${vInt(1)})"
         case TypeApply(Select(q, "isInstanceOf"), List(t)) => typeTest(t.tpe, emitTerm(q))
@@ -1662,6 +1664,7 @@ class SwiftEmitter(
 
     def emitMatchStat(scrut: Term, cases: List[CaseDef], sk: String): String = {
       val mv = s"_mt${matchCounter}"; matchCounter += 1
+      subjTypes(mv) = scrut.tpe
       val head = withStatement(s"  $mv = ${emitTerm(scrut)}")
       (head :: emitCasesOn(mv, cases, sk, s"    RtThrow(MatchError_new($mv))")).mkString("\n")
     }
@@ -1684,6 +1687,7 @@ class SwiftEmitter(
 
     def emitMatchStat(scrut: Term, cases: List[CaseDef], sk: String): String = {
       val mv = s"_mt${matchCounter}"; matchCounter += 1
+      subjTypes(mv) = scrut.tpe
       val head = withStatement(s"  $mv = try ${emitTerm(scrut)}")
       (head :: emitCasesOn(mv, cases, sk, s"    _ = try RtThrow(MatchError_new($mv))")).mkString("\n")
     }
@@ -2112,11 +2116,16 @@ class SwiftEmitter(
       // (a local object is made as a local class is, where its lazy val is first read: see isNamedLocalClass)
       if (sym.flags.is(Flags.Module) && !isNamedLocalClass(sym)) {
         val key = brStr("__mod_" + cn)
-        sb.append(s"function ${cn}__module() as object\n")
-        sb.append("  ga = GetGlobalAA()\n")
-        sb.append(s"  self = ga[$key]\n")
+        // (an instance's own is kept in the instance, which it is given)
+        val own = instanceObjects.contains(sym)
+        val kept = if (own) "__outer" else "ga"
+        sb.append(s"function ${cn}__module(${if (own) "__outer as object" else ""}) as object\n")
+        if (!own) sb.append("  ga = GetGlobalAA()\n")
+        sb.append(s"  self = $kept[$key]\n")
         sb.append("  if self <> invalid then return self\n")
         sb.append("  self = {}\n")
+        if (own) sb.append("  self.__outer = __outer\n")
+        parentOuters(sym).foreach((key, outer) => sb.append(s"  self.$key = $outer\n"))
         sb.append(s"  self._cls = ${brStr(clsTag(sym))}\n")
         { val tag = isaTag(sym); if (tag.nonEmpty) sb.append(s"  self._isa = ${brStr(tag)}\n") }
         sb.append(s"  self._name = ${brStr(sym.name.stripSuffix("$"))}\n")   // the Scala name, for toString
@@ -2126,7 +2135,7 @@ class SwiftEmitter(
         // its slots are its own, and it is its own table (`_vt`), as there is only the one of it
         vtableFor(sym).foreach { case (slot, impl) => sb.append(s"  self.$slot = $impl\n") }
         if (vtableFor(sym).nonEmpty) sb.append("  self._vt = self\n")
-        sb.append(s"  ga[$key] = self\n")
+        sb.append(s"  $kept[$key] = self\n")
         sb.append(s"  ${cn}__init(self)\n")
         initGuards(sym).foreach(g => sb.append(s"  self.Delete($g)\n"))
         sb.append("  return self\nend function\n\n")
@@ -2140,6 +2149,7 @@ class SwiftEmitter(
         // (its `_isa` is in its table, where it has one)
         { val tag = isaTag(sym); if (tag.nonEmpty && vtableFor(sym).isEmpty) sb.append(s"  self._isa = ${brStr(tag)}\n") }
         extraParams.foreach(ep => sb.append(s"  self.$ep = $ep\n"))
+        parentOuters(sym).foreach((key, outer) => sb.append(s"  self.$key = $outer\n"))
         // a class case of an enum, its ordinal (`isEnumOrdinal`)
         ordinalField(sym).foreach(o => sb.append(s"  self.ordinal = $o\n"))
         // a case class's fields, by name (the runtime compares and prints it by them): its table's list, where it has one
@@ -2222,17 +2232,22 @@ class SwiftEmitter(
       // (a local object is made as a local class is, where its lazy val is first read: see isNamedLocalClass)
       if (sym.flags.is(Flags.Module) && !isNamedLocalClass(sym)) {
         val key = swStr("__mod_" + cn)
-        sb.append(s"func ${cn}__module() throws -> V {\n")
-        sb.append(s"  existing = ga[$key]\n")
+        // (an instance's own is kept in the instance, which it is given)
+        val own = instanceObjects.contains(sym)
+        val kept = if (own) "__outer" else "ga"
+        sb.append(s"func ${cn}__module(${if (own) "_ __outer: V" else ""}) throws -> V {\n")
+        sb.append(s"  existing = $kept[$key]\n")
         sb.append(s"  if (existing != $NULL).rtTrue { return existing }\n")
         sb.append(s"  let this: V = rtNew(${swStr(clsTag(sym))})\n")
+        if (own) sb.append(s"  ${field("this", "__outer")} = __outer\n")
+        parentOuters(sym).foreach((key, outer) => sb.append(s"  ${field("this", key)} = $outer\n"))
         { val tag = isaTag(sym); if (tag.nonEmpty) sb.append(s"  ${field("this", "_isa")} = ${brStr(tag)}\n") }
         sb.append(s"  ${field("this", "_name")} = ${brStr(sym.name.stripSuffix("$"))}\n")   // the Scala name, for toString
         sym.typeRef.baseClasses.reverse.foreach { bc =>
           shimParents.get(bc.fullName).foreach(shim => sb.append(s"  _ = ${shim}__install(this)\n"))
         }
         vtableFor(sym).foreach { case (slot, impl) => sb.append(s"  ${field("this", slot)} = rtFn($impl)\n") }
-        sb.append(s"  ga[$key] = this\n")
+        sb.append(s"  $kept[$key] = this\n")
         sb.append(s"  _ = try ${cn}__init(this)\n")
         sb.append("  return this\n}\n\n")
       }
@@ -2243,6 +2258,7 @@ class SwiftEmitter(
         sb.append(s"  let this: V = rtNew(${swStr(clsTag(sym))})\n")
         { val tag = isaTag(sym); if (tag.nonEmpty) sb.append(s"  ${field("this", "_isa")} = ${brStr(tag)}\n") }
         extraParams.foreach(ep => sb.append(s"  ${field("this", ep)} = $ep\n"))
+        parentOuters(sym).foreach((key, outer) => sb.append(s"  ${field("this", key)} = $outer\n"))
         ordinalField(sym).foreach(o => sb.append(s"  ${field("this", "ordinal")} = ${vInt(o)}\n"))
         if (sym.flags.is(Flags.Case))
           sb.append(s"  ${field("this", "_fields")} = ${rtArr(sym.caseFields.map(f => brStr(fieldKey(f))))}\n")
@@ -2367,6 +2383,7 @@ class SwiftEmitter(
 @@ old
           val binds = (fvs.map { case (nm, _) => s"  $nm = env.fv_$nm" } :+ s"  ${params.head} = args[0]").mkString("\n")
           val mv = s"_mt${matchCounter}"; matchCounter += 1
+          subjTypes(mv) = scrut.tpe
           val head = withStatement(s"  $mv = ${emitTerm(scrut)}")
           // (`asks`: whether a case takes the argument, and the case itself not run)
           val yes = Literal(BooleanConstant(true))
@@ -2386,6 +2403,7 @@ class SwiftEmitter(
           val binds = (fvs.map { case (nm, _) => s"  $nm = ${field("env", "fv_" + nm)}" } :+
             s"  ${params.head} = args[${vInt(0)}]").mkString("\n")
           val mv = s"_mt${matchCounter}"; matchCounter += 1
+          subjTypes(mv) = scrut.tpe
           val head = withStatement(s"  $mv = try ${emitTerm(scrut)}")
           // (`asks`: whether a case takes the argument, and the case itself not run)
           val yes = Literal(BooleanConstant(true))
@@ -2743,12 +2761,104 @@ object SwiftEmitter {
     val defined = """(?m)^func ([A-Za-z_][A-Za-z0-9_]*)""".r.findAllMatchIn(code).map(_.group(1)).toSet
     val called = calls(bare)
     val missing = called.keys.filterNot(n => defined(n) || SwiftRuntimeNames.all(n) || swiftWords(n)).toList.sorted
+    lazy val written = functions(bare)
     val unbound = missing.map(n => s"unsupported: the Swift runtime has no `$n`, which the emitted Swift calls " +
-      s"${called(n)} time(s)")
+      s"${called(n)} time(s)${callers(written, n)}")
     val left = brightScript.findAllMatchIn(bare).map(_.matched.trim).toList.groupBy(identity).toList.sortBy(_._1)
       .map((b, uses) => s"unsupported: BrightScript left in the Swift: `$b` (${uses.size} time(s))")
-    unbound ++ left
+    unbound ++ unnamed(bare) ++ unheld(code) ++ left
   }
+
+  /** The methods called of an object (`x["draw"](x, …)`, `RtVcall1(x, "draw", …)`) by a name that nothing in the program
+    * gives an object and the runtime none of its own: there is no such method, whatever `x` is. */
+  private def unheld(code: String): List[String] = {
+    val asked = mutable.LinkedHashMap[String, mutable.ListBuffer[String]]()
+    val all = functions(code)
+    all.foreach { (f, _, body) =>
+      slotCalled.findAllMatchIn(body).foreach(m => asked.getOrElseUpdate(m.group(1), mutable.ListBuffer()) += f)
+      slotSent.findAllMatchIn(body).foreach { m =>
+        val (args, _) = SwiftText.parts(body, m.end)
+        args.lift(1).map((a, b) => body.substring(a, b).trim).foreach {
+          case slotName(n) => asked.getOrElseUpdate(n, mutable.ListBuffer()) += f
+          case _ =>
+        }
+      }
+    }
+    val held = slotHeld.findAllMatchIn(code).flatMap(m => List(m.group(1), m.group(2), m.group(3))).filter(_ != null).toSet
+    asked.toList.filterNot((n, _) => held(n) || SwiftRuntimeNames.slots(n) || SwiftRuntimeNames.fixed.contains(n)).sortBy(_._1)
+      .map((n, fs) => s"unsupported: no class has `$n`, which the emitted Swift calls in " + whereabouts(all, fs.toList))
+  }
+  private val slotCalled = """\["([A-Za-z_]\w*)"\]\(""".r
+  private val slotSent = """\bRtVcall\d\(""".r
+  private val slotName = """"([A-Za-z_]\w*)"""".r
+  /** A name given: `x["draw"] = …`, `"draw": …`, `rtSet(x, "draw", …)`. */
+  private val slotHeld = """\["([A-Za-z_]\w*)"\] = |"([A-Za-z_]\w*)": |\brtSet\([^\n]*?, "([A-Za-z_]\w*)", """.r
+
+  /** The functions of the program that call `name`, the first few of them, as a gap with no place in the source says
+    * where it stands: a closure is the function's that makes it. */
+  private def callers(functions: List[(String, String, String)], name: String): String = {
+    val call = ("""(?<![A-Za-z0-9_.\])"#])""" + name + """\(""").r
+    val found = functions.filter((_, _, body) => body.contains(name) && call.findFirstIn(body).isDefined).map(_._1)
+    if (found.isEmpty) "" else ", in " + whereabouts(functions, found)
+  }
+  /** The first few of `found`, functions of the program, a closure as the function that makes it. */
+  private def whereabouts(functions: List[(String, String, String)], found0: List[String]): String = {
+    val makers = mutable.HashMap[String, String]()
+    def maker(of: String, deep: Int): String =
+      if (!of.matches("closure\\d+") || deep > 16) of
+      else makers.getOrElseUpdate(of, functions.collectFirst {
+        case (f, _, body) if f != of && (body.contains(of + ",") || body.contains(of + ")")) => maker(f, deep + 1)
+      }.getOrElse(of))
+    val found = found0.distinct.map(maker(_, 0)).distinct
+    found.take(3).map("`" + _ + "`").mkString(", ") + (if (found.size > 3) s" and ${found.size - 3} more" else "")
+  }
+
+  /** The program's functions: each one's name, its parameters and its body. */
+  private def functions(code: String): List[(String, String, String)] = {
+    val found = mutable.ListBuffer[(String, String, String)]()
+    val head = """^func ([A-Za-z_][A-Za-z0-9_]*)\(([^)]*)\).*$""".r
+    val body = new StringBuilder
+    var open = Option.empty[(String, String)]
+    code.linesIterator.foreach {
+      case head(name, params) => open = Some(name -> params)
+      case "}" =>
+        open.foreach((name, params) => found += ((name, params, body.toString)))
+        open = None
+        body.clear()
+      case line => if (open.nonEmpty) body.append(line).append('\n')
+    }
+    found.toList
+  }
+
+  /** The names read in the program's functions, without a call, that nothing there, in the program or in the runtime
+    * defines: `this` in a function given none, a package (`scala["None"]`), a library's object. */
+  private def unnamed(bare: String): List[String] = {
+    val all = functions(bare)
+    val defined = all.iterator.map(_._1).toSet
+    val places = mutable.LinkedHashMap[String, mutable.ListBuffer[String]]()
+    all.foreach { (f, params, body) =>
+      // what a function gives a name to, wherever in it: its parameters, its locals, a closure's own
+      val own = (parameter.findAllMatchIn(params) ++ bound.findAllMatchIn(body) ++ assigned.findAllMatchIn(body)).map(_.group(1)).toSet ++
+        closed.findAllMatchIn(body).flatMap(_.group(1).split(",")).map(_.trim)
+      val code = comment.replaceAllIn(body, "")
+      names.findAllIn(code).toSet.foreach { n =>
+        if (!own(n) && !defined(n) && !SwiftRuntimeNames.all(n) && !swiftWords(n) && !swiftNames(n) && brightScript.findFirstIn(n).isEmpty)
+          places.getOrElseUpdate(n, mutable.ListBuffer()) += f
+      }
+    }
+    places.toList.sortBy(_._1).map((n, fs) => s"unsupported: nothing defines `$n`, which the emitted Swift names in " +
+      fs.take(3).map("`" + _ + "`").mkString(", ") + (if (fs.size > 3) s" and ${fs.size - 3} more" else ""))
+  }
+  private val parameter = """_ ([A-Za-z_][A-Za-z0-9_]*):""".r
+  private val bound = """\b(?:let|var|for) ([A-Za-z_][A-Za-z0-9_]*)""".r
+  private val assigned = """(?m)^\s*([A-Za-z_][A-Za-z0-9_]*) = """.r
+  private val closed = """\{ ?([A-Za-z_][A-Za-z0-9_]*(?:, ?[A-Za-z_][A-Za-z0-9_]*)*) in\b""".r
+  private val comment = """//[^\n]*""".r
+  /** A name read: not a member of something (`.rtTrue`), a call, or an argument's label. */
+  private val names = """(?<![A-Za-z0-9_.])[A-Za-z_][A-Za-z0-9_]*+(?![(:])""".r
+  /** Swift's own words and types that stand without a call, and those the emitter's last passes leave. */
+  private val swiftNames: Set[String] = Set("true", "false", "nil", "do", "defer", "as", "is", "throws", "any", "where", "break",
+    "continue", "default", "inout", "Int", "Double", "Bool", "String", "Any", "Void", "Error", "Unmanaged", "error", "_")
 
   /** How much of the program one file holds before the next begins (`App.swift`, `App2.swift`, …): swiftc
     * type-checks a file in one job, so a large program in one file takes one core for many minutes, and in parts of

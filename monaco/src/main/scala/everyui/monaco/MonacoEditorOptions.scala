@@ -113,11 +113,9 @@ case class MonacoEditorOptions(
   /** These options with `other`'s set over them: layered defaults and overrides. Nested sets are replaced whole; `raw`
     * is merged. */
   def mergedWith(other: MonacoEditorOptions): MonacoEditorOptions = {
-    val merged = productIterator.zip(other.productIterator).map {
-      case (mine: Option[?], theirs: Option[?]) => theirs.orElse(mine)
-      case (mine: Json, theirs: Json) => Wire.merge(mine, theirs)
-      case (_, theirs) => theirs
-    }.toArray
+    val merged = productIterator.zip(other.productIterator).map((mine, theirs) => if (theirs == None) mine else theirs).toArray
     summon[scala.deriving.Mirror.ProductOf[MonacoEditorOptions]].fromProduct(Tuple.fromArray(merged.asInstanceOf[Array[Object]]))
+      // (by its name, as the one that is no Option)
+      .copy(raw = Wire.merge(raw, other.raw))
   }
 }

@@ -1024,7 +1024,7 @@ class DataTable(initialColumns: Vector[DataColumn] = Vector.empty, initialCells:
     val every = if (whole) (0 until n).toSet else Set.empty[Int]
     val old = slots
     slots = if (!drawsAll) Vector.empty
-      else content.indices.toVector.map(i => old.lift(i).flatten.filter(r => r.sized == every && r.takes(content(i))))
+      else content.indices.toVector.map(i => old.lift(i).flatten.filter(r => r.probed == every && r.takes(content(i))))
     val kept = slots.flatten.toSet
     old.flatten.filterNot(kept.contains).foreach(_.dispose())
     letGo(samples.flatMap(s => Vector(s._2, s._3)))
