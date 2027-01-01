@@ -1,7 +1,7 @@
 package everyui.render
 
 /** What the web bundle runs in when it is an installed app rather than a page (`AppHosts.current`), where that differs
-  * from a browser: a TV's web runtime (LG's webOS: `WebOSTv`; Samsung's Tizen next), or a native shell's web view
+  * from a browser: a TV's web runtime (LG's webOS: `WebOSTv`; Vizio's: `VizioTv`; Samsung's Tizen next), or a native shell's web view
   * talking to the page over a bridge (Amazon's Vega OS, whose React Native shell posts messages to the page and hears
   * `ReactNativeWebView.postMessage`). Each says what it is, gives its remote's keys, leaves the app its own way, and
   * says what the app was launched with and each launch while it runs; the web backend asks it rather than the
@@ -19,6 +19,8 @@ trait AppHost {
   /** The web's name for a key the page's own `keydown` gives as `keyCode`, where the engine's `key` cannot be relied
     * on. */
   def keyName(keyCode: Int): Option[String]
+  /** The same, knowing what the engine itself names it (`named`): by its code alone by default. */
+  def keyName(keyCode: Int, named: String): Option[String] = keyName(keyCode)
 
   /** Whether `keyCode` only says the remote's pointer showed (true) or hid (false), and is no key of the app's. */
   def pointerKey(keyCode: Int): Option[Boolean]
@@ -41,6 +43,10 @@ trait AppHost {
 
   /** Close the app outright (`Platform.quit`). */
   def quit(): Unit
+
+  /** Where in the app it starts: "/" for an app packaged with its pages, the default; a page on a server, opened by its
+    * address (Vizio's), starts where that says. The path is the app's own from then on, with no address bar. */
+  def startPath: String = "/"
 
   /** What the app was launched with. */
   def launchParams(): Map[String, String]
@@ -66,6 +72,18 @@ trait AppHost {
   /** What the device says it shows or plays beyond its engine's answers (`Platform.decodes`): "hdr10", "hlg",
     * "dolbyvision", "atmos", "uhd". None where it does not say, the default. */
   def display(feature: String): Option[Boolean] = None
+
+  /** Whether the system tells its caption switch (`everyui.text.Captions`), what it says now (None until it has), and each
+    * change of it heard, until the function it answers is called. Not by default. */
+  def followsCaptions: Boolean = false
+  def captions: Option[everyui.text.CaptionPreference] = None
+  def hearCaptions(changed: () => Unit): () => Unit = () => ()
+
+  /** Whether the system's text to speech is on and says only what the app tells it, as a Roku's Audio Guide: what has the
+    * focus as it lands, and what is announced. Not by default: a screen reader reads the page. */
+  def speaks: Boolean = false
+  /** `words` said, cutting short what is being said where `cut`. */
+  def speak(words: String, cut: Boolean): Unit = ()
 
   /** Whether a video plays an HLS stream with the system's own player rather than hls.js, where both could. */
   def nativeHls: Boolean

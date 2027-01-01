@@ -845,9 +845,26 @@ class VirtualList[T](val items: Var[Vector[T]], val keyOf: T => String, val labe
     }
   }
   cursor @= "default"
-  event.pointer.wheel.attach { e =>
+  event.pointer.wheel.attach(wheeled)
+  private def wheeled(e: PointerEvent): Unit = {
     stopFling()
     scrollBy(e.y * wheelSped(e))
+  }
+  /** The rows scrolled from `over` as well, which is drawn over them and is not in the list (a button in a corner, a header
+    * across the top, which what holds the list puts beside it): the wheel turned over it scrolls them, where it went
+    * nowhere, since a turn goes from what is under the pointer to what that is in; and so does a finger's drag that
+    * begins on it. What in it hears a wheel itself and consumes the turn keeps it. Once for each. */
+  def scrollsFrom(over: Component): Unit = {
+    // (taken here: one of these in another is not to scroll them twice, nor the page the list is in with them)
+    over.event.pointer.wheel.attach { e =>
+      wheeled(e)
+      e.consume()
+    }
+    over.node.setTouchScrolls(true)
+    over.event.pointer.down.attach(e => if (e.finger && e.button == PointerEvent.PrimaryButton && !touched) {
+      stopFling()
+      fingerScroll(e.x, e.y)
+    })
   }
   // a finger drags the rows along, one for one, each move from the last (so rows put in above while it drags, an
   // earlier page of a chat, do not move what is under it), and a flick carries on once it lifts, slowing as a phone's

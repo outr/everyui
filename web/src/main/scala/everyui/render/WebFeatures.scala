@@ -117,6 +117,9 @@ object WebFeatures {
       }
     }
   }
+  /** All of them, by name; the first of a name given twice. */
+  def queries: Map[String, String] = dom.window.location.search.stripPrefix("?").split('&').filter(_.nonEmpty).reverse
+    .map(_.split("=", 2)).map(p => decoded(p(0)) -> (if (p.length > 1) decoded(p(1)) else "")).toMap
   private def decoded(s: String): String =
     try js.URIUtils.decodeURIComponent(s.replace('+', ' ')) catch { case _: Throwable => s }
 

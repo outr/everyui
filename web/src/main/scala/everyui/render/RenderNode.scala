@@ -1375,10 +1375,26 @@ class RenderNode(val el: html.Element) {
 
   def mediaTracks(): List[everyui.component.MediaTrack] = if (media.nonEmpty) webMedia.tracks else Nil
   def selectMediaTrack(kind: String, id: String): Unit = if (media.nonEmpty) webMedia.select(kind, id)
-  // no device setting to follow here: the device's is none
-  def setMediaText(choice: everyui.component.TextChoice): Unit =
-    if (media.nonEmpty)
-      webMedia.select(everyui.component.MediaTrack.Text, everyui.component.TextChoice.asTrack(choice).getOrElse(""))
+  // a browser has no device setting to follow (`Captions`): the device's is none
+  def setMediaText(choice: everyui.component.TextChoice): Unit = if (media.nonEmpty) {
+    if (CaptionAccess.supported()) {
+      textChoice = choice
+      if (captionWatch.isEmpty) captionWatch = Some(CaptionAccess.listen(() => showCaptions()))
+      // (the tracks are known only once the stream has opened, and more may come by the time it plays)
+      if (!captionsAsked) {
+        captionsAsked = true
+        List("loadedmetadata", "playing").foreach(el.addEventListener(_, (_: dom.Event) => if (captionWatch.nonEmpty) showCaptions()))
+      }
+      showCaptions()
+    }
+    else webMedia.select(everyui.component.MediaTrack.Text, everyui.component.TextChoice.asTrack(choice).getOrElse(""))
+  }
+  // on a TV that tells its caption switch: the track the app chose, or none, or until it chooses the device's
+  private var textChoice: everyui.component.TextChoice = everyui.component.TextChoice.TextFromDevice
+  private var captionWatch: Option[() => Unit] = None
+  private var captionsAsked = false
+  private def showCaptions(): Unit = webMedia.select(everyui.component.MediaTrack.Text,
+    everyui.text.Captions.choose(textChoice, CaptionAccess.device(), webMedia.tracks).getOrElse(""))
   def setMediaCover(cover: Boolean): Unit = el.style.setProperty("object-fit", if (cover) "cover" else "contain")
   def setMediaDirect(direct: Boolean): Unit = ()
   // an effect (AudioPlayer.effect) plays here as any sound does, mixed with the rest
@@ -1395,7 +1411,11 @@ class RenderNode(val el: html.Element) {
     el.addEventListener("ended", (_: dom.Event) => webMedia.ended(f))
     webMedia.listen(f)
   }
-  def releaseMedia(): Unit = setMediaSource("")
+  def releaseMedia(): Unit = {
+    captionWatch.foreach(stop => stop())
+    captionWatch = None
+    setMediaSource("")
+  }
 
   /** The picture in one colour, its transparency kept: the box painted the colour through the picture as a mask, and
     * the picture itself drawn out of sight. */
@@ -1501,8 +1521,10 @@ class RenderNode(val el: html.Element) {
     }
 
   /** What a reader that reads no tree of its own is told as the focus lands here (`everyui.access.Spoken`): nothing
-    * here, where the reader reads the platform's own tree (`accessibleFocus`). */
-  def readerFocus(describer: () => String, spoken: () => String): Unit = ()
+    * here, where the reader reads the platform's own tree (`accessibleFocus`), but on a TV whose text to speech says only
+    * what it is told (`AppHost.speaks`). */
+  def readerFocus(describer: () => String, spoken: () => String): Unit =
+    AppHosts.current.filter(_.speaks).foreach(_.speak(spoken(), cut = true))
   def accessibleFocus(click: () => Unit, name: () => String): Unit = RenderNode.afterKey(() => {
     val active = dom.document.activeElement
     // (what held it for the app until now, inside this one it may be, a tab's close button: let go of here, so the
@@ -2410,7 +2432,10 @@ object RenderNode {
     val plain = if (e.metaKey && e.altKey) WebKeys.plain(e) else ""
     if (plain.nonEmpty) plain
     // a TV's remote by its key code (its Back is 461), where the engine's `key` is not to be relied on
-    else AppHosts.current.flatMap(_.keyName(e.keyCode)).getOrElse(WebFeatures.key(e))
+    else {
+      val named = WebFeatures.key(e)
+      AppHosts.current.flatMap(_.keyName(e.keyCode, named)).getOrElse(named)
+    }
   }
 
   /** Whether `e` is a key the page's focused field types or edits with (a character, Backspace, Delete, the caret's
@@ -3184,6 +3209,7 @@ object Platform {
     * region beside the polite one. */
   def alert(words: String): Unit = speak("everyui-alert", "assertive", "alert", words)
   private def speak(id: String, live: String, role: String, words: String): Unit = {
+    AppHosts.current.foreach(_.speak(words, cut = live == "assertive"))
     val region = Option(dom.document.getElementById(id)).getOrElse {
       val made = dom.document.createElement("div").asInstanceOf[html.Element]
       made.id = id
@@ -3358,7 +3384,7 @@ object Platform {
   /** The path after the browser's back or forward: never on a TV, whose screens go back by themselves. */
   def onPath(f: String => Unit): Unit =
     if (tvPath.isEmpty) dom.window.addEventListener("popstate", (_: dom.Event) => f(path()))
-  private var tvPath: Option[String] = AppHosts.current.map(_ => "/")
+  private var tvPath: Option[String] = AppHosts.current.map(_.startPath)
 
   /** Run `f` after the current event: one thread, but the same order as every other backend. */
   /** Back is the browser's own, so the address bar and its back button stay in step (the screen manager hears the

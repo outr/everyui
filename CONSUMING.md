@@ -3197,6 +3197,11 @@ On the web a `ScrollContainer` is scrolled by the browser, at its own pace, and 
 wheel's both in pixels and does not say which, so every turn there goes at `wheelSpeed`. A Roku and an Apple TV have no
 wheel. A box of lines (`TextArea`) scrolls its words at the platform's own pace before the page.
 
+What you draw over a list's rows beside it, rather than in it (a button in a corner, a bar across the top), takes the
+wheel turned over it, which then goes nowhere. `list.scrollsFrom(button)` has it scroll the rows, and a finger's drag that
+begins there too. A `Transcript` does so for all it draws over its rows itself: the buttons beside a message, the turn
+header, the spinner and "Jump to latest" (since 0.2.6).
+
 ### A scroll bar for a component that scrolls itself (`ScrollBar`)
 
 `everyui.component.ScrollBar` is the thin bar a ScrollContainer draws on Qt and JavaFX, a rail's
@@ -13155,6 +13160,49 @@ Platform.onLaunch(params => params.get("open").foreach(path => App.openLink(path
   app is not running it starts as ever, and `launchArg` reads them. Not with `Relaunch.Separate` or `Independent`, whose
   launches are handed to nobody.
 - **Web, Apple TV**: nothing launches a running app again, so it is never called.
+
+### Vizio TVs (`VizioTv`, `VizioFacts`, 0.2.6)
+
+A Vizio (Vizio OS, SmartCast before it) runs the web build too, but nothing is packaged or installed: the app is a page
+on its own server, and Vizio is given its address. The web backend is on a Vizio where the user agent says so, or where
+the address does, on a page that lets it:
+
+```html
+<meta name="everyui-hosts" content="vizio">
+```
+
+The address given to Vizio is then `https://tv.example.com/?host=vizio`. The word is kept for the session, so the page
+opened again without it is still a Vizio's, and it is no part of `Platform.path()`. Without the meta tag the word in an
+address, which anyone can write, changes nothing.
+
+**Nobody here has seen it on a Vizio.** Vizio's documents are for its partners; this is written from public guides and
+checked against a stand-in for Vizio's library. What a TV may answer otherwise is each in one place in `VizioFacts`:
+the user agent's words (`agents`), the remote's key codes (`keys`), what the caption handler is handed (`captionsOn`).
+Each thing not understood is logged once, by its value, so the first run on a TV says what to put right.
+
+- **What it is**: `Platform.kind` is `PlatformKind.Vizio`; everything the web does it does (`PlatformKinds.browser` is
+  true). `remoteNavigation()` is true: the focus is a remote's, always on something and always drawn. The screen is 540
+  units tall, as on the other TVs. `Platform.osVersion()` and `deviceName()` are "" and "Vizio" until its library has
+  said the version and the model, a moment after the app starts.
+- **Its library** (`window.VIZIO`) is served by the TV itself, at `http://localhost:12345`, and loaded by EveryUI once
+  its events are listened for; the app adds no script. A page with a Content-Security-Policy allows it in `script-src
+  http://localhost:12345`. It is asked for on no computer or phone that an address brought here. It is optional:
+  without it the app runs all the same, and a log line says so.
+- **The remote**: the arrows and OK are the web's. Back is 461, 10009 or 166 (other TVs' codes), or a Backspace while no
+  field is typed in. A key with neither a name nor a place in the table is logged with its code ("Vizio: a key with no
+  name, code 9999"); an app may name it itself, before its first key: `VizioFacts.keys += 9999 -> "MediaPlay"` (in the
+  web edition's own sources).
+- **Back at the root** that nothing in the app answers leaves by the library's `exitApplication()`, else
+  `window.close()`.
+- **Text to speech**: while the TV's is on (`VIZIO_TTS_ENABLED`), what has the focus is said through its library, at once
+  and as it moves, in the words a Roku's or an LG's reader is given (`Spoken`).
+- **Captions**: the TV's own switch is followed by every `VideoView` and by `Captions`, as a phone's or a Roku's is.
+  How the viewer wants them to look is only logged, its form being unknown.
+- **Starting**: `Platform.launchArg(name)` reads the page's address, and `Platform.path()` is the page's own, so the app
+  opens where its address says. Nothing is known of an app told of a new address while it runs.
+- **Video**: HLS plays through hls.js, as in a browser. It opens no other app (`Apps.launches` is false).
+
+`webcheck/vizioCheck` opens the example's `demo=tv` as a Vizio in a headless Chrome, with the stand-in library.
 
 ### What a launch may say (0.1.126)
 

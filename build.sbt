@@ -706,7 +706,7 @@ lazy val desktop = (project in file("desktop"))
     // screen lets a field go (SystemKeyboard) and its units (TvUnits), a key named by its code where the engine names
     // none (KeyCodes), and whether its engine is a slow one (TvEngine), plain Scala too
     Test / unmanagedSources ++= Seq("WebOSFacts.scala", "WebOSApps.scala", "LaunchParams.scala", "SystemKeyboard.scala", "TvUnits.scala",
-      "KeyCodes.scala", "TvEngine.scala", "HostUrls.scala", "AppHost.scala")
+      "KeyCodes.scala", "TvEngine.scala", "HostUrls.scala", "AppHost.scala", "VizioFacts.scala")
       .map(n => (file("web") / "src" / "main" / "scala" / "everyui" / "render" / n).getAbsoluteFile),
     // and Qt's AES-GCM, plain Scala, checked here against the known answers and the JDK's (AesGcmSpec, AesGcmJceSpec)
     Test / unmanagedSources += (networkBackend("qt") / "everyui" / "secure" / "AesGcm.scala").getAbsoluteFile,
@@ -1339,6 +1339,7 @@ lazy val tvosPublished = (project in file("published/tvos"))
   * enforced, each demo held to break nothing; then as it was, with strict report-only, its breaches held to reach
   * PolicyViolations. */
 @transient val strictCheck = taskKey[Unit]("Load the example's demos in a headless Chrome under the strict Content-Security-Policy, enforced and then report-only, failing on any breach")
+@transient val vizioCheck = taskKey[Unit]("The example app as a Vizio TV runs it, with a stand-in for its library, in a headless Chrome")
 
 lazy val webcheck = (project in file("webcheck"))
   .dependsOn(reactive)
@@ -1391,6 +1392,17 @@ lazy val webcheck = (project in file("webcheck"))
         plain.getAbsolutePath)
       if (scala.sys.process.Process(command, root).! != 0)
         sys.error("a demo broke the strict policy, or what it would break did not reach PolicyViolations")
+    },
+    vizioCheck := Def.uncached {
+      val root = (ThisBuild / baseDirectory).value
+      val page = root / "web" / "out-js"
+      if (!(page / "main.js").isFile)
+        sys.error("vizioCheck: no example build in web/out-js: build it first (tools/check.sh's web_build)")
+      val conv = fileConverter.value
+      val cp = (Runtime / fullClasspath).value.map(e => conv.toPath(e.data).toAbsolutePath.toString)
+      val command = Seq(sys.props("java.home") + "/bin/java") ++ forkedJvm ++ Seq("-cp",
+        cp.mkString(java.io.File.pathSeparator), "everyui.webcheck.VizioCheck", page.getAbsolutePath)
+      if (scala.sys.process.Process(command, root).! != 0) sys.error("the example as a Vizio TV runs it")
     },
     webcheckClasspath := {
       val conv = fileConverter.value

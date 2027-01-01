@@ -360,6 +360,9 @@ class Transcript(val entries: Var[Vector[ChatEntry]],
   size.width @= 400.0
   size.height @= 400.0
   children ++= List(list, header, spinner, jump)
+  // what is drawn over the rows scrolls them: a wheel turned with the pointer on the buttons beside a message, or on any of
+  // these, went nowhere, and so did a finger's drag that began there
+  List(header, spinner, jump).foreach(list.scrollsFrom)
 
   // ---- what shows ----
 
@@ -1113,6 +1116,7 @@ class Transcript(val entries: Var[Vector[ChatEntry]],
         () => pressedBar = true)
       // over the rows, under the spinner and "Jump to latest"
       children @= children().flatMap(c => if (c eq list) List(c, made) else List(c))
+      list.scrollsFrom(made)
       bar = Some(made)
       follow(window.root.event.pointer.down, (e: everyui.event.PointerEvent) => {
         val on = made.showing() && e.x >= made.absoluteLeft && e.x < made.absoluteLeft + made.size.width() &&
@@ -1354,6 +1358,7 @@ class Transcript(val entries: Var[Vector[ChatEntry]],
       // in the header's place: what was drawn, else EveryUI's own (at the corner of what holds it, where it is in it)
       val drawn = turnDrawn.map(_._2).getOrElse(header)
       if (!(drawn eq header)) {
+        list.scrollsFrom(drawn)
         children -= header
         header.position.left @= 0.0
         header.position.top @= 0.0
