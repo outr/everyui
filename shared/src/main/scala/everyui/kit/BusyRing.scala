@@ -10,7 +10,7 @@ import reactify.*
 /** A ring in the theme's accent around something round `around` across (an avatar), a little out from its edge, while
   * `on`: somebody at work. Half of it is lit and turns once a second over the rest, faint; the platform runs the turn
   * (`Component.motion`), so it asks the app for no frames, and stops it the moment `on` goes false or the ring is out of
-  * sight. Where people ask for less motion (`ReduceMotion`), and on a Roku or an Apple TV, which cannot turn what is
+  * sight. Where people ask for less motion (`ReduceMotion`), and on a Roku, which cannot turn what is
   * cut to half of itself, the whole ring is lit and stands still.
   *
   * It places itself in the box of what it goes around (its parent), centred on it, so it sits outside that box by
@@ -68,9 +68,9 @@ object BusyRing {
   def stroke(around: Double): Double = math.max(2.0, math.round(around / 16.0).toDouble)
   def outset(around: Double): Double = stroke(around) * 2.0
 
-  /** Whether the platform can turn the lit half: a Roku clips only upright, and an Apple TV runs no motion yet. */
+  /** Whether the platform can turn the lit half: not a Roku, which clips only upright. */
   def turns: Boolean =
-    Platform.kind != PlatformKind.Roku && Platform.kind != PlatformKind.TvOS && Platform.kind != PlatformKind.IOS
+    Platform.kind != PlatformKind.Roku
 
   /** Once round a second. */
   val turn: List[Track] = List(Track(Track.Rotation, 1.0, List(Keyframe(0.0, 0.0), Keyframe(1.0, 2.0 * math.Pi))))

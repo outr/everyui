@@ -16,8 +16,8 @@ import reactify.*
   *   lanes.figures := row.item().map(commit => graph(commit, Theme.accent())).getOrElse(Nil)
   * }}}
   *
-  * The web draws it as inline SVG, the desktop as JavaFX shapes, Android on a canvas of its own. A Roku and an Apple TV
-  * draw no paths: they show what rectangles can (`Block.of`: straight strokes across or down, filled rectangles). */
+  * The web draws it as inline SVG, the desktop as JavaFX shapes, Android on a canvas of its own and an
+  * Apple device as shape layers. A Roku draws no paths: it shows what rectangles can (`Block.of`: straight strokes across or down, filled rectangles). */
 class Drawing extends Component(Nodes.drawing()) {
   override def kind: String = "Drawing"
 

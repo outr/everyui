@@ -319,6 +319,12 @@ RX PASS text.array.equal = truefalse
 RX PASS emit.naming.imported = [sold][a]1[sold][b]2
 RX PASS emit.naming.bounds = hammer 2,rope 3
 RX PASS emit.naming.pattern = 44
+RX PASS emit.naming.both = b51lazykind2153|1kind96
+RX PASS emit.naming.both.plain = s51153|16
+RX PASS emit.naming.both.model = p1147[p]pp3
+RX PASS emit.naming.skipped = a18false17|b20false15|c13false30|e13false2|ff-z/a15false17|b20false15|d13false30|e13false4|fff-z
+RX PASS emit.naming.emptylast = abytruecdztruee^ff2g:h
+RX PASS emit.naming.flatten = ab,none,none,cdtrue-/none,none,none,cdtrue-
 RX PASS emit.naming.lazy = ab-2,none,c-1
 RX PASS emit.isa.app.class = 100000000000
 RX PASS emit.isa.lib.class = 110010000000
@@ -342,4 +348,4 @@ RX PASS emit.modassign.int = 6
 RX PASS emit.modassign.nested = 18
 RX PASS emit.modassign.companion = w,z
 RX PASS emit.modassign.model = boot,r,s,r,s
-RX DONE 344/344
+RX DONE 350/350

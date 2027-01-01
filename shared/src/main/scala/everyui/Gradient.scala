@@ -2,8 +2,7 @@ package everyui
 
 /** A linear gradient: `angle` degrees as CSS has it (0 runs bottom to top, 90 left to right), through its `stops`; or,
   * given a `radial` shape, a radial one, its first stop at the centre and its last on the circle (`Gradient.radial`).
-  * The web, the desktop and Android draw both; a backend that draws none (a Roku, an Apple TV) fills with the first
-  * stop. */
+  * Every platform draws both but a Roku, which draws none and fills with the first stop. */
 case class Gradient(angle: Double, stops: List[GradientStop], radial: Option[RadialShape] = None) {
   /** As the seam takes it: `"#rrggbbaa at,#rrggbbaa at"`. */
   def encoded: String = stops.map(s => s.color.toHexAlpha + " " + s.at.toString).mkString(",")

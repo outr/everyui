@@ -108,7 +108,7 @@ class GraphView[N, E](val nodes: Var[Vector[N]], val edges: Var[Vector[E]], val 
   val nodeGap: Var[Double] = own(Var(20.0))
   /** Whether the nodes glide to their places when the graph is laid out again (up to 300 of them). */
   val glides: Var[Boolean] = own(Var(true))
-  /** Whether edges are curves, or lines across and down (what a Roku or an Apple TV draws, which draw no curves). */
+  /** Whether edges are curves, or lines across and down (what a Roku draws, which draws no curves). */
   val curved: Var[Boolean] = own(Var(GraphView.curves))
   /** How wide a node is on the screen, in pixels, before it is a box of its own with its words; narrower, it is an
     * outline among its layer's in one drawing. */
@@ -760,9 +760,9 @@ object GraphView {
     k
   }
 
-  /** Whether edges are drawn as curves here: everywhere but a Roku and an Apple TV, which draw only rectangles. */
+  /** Whether edges are drawn as curves here: everywhere but a Roku, which draws only rectangles. */
   def curves: Boolean =
-    Platform.kind != PlatformKind.Roku && Platform.kind != PlatformKind.TvOS && Platform.kind != PlatformKind.IOS
+    Platform.kind != PlatformKind.Roku
 
   /** How a graph's force layout moves its nodes by default: boxes with words in them, pushed further apart and linked
     * further than dots would be. */

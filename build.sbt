@@ -592,7 +592,7 @@ lazy val tvos = (project in file("tvos"))
       // the example's app icons (tools/make-icons.py)
       AppleApp.assemble(outDir, Seq(swift / "runtime" / "ScalaRuntime.swift",
         swift / "runtime" / "CollectionsRuntime.swift", swift / "runtime" / "MutableRuntime.swift",
-        swift / "runtime" / "UniversalRuntime.swift",
+        swift / "runtime" / "UniversalRuntime.swift", swift / "runtime" / "LooksRuntime.swift",
         swift / "runtime" / "MediaRuntime.swift", swift / "runtime" / "PdfRuntime.swift",
         swift / "runtime" / "PinRuntime.swift", swift / "runtime" / "RelayRuntime.swift",
         swift / "runtime" / "SealRuntime.swift", swift / "runtime" / "NoticeKitRuntime.swift",
@@ -1287,7 +1287,7 @@ lazy val tvosPublished = (project in file("published/tvos"))
     Compile / resourceGenerators += bundled("everyui/swift", root => Seq(root / "swift" / "runtime" / "ScalaRuntime.swift",
       root / "swift" / "runtime" / "CollectionsRuntime.swift",
       root / "swift" / "runtime" / "MutableRuntime.swift",
-      root / "swift" / "runtime" / "UniversalRuntime.swift", root / "swift" / "runtime" / "MediaRuntime.swift",
+      root / "swift" / "runtime" / "UniversalRuntime.swift", root / "swift" / "runtime" / "LooksRuntime.swift", root / "swift" / "runtime" / "MediaRuntime.swift",
       root / "swift" / "runtime" / "PdfRuntime.swift", root / "swift" / "runtime" / "PinRuntime.swift",
       root / "swift" / "runtime" / "RelayRuntime.swift", root / "swift" / "runtime" / "SealRuntime.swift",
       root / "swift" / "runtime" / "NoticeKitRuntime.swift", root / "swift" / "runtime" / "NoticeRuntime.swift",

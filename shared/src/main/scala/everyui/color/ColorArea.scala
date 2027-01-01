@@ -17,7 +17,7 @@ import reactify.*
   * hand the arrows are always the area's (Tab leaves it); on a remote, where the arrows are also how the focus moves,
   * OK starts moving the thumb and OK or Back stops, so the focus can pass over it.
   *
-  * It is drawn with gradients, so a platform that draws none (a Roku, an Apple TV) has no use for it: ColorPicker
+  * It is drawn with gradients, so a platform that draws none (a Roku) has no use for it: ColorPicker
   * shows saturation and value sliders there instead. */
 class ColorArea(hsv: Var[Hsv], width: Double, height: Double) extends Container {
   /** Whether the arrows move the thumb, on a remote: OK turns it on and off. */

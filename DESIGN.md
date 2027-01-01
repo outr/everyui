@@ -4966,6 +4966,12 @@ web; no dialog (`uiEditText`, an Apple TV's way) on a phone.
   it is one (`field`): it is as big as the app makes it, and every field method of the seam goes to it (`uiField*`
   facades); the label functions (words, face, size, colour, italic, letter spacing, alignment and direction, width,
   VoiceOver's label and hint) take a field too, so `InputView`'s styling is unchanged.
+- **How a box looks is one object a view, `Look`** (swift/runtime/LooksRuntime.swift), made as something of it is first
+  set. A setter writes what was asked and says so (`changed`); `apply` runs once in the view's next layout, however many
+  were set, and gives it all to layers that are kept and changed, never made for a call. They ease nothing
+  (`StillLayers`). A view's own ground is under every layer in it, so a solid one is drawn again over the shadows, and
+  over a clear one each shadow has the box cut out of it, as CSS draws it. UIKit cuts a view's shadow with its children,
+  so a view with both gets one view inside it that holds and cuts them (`inner`; a picture's is `face`).
 - **Android's model, not UIKit's.** The field's touches are its own only while it has the keyboard (`focus`), as
   `FieldView`'s are: until then a tap or a drag on it reaches the root's controller and the app (`uiTouch`), so the
   component round it starts editing it (`TextInput`, `TextArea`, DeviceField's stop) and a scroll it is in takes a drag

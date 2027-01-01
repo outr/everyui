@@ -14,8 +14,8 @@ import everyui.font.MaterialIcon
   *   Segment("shapes", "Shapes", Some(SegmentIcon.Path("M12 2 2 22h20Z")))
   * }}}
   *
-  * A Material icon shows wherever fonts do. An SVG shows on the web, the desktop and Android; a Roku and an Apple TV draw
-  * no paths, and there a chip with one shows its words alone. */
+  * A Material icon shows wherever fonts do. An SVG shows everywhere but on a Roku, which
+  * draws no paths: there a chip with one shows its words alone. */
 sealed trait SegmentIcon {
   /** Its view, `points` pixels square, coloured by whoever shows it; None where this platform cannot draw it. */
   def view(points: Double): Option[Component]

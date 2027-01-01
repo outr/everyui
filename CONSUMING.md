@@ -912,7 +912,7 @@ scroll and glide. Under the dim the pointer reaches nothing: a click, a tap, a h
 reaches what is there. The dim is `Theme.backdrop` and the ring `Theme.accent` unless `shade` and `ringColor` are set.
 Change `targets` to move the hole to the next stop without a flicker. Put the note up after the spotlight, so it is
 above the dim. On a Roku the spotlight is a handful of nodes (four bands and a ring), and the hole is square under a
-rounded ring; there and on the Apple TV no corner pieces are made.
+rounded ring; no corner pieces are made there.
 
 NaboTV's stops, the card focused and the light on it:
 
@@ -1153,6 +1153,10 @@ them to the content:
 ```scala
 children ++= List(header, sidebar, content, new SkipLink(content))
 ```
+
+An icon (`MaterialIconView`) is a letter of the icon font, no word, so a screen reader passes over it and it is no part
+of the name of the row or button that holds it. One that means something says so: `semantics @= Semantics(label =
+"Pinned")`, a `tooltip`, an `accessibleDescription`, a click it answers, or the focus it takes.
 
 A component's state reaches a screen reader with it. `disabled` is said as out of use, and `invalid` (a component's
 "Enter an email address", "" while nothing is wrong) as wrong, with why after its description: on the web as
@@ -1906,7 +1910,7 @@ lives while it is hidden; its `tooltip` stays what a screen reader hears (its de
 Qt and JavaFX no plain tip shows while one EveryUI draws is up, not its parts' nor a neighbour's. A tip that is not
 interactive never takes the pointer, which goes on to what is under it (the next of a rail's items); one closes as the
 pointer comes onto another component, leaves for nothing, the window loses the system's focus, or its component is
-hidden or taken apart. On a Roku and an Apple TV, which draw no app's view in a tip, the `tooltip`'s words are drawn
+hidden or taken apart. On a Roku, which draws no app's view in a tip, the `tooltip`'s words are drawn
 in its place (`Tooltip.drawsViews`). `RichTip` is the ready-made layout: a picture (a `MenuPicture`) beside its title,
 icon lines, meters, any component (`extra`: a chart from `everyui.chart`) and a footer, each left out where not
 given, 280 wide (`width`) and within `maxWidth`.
@@ -2032,8 +2036,8 @@ stroked where it has a stroke, by the `fill-rule` and `stroke-width` it has or t
 (attributes or `style`). Anything in `<defs>`, a clip, a mask or a `<title>` is not drawn. A `transform`, `<use>`,
 gradients and `<text>` are not followed, so an icon with them should be flattened to plain paths first; one-colour icon
 sets (simple-icons, Material's SVGs, Lucide) are drawn as they are. Path icons are drawn as vectors on the web (inline
-SVG), the desktop (JavaFX shapes) and Android (a canvas), crisp at any scale. A Roku and an Apple TV draw no paths:
-there a chip with a `Path` or `Url` icon shows its words alone, as one without an icon does.
+SVG), the desktop (JavaFX shapes), Android (a canvas) and Apple devices (shape layers), crisp at any scale. A Roku
+draws no paths: there a chip with a `Path` or `Url` icon shows its words alone, as one without an icon does.
 
 Options travel with the query, as in an IDE's find box: `toggles` (a `PickerToggle` each: Match case, Regex, Whole
 word) are toggle buttons at the field's end, and `extraField` (a `PickerField`: a file mask) is a smaller field under
@@ -2218,7 +2222,7 @@ answer.content := message().text          // may grow token by token while the a
   none where it was given none, never "ansi" for escapes found in it; a `console` block is coloured as a shell's
   unless it holds escapes. The copy button, `MarkdownPlain` and `MarkdownHtml` give its words without the escapes
   (`CodeBlockView.plain`); the HTML is plain text in `<pre><code>`, uncoloured, as the rest of `MarkdownHtml` is. Where
-  the platform draws no ground behind a run (the desktop, a Roku, an Apple TV), a reversed run is drawn unreversed and
+  the platform draws no ground behind a run (the desktop, a Roku), a reversed run is drawn unreversed and
   grounds are left out; the desktop draws no bold in code, as only Roboto Mono's regular is bundled.
   Outside Markdown, `everyui.log.AnsiText` does the same for any text:
   `AnsiText.runs(text, LogTheme.of(Theme.palette()))` gives a `RichText`'s runs (its grounds where the platform draws
@@ -2274,7 +2278,7 @@ answer.content := message().text          // may grow token by token while the a
   code span's, on its wash (none: the words' around it, `textColor` where given). A code block keeps its highlighting's
   colours. Given neither, every word is drawn as it always was. Dim words this way rather than with the view's `opacity`,
   which Android draws soft in a box whose drawing overlaps itself ("A box seen through", with the notes on motion). On
-  a Roku and an Apple TV, which draw no styled runs, a code span takes the words' colour.
+  a Roku, which draws no styled runs, a code span takes the words' colour.
 
   ```scala
   val quiet = new MarkdownView(text, MarkdownStyle(points = 13, codePoints = 12, textColor = Some(Theme.muted()),
@@ -2327,8 +2331,10 @@ answer.content := message().text          // may grow token by token while the a
   where Markdown would join the lines, as a chat's messages have it.
 - `Markdown.parse(text)` gives the blocks (`MdBlock`, `MdInline`) for an app that draws them its own way.
 
-A Roku and an Apple TV draw a run's words in the paragraph's own style (no bold, no colours in a line), and pictures,
-tables, lists and code blocks as everywhere else. The desktop draws a paragraph's runs in a `TextFlow` of their own
+A Roku draws a run's words in the paragraph's own style (no bold, no colours in a line), and pictures, tables, lists and
+code blocks as everywhere else. Apple devices draw a paragraph's runs in one label (0.2.2; plain before): code in a line
+has its ground but not the room and the round corners the web gives it, and a link looks like one but a tap on it goes
+nowhere yet. The desktop draws a paragraph's runs in a `TextFlow` of their own
 styles (`Nodes.richText`); JavaFX paints no background behind a run, so code in a line is told by its face.
 
 #### Migrating: a paragraph's pieces (`MdBlock.Paragraph.pieces`, 0.1.80) — for ShopMagic and any app that matches blocks
@@ -2508,8 +2514,8 @@ val trend = Sparkline(stats().map(_.count.toDouble), area = true)   // a line of
 ```
 
 The web draws it as inline SVG (the elements kept and only their attributes changed), the desktop as JavaFX shapes
-and Android on a canvas of its own. A Roku and an Apple TV draw no paths: they show what rectangles can
-(`Block.of`): straight strokes across or down, like a commit graph's lanes, and filled rectangles. Diagonals, curves
+Android on a canvas of its own and an Apple device as shape layers, kept too. A Roku draws no paths: it shows what
+rectangles can (`Block.of`): straight strokes across or down, like a commit graph's lanes, and filled rectangles. Diagonals, curves
 and circles are left out there.
 
 ### Charts (`everyui.chart`)
@@ -2585,7 +2591,7 @@ chart.chosen.attach(p => target(p).foreach(open))
 - **Marks** follow one style: bars at most 24 pixels thick with their end rounded and their foot square, a 2 pixel gap
   between bars that touch, between stacked segments and between slices; 2 pixel lines; dots ringed in the surface.
 
-A Roku and the Apple backend (an Apple TV, an iPhone, an iPad) draw no curves and no slanting lines (`Block.of`): there
+A Roku draws no curves and no slanting lines (`Block.of`): there
 bars and cells are plain rectangles, a line chart is its dots (squares), with no area, a donut or a pie is a segmented
 bar of its parts over the same legend, a gauge a bar, and a stat tile's trend small bars; every chart's words, legend,
 tips, keys and table are the same. A remote's arrows move on from a chart rather than along it (it takes no focus where
@@ -2692,7 +2698,7 @@ graph.selected.attach(k => showDetails(k))     // the chosen node's key
   (40) pixels wide, so a graph of thousands fits in quickly.
 - **Edges.** Curves between the layers with arrowheads, drawn with `Drawing`s, a drawing for the edges leaving each
   layer. `EdgeLook` gives a colour, a dash and a width. An edge the layout turned round to break a cycle is still drawn
-  from its source; one from a node to itself is a loop. A Roku and an Apple TV draw them as lines across and down
+  from its source; one from a node to itself is a loop. A Roku draws them as lines across and down
   (`curved`), which rectangles can show.
 - **Events.** `nodeClicked`, `edgeClicked` (`edgeAt` finds one near a point), `activated`, `selected` and
   `selectedEdge`. The node under the pointer, else the chosen one, is `lit` with its neighbours in and out and the
@@ -2884,8 +2890,8 @@ LatLngBounds.around(parcels.flatMap(_.ring)).foreach(b => map.fitBounds(b, paddi
   place drawn in the last colour, or None for the most there is anywhere at that zoom, so a pan changes no colour but a zoom
   may; `colours` run from the least to the most (yellow to a dark red). It is worked out on the device, on a grid, and
   outlined at 16 levels: once for the view and a quarter more round it, and again only past that or at each quarter of a
-  zoom. It is for the eye alone: say what it shows in words too. A **Roku, an iPhone, an iPad and an Apple TV**, which draw
-  only rectangles, show it as squares some 20 pixels across in six shades, not as a smooth field.
+  zoom. It is for the eye alone: say what it shows in words too. A **Roku**, which draws
+  only rectangles, shows it as squares some 20 pixels across in six shades, not as a smooth field.
 - **Legend.** `legend` is any component, shown over the map in `legendCorner` (`MapCorner.TopLeft` by default), clear
   of the buttons, the credit and the scale bar.
 
@@ -2896,9 +2902,9 @@ frame (under 2 ms of script a move), with or without clustering and with 600 sec
 script a step, 60 frames a second with the odd frame at 33 ms (1,000 unclustered markers zooming out: some 83 ms at
 worst).
 
-The web, the desktop and Android draw everything. A Roku and an Apple TV draw the tiles and the markers that are
-components (`dot`, `text`, the app's own); of the shapes and the pin only what rectangles can (`everyui.draw.Block`);
-they move by the remote. A Roku computes in single precision, so past zoom 16 what it draws may be a pixel or more
+Every platform but a Roku draws everything. A Roku draws the tiles and the markers that are
+components (`dot`, `text`, the app's own); of the shapes and the pin only what rectangles can (`everyui.draw.Block`).
+It and an Apple TV move by the remote. A Roku computes in single precision, so past zoom 16 what it draws may be a pixel or more
 out. Tests and demos never use OpenStreetMap's own server, whose tile usage policy forbids heavy use: `demo=map` draws
 its tiles in the page, and takes `tiles=<template>` for a local server's.
 
@@ -3261,7 +3267,8 @@ source.value @= script
 
 The web's `textarea` is `white-space: pre` with `tab-size`, the desktop's `TextArea` does not wrap and its words take
 the tab size, and Android's `EditText` scrolls sideways with tab stops set on its words. A Roku's and an Apple TV's
-box shows its tabs as spaces to the next stop, a long line wrapped. Any component's words take
+box shows its tabs as spaces to the next stop, a long line wrapped, and an iPhone's and an iPad's keeps the system's own
+stops. Any component's words take
 `tabSize` (`Prop[Int]`, the platform's own until set; a Markdown code block's and a `CodeView`'s are 4).
 
 ### Read-only fields (`readOnly`)
@@ -3797,8 +3804,7 @@ Running bash"). Half the ring is lit and turns once a second over the rest, fain
 browser's `animate`, a JavaFX timeline, an Android animator), so it asks the app for no frames and a screen of rings
 stays idle, and it stops the moment `busy` is false or the ring is out of sight (a list's row put away). Where people
 ask for less motion (`everyui.motion.ReduceMotion`: the web's `prefers-reduced-motion`, Android's animations removed,
-an Apple TV's Reduce Motion; never on the desktop or a Roku, unless the app sets `ReduceMotion.on`), and on a Roku or
-an Apple TV, the whole ring is lit and stands still. The ring is made the first time an avatar is busy, and sits
+an Apple TV's Reduce Motion; never on the desktop or a Roku, unless the app sets `ReduceMotion.on`), and on a Roku, the whole ring is lit and stands still. The ring is made the first time an avatar is busy, and sits
 outside its box by `BusyRing.outset(diameter)`, so leave that room around it. `RichLook.busy` and `TabItem.busy` draw
 it on a list's rows and a tab's lead; `demo=tabs` shows both kinds of lead and the ring turning and stopped.
 
@@ -4160,8 +4166,8 @@ reply.highlights @= Vector.empty            // cleared
 ```
 
 It is made the first time it is read or set, so a message never given any costs nothing more. Only words drawn as
-Markdown (`MessageMarkdown`, the default `render`) are marked. The web, the desktop and Android draw the wash and the
-line (the wash alone before Android 10); a Roku and an Apple TV, which draw no styled runs, show neither, though the
+Markdown (`MessageMarkdown`, the default `render`) are marked. The web, the desktop, Android and Apple devices draw the wash and the
+line (the wash alone before Android 10); a Roku, which draws no styled runs, shows neither, though the
 words under the bubble still count them and bring each into view. A Markdown table turned into a `DataTable` (the
 pointer over it) keeps the marks in its rows, not its header. A `MarkdownView` of its own marks passages the same way
 (`MarkdownView.passages`, `Passage`). `demo=chat` has a long reply with three questions highlighted, and
@@ -4197,8 +4203,8 @@ The view is `MessageWords.markdownOf(words)` for any words a transcript's `rende
   changes the colour in place: on the web the page's selection in that paragraph stays, as it does on the two desktops,
   and a table's row is not made again. On Android the paragraph's text is set again, which lets a selection in it go. Passages added, taken away or moved cut the words otherwise, and those words' nodes
   are made again from the first that changed.
-- **Where**: the web, Qt under either renderer, the JavaFX desktop and Android. A Roku and an Apple TV draw the words as
-  one plain label, which does not say where its letters are: no passage is under a point and none has a box.
+- **Where**: the web, Qt under either renderer, the JavaFX desktop and Android. A Roku, and an Apple device, which draws
+  them, have them in one label, which does not say where its letters are: no passage is under a point and none has a box.
 
 A passage that leads somewhere should not be the pointer's alone. Two ways reach it by the keys, a remote and a screen
 reader. The simple one, on every platform and with any words: an action under the message (`ChatEntry.Message.actions`,
@@ -5397,10 +5403,10 @@ named with its value ("Hue 208°"). `ColorPicker.recent` holds the recent colour
 `recent` to keep them apart); save and restore it as the app likes. `Hsv` and `ColorText` are the conversions: hue,
 saturation and value that keep a grey's hue, and strict hex and channel parsing.
 
-A Roku and an Apple TV draw no gradients, so there the picker has no area: saturation and brightness are sliders like
+A Roku draws no gradients, so there the picker has no area: saturation and brightness are sliders like
 the hue, drawn in bands of solid colour, and all of it works from the d-pad (Up and Down between controls, Left and
 Right along a slider or the swatches, OK on a swatch; a field takes its value from the platform's keyboard). Android
-TV keeps the area: OK starts moving its thumb with the arrows, and OK or Back stops.
+TV and an Apple TV keep the area: OK starts moving its thumb with the arrows, and OK or Back stops.
 
 ### Sliders and switches (`everyui.slider`, `everyui.component.Switch`)
 
@@ -5953,8 +5959,8 @@ Full too. What each platform drops:
 
 | | web | Android | desktop | Roku | Apple TV |
 |---|---|---|---|---|---|
-| `blur` | darkened in its place | darkened (a picture), else none | darkened | never drawn | none |
-| `backdropBlur` | a fill nearly solid | never drawn; the fill as on the web | the same | the same | the same |
+| `blur` | darkened in its place | darkened (a picture), else none | darkened | never drawn | darkened (a picture, a box with a solid ground), else none |
+| `backdropBlur` | a fill nearly solid | never drawn; the fill as on the web | the same | the same | as on the web |
 | `shadow`, `shadows` | none | none (no elevation) | none | never drawn | none |
 | animations, glides | shorter, or at once | shorter, or at once | the same | the same | the same |
 | `motion` (spinners, breathing) at Minimal | still | still | still | still | still |
@@ -11985,12 +11991,15 @@ What the reader draws (`everyui.draw.VectorArt.parse`, which `VectorIcon` uses t
   `stroke-opacity`, `opacity` and `color`, as attributes or in `style`, each handed down from the groups round a shape.
   A group's `opacity` is each of its shapes' own: where two overlap, the one under shows through.
 - `transform`: matrix, translate, scale, rotate (about a point too), skewX and skewY, through every group.
+- An `<image>` written into the file (a `data:` address of a PNG, a JPEG or another kind the platform decodes), where
+  it stands among the shapes, by its `x`, `y`, `width`, `height`, `transform`, `opacity` and `preserveAspectRatio`, slice
+  included (Android, the desktop and Apple devices).
 - The viewBox, and `preserveAspectRatio`'s alignment (xMinYMin to xMaxYMax, or none), always as meet.
 - Colours by name, #rgb, #rgba, #rrggbb, #rrggbbaa, rgb() and rgba() (numbers or percentages), none and
   `currentColor` (its `color`, else black).
 
-A gradient is drawn in its first colour. Text, `<use>`, an embedded image, a filter, a mask, a clip, a marker, a pattern
-and a CSS `<style>` are not drawn: the rest is, and the console says what was left out, once for each picture
+A gradient is drawn in its first colour. Text, `<use>`, an image at another address, a filter, a mask, a clip, a
+marker, a pattern and a CSS `<style>` are not drawn: the rest is, and the console says what was left out, once for each picture
 (`Image: <url> is drawn without its gradients (drawn in their first colour), text`). A picture that came but is neither
 an image the platform reads nor an SVG says `Image: <url> could not be decoded (not a raster image or SVG?)`, once,
 and comes as 0 by 0. The reader never throws, whatever a file holds: a malformed or cut-short SVG is drawn as far as
@@ -12213,6 +12222,34 @@ is Xcode's (swiftc and actool, on a Mac); EveryUI's `tools/tvos-run.sh` shows th
 takes a large app from many minutes on one core to a minute or two. `AppleApp.emit` fails, listing each, on anything the
 compiler cannot translate, as `RokuChannel.emit` does, a function the Swift calls that the Swift runtime lacks among
 them; `-Deveryui.allowGaps=true` emits such an app anyway.
+
+### How a box looks on an iPhone, an iPad and an Apple TV (0.2.2)
+
+What a component says of its look is drawn as the web draws it: `borderWidth` and `borderColor` inside the box, round
+its corners and under what it holds; `shadow` and every layer of `shadows` with its spread, outside the box alone;
+`gradient`, linear at CSS's angle or radial, with its stops where they lie and its colours blended as CSS blends them;
+`TextView.fill`; `mask`, `ScrollContainer.edgeFade`, `blur` and `backdropBlur`; the focus ring an iPad's keyboard moves;
+a `RichText`'s runs, a `Drawing`'s paths, a `motion`, a `tabSize` and a variable face's axes. Before, each of these was
+left out, and a gradient was its first colour. `demo=looks` in the example shows each in a tile, to hold beside the web's.
+
+To know of it, coming from an earlier version:
+
+- `radius` rounds the box and no longer cuts what the box holds by itself, as on the web. A container that draws a
+  ground, a gradient or an edge cuts what it holds (`clipsToBox`), and so still cuts it to its round corners; one with a
+  `radius` and nothing drawn needs `clipsToBox @= Some(true)`, as it does on the web.
+- A picture is cut to its corners, and its edge and its gradient lie under it, as an `<img>`'s do.
+
+Where UIKit differs from the web:
+
+- `backdropBlur` is UIKit's own blur, held at the strength asked for, and no stronger than a deviation of 30 points (87 on an
+  Apple TV). It makes colours a little richer. UIKit blurs nothing in a view that is see-through as a whole or masked, nor in anything
+  such a view holds: there what is behind shows sharp (fade a pane by its colours rather than its `opacity`).
+- `blur` on a picture is a gaussian of its own; its edges stay where the picture's are. On a container it is the same
+  blur as `backdropBlur`, over the container: it stops at the box's edge, and blurs what shows through the box too. A
+  label on its own is drawn sharp: blur the container it is in.
+- `mask` and a scroll's `edgeFade` are one mask, as on the web; where both are asked for the fade is drawn.
+- Where a blur is not drawn (`Quality`), a picture and a box with a solid ground are darkened in its place, and a clear
+  box is left as it is.
 
 The same Swift builds for an iPhone and an iPad (`tools/tvos-run.sh --ios`): the runtime chooses what differs between
 them as it is compiled, with `#if os(iOS)`, so one emitted app serves both. A WebView is a WKWebView on iOS, and WebKit
@@ -15042,7 +15079,7 @@ On the wire: the client connects with `LogSubscriber(channel)` as its info; even
 socket's; a new session asks `LogSince(after, channel)` and is answered `LogBatch(events, first, last, epoch)`, the
 events after `after` still kept, the first and last seq kept, and the log's run.
 
-**On a Roku and an Apple TV**, which draw no styled runs in a paragraph, a line is a piece per colour, set at its
+**On a Roku**, which draws no styled runs in a paragraph, a line is a piece per colour, set at its
 columns (the face is monospaced), so the colours show there too; links do not. The example's `demo=logs` streams a
 pipeline's log into a panel (`socket=ws://host:8731/logs` streams the example server's instead), and `probe=1` times
 reading, searching and filtering a few thousand lines.
@@ -15413,7 +15450,7 @@ they have had one, so a list without tips is as it was. `ListRow.tip` is what a 
 A row with a view of its own for its tip (`Component.tipView`) shows that instead, for the pointer, the cursor and a
 finger held alike: the view wins, and the words (`ListRow.tip`, `Decoration.tooltip`) are then only the row's
 description to a screen reader, so a row may set both. (Before, the two answered the same pointer, and whichever asked
-last showed.) Where views are not drawn (a Roku, an Apple TV) the words show. A `RichList` item's is `RichLook.tip`.
+last showed.) Where views are not drawn (a Roku) the words show. A `RichList` item's is `RichLook.tip`.
 
 ```scala
 tree.decorate @= (f => Decoration(icon = Some(MaterialIcon.Description), badge = f.folder, tooltip = Some(f.path)))

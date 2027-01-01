@@ -10,7 +10,7 @@ import everyui.spatial.Rect
   * out again only as a pan leaves what it covers and at each quarter of a zoom; between them it is moved with the tiles
   * and drawn a little larger or smaller.
   *
-  * Where only rectangles are drawn (a Roku, an iPhone, an iPad and an Apple TV: `everyui.draw.Block`), it is squares of
+  * Where only rectangles are drawn (a Roku: `everyui.draw.Block`), it is squares of
   * a coarser grid, those side by side of the same warmth as one. */
 private[map] class HeatLayer(map: MapView) {
   val drawing: Drawing = new Drawing
@@ -114,8 +114,7 @@ private[map] object HeatLayer {
   private val shades = 6
 
   /** Whether the platform draws only rectangles. */
-  def squares: Boolean = Platform.kind == PlatformKind.Roku || Platform.kind == PlatformKind.TvOS ||
-    Platform.kind == PlatformKind.IOS
+  def squares: Boolean = Platform.kind == PlatformKind.Roku
 
   /** How solid level `k` of `n` (from 1) is: the first quarter of them fade in, a soft edge. */
   private def solid(k: Int, n: Int): Double = math.min(1.0, k * 4.0 / n)

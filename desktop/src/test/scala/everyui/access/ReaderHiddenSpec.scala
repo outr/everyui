@@ -1,6 +1,8 @@
 package everyui.access
 
 import everyui.component.*
+import everyui.component.types.Semantics
+import everyui.font.MaterialIcon
 import everyui.dialog.{DialogAction, Dialogs}
 import everyui.{FxSpec, ui}
 import javafx.scene.AccessibleAttribute
@@ -42,6 +44,39 @@ class ReaderHiddenSpec extends FxSpec {
         told(box) should not contain glyph.node.fx
         fx(glyph.readerHidden @= false)
         told(box) should contain allOf(words.node.fx, glyph.node.fx)
+      }
+    }
+  }
+
+  "An icon" should {
+    "be passed over beside words, and be there once it says something itself" in {
+      val words = fx(TextView("Shown"))
+      val icons = fx(List.fill(6)(new MaterialIconView(MaterialIcon.PushPin, 18.0)))
+      val box = fx {
+        val c = new Container
+        c.children ++= words :: icons
+        c
+      }
+      onScreen(box) {
+        def there = { val kids = told(box); icons.map(i => kids.contains(i.node.fx)) }
+        told(box) should contain(words.node.fx)
+        there shouldBe List.fill(6)(false)
+        fx {
+          icons(0).semantics @= Semantics(label = "Pinned")
+          icons(1).tooltip @= "Pinned"
+          icons(2).accessibleDescription @= "Pinned to the top"
+          icons(3).event.click.attach(_ => ())
+          icons(4).focusable @= true
+        }
+        there shouldBe List(true, true, true, true, true, false)
+        // and passed over again once it says nothing, or while a dialog covers it
+        fx {
+          icons(0).semantics @= Semantics.Plain
+          icons(1).readerHidden @= true
+          icons(5).readerHidden @= true
+          icons(5).readerHidden @= false
+        }
+        there shouldBe List(false, false, true, true, true, false)
       }
     }
   }

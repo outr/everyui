@@ -2,7 +2,7 @@ package everyui.draw
 
 import everyui.Color
 
-/** A plain rectangle of colour: what a platform that draws no paths (a Roku, an Apple TV here) shows of a drawing
+/** A plain rectangle of colour: what a platform that draws no paths (a Roku) shows of a drawing
   * (`Block.of`). */
 case class Block(x: Double, y: Double, width: Double, height: Double, color: Color)
 

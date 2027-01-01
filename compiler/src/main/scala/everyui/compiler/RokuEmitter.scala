@@ -746,7 +746,18 @@ class RokuEmitter(
     // arguments to an emitted function (BrightScript checks arity), so they
     // are emitted — not dropped as they are for facade constructor options.
     def emitArgList(args: List[Term], callee: Symbol = Symbol.noSymbol): List[String] =
-      packArgs(emitOrdered(argParts(args, callee)).filter(_ != dropArg))
+      packArgs(counted(callee, args, emitOrdered(argParts(args, callee)).filter(_ != dropArg)))
+    /** The arguments of a call as they are, and a gap where a function of the program's own is given another number than
+      * it takes: nothing says so when it runs, and each argument after the missing one lands in the place of another. */
+    def counted(callee: Symbol, args: List[Term], as: List[String], at: Option[Tree] = None): List[String] = {
+      if (callee.exists && callee.isDefDef && (userEmittedCallee(callee) || isLocalDef(callee))) {
+        val takes = callee.paramSymss.filter(c => c.nonEmpty && isTermClause(c)).map(_.size).sum
+        if (takes != as.size)
+          todos += s"`${callee.owner.name}.${callee.name}` takes $takes arguments and is given ${as.size}" +
+            s"${at.orElse(args.headOption).fold(s" (in ${currentClass.name})")(where(_))}"
+      }
+      as
+    }
     def emitArgs(args: List[Term], callee: Symbol = Symbol.noSymbol): String =
       emitArgList(args, callee).mkString(", ")
 
@@ -998,7 +1009,7 @@ class RokuEmitter(
       }
       val all = emitOrdered(recvPart :: argParts(args, sy)).filter(_ != dropArg)
       val recvStr = all.head
-      val argList = packArgs(all.tail)
+      val argList = packArgs(counted(sy, args, all.tail, recv))
       val tail = argList.map(", " + _).mkString
       if (isStaticModelMember(sy)) s"${modelImplName(sy)}($recvStr$tail)"
       else {
@@ -1219,7 +1230,7 @@ class RokuEmitter(
             case Select(New(tpt), _) =>
               val ts = tpt.tpe.typeSymbol
               !(userTypeDefs.contains(ts) || isUserClassSym(ts))
-            case f => !userEmittedCallee(f.symbol)
+            case f => !userEmittedCallee(f.symbol) && !isLocalDef(f.symbol)
           }
         case _ => false
       }
@@ -2513,7 +2524,8 @@ class RokuEmitter(
       case other       => other.symbol
     }
     def isMultiClause(sy: Symbol): Boolean =
-      sy.exists && sy.isDefDef && sy.paramSymss.count(c => c.headOption.exists(_.isTerm)) > 1
+      // (an empty one is a clause too: `def set(m: Mode)()` called `set(m)()` was given nothing)
+      sy.exists && sy.isDefDef && sy.paramSymss.count(isTermClause) > 1
     def uncurry(fn: Term, args: List[Term]): (Term, List[Term]) =
       stripTypeApply(fn) match {
         case Apply(inner, innerArgs) if isMultiClause(innermostFnSym(inner)) => uncurry(inner, innerArgs ++ args)
@@ -2712,7 +2724,7 @@ class RokuEmitter(
     /** A call of a local def: the closure held in its local (or, from inside a local class, the one it captured). */
     def localDefCall(sym: Symbol, args: List[Term]): String = {
       val r = anonCaptureRef(sym).getOrElse(brLocal(sym.name))
-      val a = emitOrdered(argParts(args, sym)).filter(_ != dropArg)
+      val a = counted(sym, args, emitOrdered(argParts(args, sym)).filter(_ != dropArg))
       s"$r.fn($r, [${a.mkString(", ")}])"
     }
 
@@ -4030,7 +4042,9 @@ class RokuEmitter(
             case Select(recv, "map" | "flatMap") if isOptionType(recv) =>
               s"_optMap(${emitTerm(recv)}, ${emitArgVal(args.head)})"
             // an Option of an Option is one Option here already (Some(None) is None), so flattening it is nothing to do
-            case Select(recv, "flatten") if isOptionType(recv) => emitTerm(recv)
+            // (on a Roku; on Apple a Some(None) is wrapped, and flattening takes the wrapping off)
+            case Select(recv, "flatten") if isOptionType(recv) =>
+              if (holdsNull(recv.tpe)) helper("_someValue", emitTerm(recv)) else emitTerm(recv)
             // a collection of collections, or of Options (an empty one is nothing here), made one
             case Select(recv, "flatten") if isCollType(recv) => s"_flatten(${emitTerm(recv)})"
             case Select(recv, "foreach") if isOptionType(recv) =>

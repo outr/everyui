@@ -1,6 +1,6 @@
 package everyui.image
 
-import everyui.draw.{ArtPen, Path, PathData, SvgColor, VectorArt}
+import everyui.draw.{ArtPen, ArtPicture, Path, PathData, SvgColor, VectorArt}
 import everyui.log.LoggedAddress
 import everyui.render.Host
 import everyui.{Color, FxSpec, ui}
@@ -52,6 +52,7 @@ class HostileSvgSpec extends FxSpec {
     var calls = 0
     def fill(path: Path, color: Color, evenOdd: Boolean): Unit = calls += 1
     def stroke(path: Path, color: Color, width: Double, cap: String, join: String): Unit = calls += 1
+    def picture(picture: ArtPicture): Unit = calls += 1
   }
 
   // `svg` read every way an app's picture is: never an exception, and any art sane, painted and sized

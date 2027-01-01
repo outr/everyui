@@ -41,7 +41,7 @@ enum V {
         }
         @inline(__always) nonmutating set {
             if case .vObj(let o) = self { o.set(key.id, newValue) }
-            else { rtFatal("cannot set field '\(Names.text(key.id))' on \(rtKindName(self))") }
+            else { rtMistake("no object to set '\(Names.text(key.id))' on: \(rtKindName(self))") }
         }
     }
 
@@ -52,7 +52,7 @@ enum V {
         }
         nonmutating set {
             if case .vObj(let o) = self { o.put(key, newValue) }
-            else { rtFatal("cannot set field '\(key)' on \(rtKindName(self))") }
+            else { rtMistake("no object to set '\(key)' on: \(rtKindName(self))") }
         }
     }
 
@@ -70,7 +70,7 @@ enum V {
                 while a.items.count <= i { a.items.append(.vNull) }
                 a.items[i] = newValue
             case (.vObj(let o), _): o.put(rtS(index), newValue)
-            default: rtFatal("cannot index-assign \(rtKindName(self))")
+            default: rtMistake("nothing to set an element of: \(rtKindName(self))")
             }
         }
     }
@@ -948,8 +948,6 @@ enum Rt {
   * for every name of the program's (`Obj.global`): the emitted code reads one at each use of an object. */
 let ga: V = .vObj(Obj.global())
 
-func rtFatal(_ message: String) -> Never { fatalError("everyui runtime: " + message) }
-
 func rtKindName(_ v: V) -> String {
     switch v {
     case .vNull: return "nil"
@@ -1231,28 +1229,28 @@ extension V {
         default:
             if let a = rtD(l), let b = rtD(r) { return .vDbl(a + b) }
             if let sum = rtNumberSum(l, r) { return sum }
-            rtFatal("\(rtKindName(l)) + \(rtKindName(r))")
+            return rtNoNumbers("+", l, r) { $0 + $1 }
         }
     }
     static func - (l: V, r: V) -> V {
         if case .vInt(let a) = l, case .vInt(let b) = r { return .vInt(a &- b) }
         if let a = rtD(l), let b = rtD(r) { return .vDbl(a - b) }
-        rtFatal("\(rtKindName(l)) - \(rtKindName(r))")
+        return rtNoNumbers("-", l, r) { $0 - $1 }
     }
     static func * (l: V, r: V) -> V {
         if case .vInt(let a) = l, case .vInt(let b) = r { return .vInt(a &* b) }
         if let a = rtD(l), let b = rtD(r) { return .vDbl(a * b) }
-        rtFatal("\(rtKindName(l)) * \(rtKindName(r))")
+        return rtNoNumbers("*", l, r) { $0 * $1 }
     }
     static func / (l: V, r: V) -> V {
         if case .vInt(let a) = l, case .vInt(let b) = r { return .vInt(a / b) }
         if let a = rtD(l), let b = rtD(r) { return .vDbl(a / b) }
-        rtFatal("\(rtKindName(l)) / \(rtKindName(r))")
+        return rtNoNumbers("/", l, r) { $0 / $1 }
     }
     static func % (l: V, r: V) -> V {
         if case .vInt(let a) = l, case .vInt(let b) = r { return .vInt(a % b) }
         if let a = rtD(l), let b = rtD(r) { return .vDbl(a.truncatingRemainder(dividingBy: b)) }
-        rtFatal("\(rtKindName(l)) % \(rtKindName(r))")
+        return rtNoNumbers("%", l, r) { $0.truncatingRemainder(dividingBy: $1) }
     }
     static func < (l: V, r: V) -> V { .vBool(rtCompare(l, r) < 0) }
     static func > (l: V, r: V) -> V { .vBool(rtCompare(l, r) > 0) }
@@ -1271,8 +1269,8 @@ extension V {
         switch v {
         case .vInt(let i): return .vInt(0 &- i)
         case .vDbl(let d): return .vDbl(-d)
-        case .vRef: if let n = try? _decNeg(v) { return n } else { rtFatal("-\(rtKindName(v))") }
-        default: rtFatal("-\(rtKindName(v))")
+        case .vRef: if let n = try? _decNeg(v) { return n } else { return rtNoNumbers("-", .vInt(0), v) { $0 - $1 } }
+        default: return rtNoNumbers("-", .vInt(0), v) { $0 - $1 }
         }
     }
 }
@@ -1294,7 +1292,22 @@ func rtCompare(_ l: V, _ r: V) -> Int {
         }
         return 0
     }
-    rtFatal("cannot compare \(rtKindName(l)) with \(rtKindName(r))")
+    rtMistake("cannot compare \(rtKindName(l)) with \(rtKindName(r))")
+    // beside a number null is 0; beside anything else it comes first, so that a sort still has an order
+    switch (l, r) {
+    case (.vNull, _): if let b = rtD(r) { return b > 0 ? -1 : (b < 0 ? 1 : 0) } else { return rtPrimEq(r, .vNull) ? 0 : -1 }
+    case (_, .vNull): if let a = rtD(l) { return a < 0 ? -1 : (a > 0 ? 1 : 0) } else { return 1 }
+    default: return 0
+    }
+}
+/// Arithmetic on what is no number (null, most of all), which ended the app: said on the console, and worked out with 0
+/// for it, as Scala has a number nobody has set. Nothing of this is on the way of two numbers.
+@inline(never) private func rtNoNumbers(_ op: String, _ l: V, _ r: V, _ f: (Double, Double) -> Double) -> V {
+    rtMistake("no numbers: \(rtKindName(l)) \(op) \(rtKindName(r))")
+    let n = f(rtD(l) ?? 0, rtD(r) ?? 0)
+    if case .vDbl = l { return .vDbl(n) }
+    if case .vDbl = r { return .vDbl(n) }
+    return Int(exactly: n).map { .vInt($0) } ?? .vDbl(n)
 }
 
 /** `=` in the Roku model: primitives by value, references by identity. */
@@ -1364,19 +1377,49 @@ func rtCharOrString(_ v: V) -> String {
     return rtS(v)
 }
 func _strContains(_ s: V, _ sub: V) -> V { .vBool(rtDouble(rtIndexOf(s, sub)) >= 0) }
+/// Where `needle` is in `hay`, from its UTF-16 place `from` on, or -1; from there back to its start where `back`.
+/// The bytes are searched where they lie: an array of the whole was made for each search, and one more for each place
+/// looked at, so text gone through a piece at a time (an SVG, a page) took its length over again for every piece.
+func rtFind(_ hay: String, _ needle: String, _ from: Int, back: Bool = false) -> Int {
+    var h = hay, n = needle
+    h.makeContiguousUTF8()
+    n.makeContiguousUTF8()
+    // (as many bytes as UTF-16 units: all ASCII, whose places are the same in both)
+    let plain = h.utf8.count == h.utf16.count
+    var start = from
+    if !plain {
+        var at = h.utf16.index(h.startIndex, offsetBy: from)
+        // (between the halves of a pair: nothing starts there but what starts after it, or before it going back)
+        if at.samePosition(in: h.unicodeScalars) == nil {
+            at = h.utf16.index(at, offsetBy: back ? -1 : 1)
+        }
+        start = h.utf8.distance(from: h.startIndex, to: at)
+    }
+    let found: Int = h.withUTF8 { hs in
+        n.withUTF8 { ns in
+            guard ns.count > 0, let hb = hs.baseAddress, let nb = ns.baseAddress else { return -1 }
+            if back {
+                var i = min(start, hs.count - ns.count)
+                while i >= 0 {
+                    if hb[i] == nb[0], memcmp(hb + i, nb, ns.count) == 0 { return i }
+                    i -= 1
+                }
+                return -1
+            }
+            guard start + ns.count <= hs.count, let p = memmem(hb + start, hs.count - start, nb, ns.count) else { return -1 }
+            return UnsafeRawPointer(hb).distance(to: UnsafeRawPointer(p))
+        }
+    }
+    if found < 0 || plain { return found }
+    return h.utf16.distance(from: h.startIndex, to: h.utf8.index(h.startIndex, offsetBy: found))
+}
 func rtIndexOf(_ s: V, _ sub: V) -> V {
-    let hay = Array(rtS(s).utf16), needle = Array(rtCharOrString(sub).utf16)
-    if needle.isEmpty { return .vInt(0) }
-    if needle.count > hay.count { return .vInt(-1) }
-    for i in 0...(hay.count - needle.count) where Array(hay[i..<(i + needle.count)]) == needle { return .vInt(i) }
-    return .vInt(-1)
+    let needle = rtCharOrString(sub)
+    return .vInt(needle.isEmpty ? 0 : rtFind(rtS(s), needle, 0))
 }
 func rtLastIndexOf(_ s: V, _ sub: V) -> V {
-    let hay = Array(rtS(s).utf16), needle = Array(rtCharOrString(sub).utf16)
-    if needle.isEmpty { return .vInt(hay.count) }
-    if needle.count > hay.count { return .vInt(-1) }
-    for i in stride(from: hay.count - needle.count, through: 0, by: -1) where Array(hay[i..<(i + needle.count)]) == needle { return .vInt(i) }
-    return .vInt(-1)
+    let hay = rtS(s), needle = rtCharOrString(sub), count = hay.utf16.count
+    return .vInt(needle.isEmpty ? count : rtFind(hay, needle, count, back: true))
 }
 func rtLower(_ s: V) -> V { .vStr(rtS(s).lowercased()) }
 func rtUpper(_ s: V) -> V { .vStr(rtS(s).uppercased()) }
@@ -1590,22 +1633,28 @@ func RtInvoke(_ cl: V, _ args: V) throws -> V {
     if case .closure(let g) = f.code { return try g(env, args[0], args[1], args) }
     return try f.call([env, args])
 }
-/// What is called as a function and is none (null, most of all) answers null, and says so on the console, once for each
-/// place: a press that does nothing was all there was to see of it. The functions above it are as the app's symbols name
-/// them, the nearest first. Nothing of this is on the way of a call that finds its function.
-private enum NotCalled {
+/// What is called as a function and is none (null, most of all) answers null, and says so on the console: a press that
+/// does nothing was all there was to see of it. Nothing of this is on the way of a call that finds its function.
+@inline(never) func rtNotCalled(_ v: V) -> V {
+    rtMistake("called as a function, and none: " + rtKindName(v))
+    return .vNull
+}
+private enum Mistakes {
     @exclusivity(unchecked) static var places = Set<[UInt]>()
 }
-@inline(never) func rtNotCalled(_ v: V) -> V {
-    let place = Thread.callStackReturnAddresses.prefix(6).map { $0.uintValue }
-    if NotCalled.places.count >= 100 || !NotCalled.places.insert(place).inserted { return .vNull }
+/// A mistake the program goes on after, said on the console once for each place it is made at, a hundred places at the
+/// most. The functions above it are as the app's symbols name them, the nearest first.
+@inline(never) func rtMistake(_ what: String) {
+    if Mistakes.places.count >= 100 { return }
+    // (as far up as the app's own functions are, above a sort's or a comparison's)
+    let place = Thread.callStackReturnAddresses.prefix(16).map { $0.uintValue }
+    if !Mistakes.places.insert(place).inserted { return }
     // ("3   App   0x0000000104 $s3App12closure36925yAA1VVAD_A3DtKF + 60": the name is the fourth word)
-    let above = Thread.callStackSymbols.dropFirst(1).prefix(8).map { line -> String in
+    let above = Thread.callStackSymbols.dropFirst(2).prefix(14).map { line -> String in
         let words = line.split(separator: " ", omittingEmptySubsequences: true)
         return words.count > 3 ? String(words[3]) : line
     }
-    print("[error] called as a function, and none: " + rtKindName(v) + " < " + above.joined(separator: " < "))
-    return .vNull
+    print("[error] " + what + " < " + above.joined(separator: " < "))
 }
 /// A closure called with two arguments or fewer: handed them as they are.
 func RtCall(_ cl: V) throws -> V {
@@ -2992,22 +3041,16 @@ func rtCharAt(_ s: V, _ i: V) throws -> V {
 /// The next place of a character or a string at or after an index, and the last at or before one (Java's
 /// `indexOf(x, from)` and `lastIndexOf(x, from)`), by UTF-16 unit.
 func _strIndexFrom(_ s: V, _ x: V, _ from: V) -> V {
-    let hay = Array(rtS(s).utf16), needle = Array(rtCharOrString(x).utf16)
+    let hay = rtS(s), needle = rtCharOrString(x), count = hay.utf16.count
     let start = max(0, Int(rtDouble(from)))
-    if start > hay.count { return .vInt(needle.isEmpty ? hay.count : -1) }
-    if needle.isEmpty { return .vInt(start) }
-    if needle.count > hay.count - start { return .vInt(-1) }
-    for i in start...(hay.count - needle.count) where Array(hay[i..<(i + needle.count)]) == needle { return .vInt(i) }
-    return .vInt(-1)
+    if start > count { return .vInt(needle.isEmpty ? count : -1) }
+    return .vInt(needle.isEmpty ? start : rtFind(hay, needle, start))
 }
 func _strLastIndexFrom(_ s: V, _ x: V, _ from: V) -> V {
-    let hay = Array(rtS(s).utf16), needle = Array(rtCharOrString(x).utf16)
-    let start = min(Int(rtDouble(from)), hay.count - needle.count)
+    let hay = rtS(s), needle = rtCharOrString(x)
+    let start = min(Int(rtDouble(from)), hay.utf16.count)
     if start < 0 { return .vInt(-1) }
-    for i in stride(from: start, through: 0, by: -1) where Array(hay[i..<(i + needle.count)]) == needle {
-        return .vInt(i)
-    }
-    return .vInt(-1)
+    return .vInt(needle.isEmpty ? start : rtFind(hay, needle, start, back: true))
 }
 func _strIndexOf(_ s: V, _ x: V) -> V { rtIndexOf(s, x) }
 func _strLastIndexOf(_ s: V, _ x: V) -> V { rtLastIndexOf(s, x) }

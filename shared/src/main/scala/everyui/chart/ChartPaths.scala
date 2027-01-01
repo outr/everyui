@@ -4,12 +4,11 @@ import everyui.draw.Path
 import everyui.render.Platform
 
 /** The shapes a chart's marks are made of, as every platform draws them: a bar with its data end rounded and its end
-  * on the baseline square, and plain rectangles where the platform draws no curves (a Roku, an Apple TV: `drawn`). */
+  * on the baseline square, and plain rectangles where the platform draws no curves (a Roku: `drawn`). */
 object ChartPaths {
-  /** Whether this platform draws paths (curves, diagonals, circles): the web, the desktop and Android do; a Roku and
-    * the Apple backend draw rectangles only (`everyui.draw.Block`). */
-  def drawn: Boolean = Platform.kind != everyui.PlatformKind.Roku && Platform.kind != everyui.PlatformKind.TvOS &&
-    Platform.kind != everyui.PlatformKind.IOS
+  /** Whether this platform draws paths (curves, diagonals, circles): every one but a Roku, which draws
+    * rectangles only (`everyui.draw.Block`). */
+  def drawn: Boolean = Platform.kind != everyui.PlatformKind.Roku
 
   /** The corner a bar's data end is rounded by. */
   val corner: Double = 4.0

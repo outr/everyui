@@ -5,7 +5,7 @@ import everyui.{Color, Gradient, PlatformKind}
 import everyui.render.Platform
 
 /** A strip of colour running left to right through `stops`: a gradient where the platform draws one, and elsewhere
-  * (a Roku, an Apple TV, which fill a gradient with its first colour) `segments` boxes of solid colour, each the
+  * (a Roku, which fills a gradient with its first colour) `segments` boxes of solid colour, each the
   * gradient's colour at its middle. Size it; the stops are read again as they change. */
 class ColorTrack(stops: => List[Color], segments: Int = ColorTrack.segments) extends Container {
   if (ColorTrack.gradients) gradient := Some(Gradient(90.0, stops*))
@@ -34,7 +34,7 @@ object ColorTrack {
   /** How many boxes a track is drawn in where there are no gradients. */
   val segments: Int = 24
 
-  /** Whether the platform draws a gradient (not a Roku, not an Apple TV, an iPhone or an iPad). */
+  /** Whether the platform draws a gradient (every one but a Roku). */
   def gradients: Boolean =
-    Platform.kind != PlatformKind.Roku && Platform.kind != PlatformKind.TvOS && Platform.kind != PlatformKind.IOS
+    Platform.kind != PlatformKind.Roku
 }

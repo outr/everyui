@@ -53,6 +53,34 @@ class HiddenSpec extends FxSpec {
     }
   }
 
+  "Words changed while their panel is hidden" should {
+    "have their new size as it is shown, whenever they were changed" in {
+      val (seen, _, _, seenWords) = fx(panel())
+      val (hidden, _, _, hiddenWords) = fx(panel())
+      fx {
+        hidden.visible @= false
+        ui.children.clear()
+        Focus.focused @= None
+        ui.children ++= List(seen, hidden)
+        seenWords.content @= "Changed while hidden"
+      }
+      try {
+        // (each on a turn of its own, what the one before left to do done)
+        (1 to 3).foreach(_ => fx(()))
+        fx(hiddenWords.content @= "Changed while hidden")
+        (1 to 3).foreach(_ => fx(()))
+        fx(hidden.visible @= true)
+        (1 to 3).foreach(_ => fx(()))
+        fx(hiddenWords.size.width()) shouldBe fx(seenWords.size.width())
+        fx(hidden.size.width()) shouldBe fx(seen.size.width())
+      }
+      finally fx {
+        ui.children.clear()
+        Focus.focused @= None
+      }
+    }
+  }
+
   "A component made hidden off the screen" should {
     "have the size it was given as it is shown, though it is measured again while hidden" in {
       val (spinner, holder) = fx {

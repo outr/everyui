@@ -32,7 +32,7 @@ object StrictPolicyCheck extends RapidApp {
   private val usage = "usage: StrictPolicyCheck <strict page dir> <report-only page dir> [--chrome <binary>] [demo ...]"
 
   // what reaches no server of another origin: the net demo's own server, a stream, a call are left out
-  private val demos = List("", "hello", "widgets", "fields", "chat", "rows", "markdown", "menus", "charts", "svg",
+  private val demos = List("", "hello", "widgets", "fields", "chat", "rows", "markdown", "menus", "charts", "svg", "looks",
     "pictures", "busy", "icons", "tv", "richlist", "tabs", "pdf", "webview")
 
   // every breach the document hears, from before the page's own scripts run, said on the console

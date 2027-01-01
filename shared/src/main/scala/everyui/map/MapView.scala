@@ -55,9 +55,9 @@ import reactify.*
   * Shapes are drawn in pixels of the screen for the view and some way round it, and markers are made only as they come
   * into view, so a pan within that only moves them.
   *
-  * The web, the desktop and Android draw all of it. A Roku and an Apple TV draw the tiles, the markers that are
+  * Every platform draws all of it but a Roku, which draws the tiles, the markers that are
   * components (a `MapMarker.dot`, words, the app's own), and of the shapes and a pin only what rectangles can
-  * (`everyui.draw.Block`), and move by the remote's keys. */
+  * (`everyui.draw.Block`). There and on an Apple TV it moves by the remote's keys. */
 class MapView extends Container {
   override def kind: String = "MapView"
 

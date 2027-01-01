@@ -33,7 +33,7 @@ import reactify.*
   *
   * On a platform driven by a remote it shows for the focus only where the app asks (`onFocus`): there the focus moves
   * with every press, and a tip following it would cover the next thing along. Where the app's own view cannot be drawn
-  * (a Roku, an Apple TV: `drawsViews`), a `tipView`'s place is taken by the words of the component's `tooltip`.
+  * (a Roku: `drawsViews`), a `tipView`'s place is taken by the words of the component's `tooltip`.
   *
   * {{{
   *   Tooltip(saveButton, "Save (" + Chord("S", primary = true).label + ")")
@@ -53,12 +53,9 @@ object Tooltip {
   /** How long a tip a finger held up stays, in seconds, as Android's own does. */
   val held: Double = 2.5
 
-  /** Whether the app's own tip views are drawn here: not on a Roku or an Apple TV, where a `tipView` shows the words of
+  /** Whether the app's own tip views are drawn here: not on a Roku, where a `tipView` shows the words of
     * its component's `tooltip` instead. */
-  def drawsViews: Boolean = {
-    val kind = Platform.kind
-    kind != PlatformKind.Roku && kind != PlatformKind.TvOS && kind != PlatformKind.IOS
-  }
+  def drawsViews: Boolean = Platform.kind != PlatformKind.Roku
 
   // what is showing (its component and its plate), its context, what undoes its hooks (Escape, the scrolls, a press
   // outside), and whose is to come: each window's own (`TipSlot`), `target`'s, or the window acting's

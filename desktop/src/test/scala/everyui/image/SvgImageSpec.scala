@@ -182,6 +182,55 @@ class SvgImageSpec extends FxSpec {
     }
   }
 
+  "A picture written into an SVG" should {
+    // 20 by 10, its left half red and its right half blue
+    val data = {
+      val image = new java.awt.image.BufferedImage(20, 10, java.awt.image.BufferedImage.TYPE_INT_ARGB)
+      for (x <- 0 until 20; y <- 0 until 10) image.setRGB(x, y, if (x < 10) 0xffff0000 else 0xff0000ff)
+      val out = new java.io.ByteArrayOutputStream
+      javax.imageio.ImageIO.write(image, "png", out)
+      everyui.image.DataAddress.of("image/png", out.toByteArray)
+    }
+    def svg(attributes: String, before: String = "", after: String = ""): String =
+      s"""<svg viewBox="0 0 40 40">$before<image $attributes href="$data"/>$after</svg>"""
+
+    "be drawn in its box, whole and in the middle, and be all there is to skip nothing" in {
+      val whole = svg("""width="40" height="40"""")
+      art(whole).skipped shouldBe Nil
+      pixels(whole, 40, 40)((10, 20), (30, 20), (10, 5), (10, 35)) shouldBe List(0xffff0000, 0xff0000ff, clear, clear)
+    }
+
+    "follow its preserveAspectRatio: at the top, covering its box and cut to it, and stretched" in {
+      pixels(svg("""width="40" height="40" preserveAspectRatio="xMidYMin""""), 40, 40)((10, 5), (10, 30)) shouldBe
+        List(0xffff0000, clear)
+      // (covering 20 by 20 it is 40 wide, cut 10 from each side)
+      val cut = svg("""x="10" y="10" width="20" height="20" preserveAspectRatio="xMidYMid slice"""")
+      pixels(cut, 40, 40)((12, 12), (28, 28), (5, 20), (35, 20)) shouldBe List(0xffff0000, 0xff0000ff, clear, clear)
+      pixels(svg("""width="40" height="40" preserveAspectRatio="none""""), 40, 40)((10, 3), (30, 37)) shouldBe
+        List(0xffff0000, 0xff0000ff)
+    }
+
+    "be its own size where it is given none, through the transforms round it, at its opacity" in {
+      val turned = svg("""opacity="0.5" transform="translate(40 0) rotate(90)"""")
+      val List(top, under, beside) = pixels(turned, 40, 40)((35, 5), (35, 15), (20, 5))
+      alpha(top) shouldBe 128 +- 2
+      rgb(top) shouldBe 0xff0000
+      rgb(under) shouldBe 0x0000ff
+      beside shouldBe clear
+    }
+
+    "lie over the shapes before it and under those after it" in {
+      val both = svg("""width="40" height="20"""", """<rect width="40" height="40" fill="#0f0"/>""",
+        """<rect width="5" height="40" fill="#000"/>""")
+      pixels(both, 40, 40)((2, 10), (10, 10), (10, 30)) shouldBe List(0xff000000, 0xffff0000, 0xff00ff00)
+    }
+
+    "be left out, and said to be, where it is at another address" in {
+      art("""<svg viewBox="0 0 4 4"><image width="4" height="4" href="https://example.com/a.png"/></svg>""")
+        .skipped shouldBe List("images elsewhere (only one written into it is drawn)")
+    }
+  }
+
   "What it does not draw" should {
     "be logged once, a gradient drawn in its first colour (defined before or after it) and the rest drawn" in {
       val svg = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 30 10">

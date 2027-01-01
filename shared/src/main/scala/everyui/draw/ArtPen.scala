@@ -12,4 +12,9 @@ trait ArtPen {
   /** `path`'s outline in `color`, `width` pixels wide, its ends `cap` ("butt", "round" or "square") and its corners
     * `join` ("miter", "round" or "bevel"). */
   def stroke(path: Path, color: Color, width: Double, cap: String, join: String): Unit
+
+  /** `picture`, whose `matrix` takes it to the picture's own pixels, decoded and drawn where `ArtPicture.drawn` has it,
+    * cut to its box where it covers it (`slice`), at its opacity; nothing of one the platform cannot decode, which is
+    * logged. */
+  def picture(picture: ArtPicture): Unit
 }

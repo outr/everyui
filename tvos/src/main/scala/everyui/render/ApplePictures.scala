@@ -20,11 +20,11 @@ object ApplePictures {
   }
 
   /** The SVG `text` at `uri` drawn `pixels` on its longer side, and no smaller than its own size times the screen's
-    * scale; nothing where it holds no SVG of any size (the runtime finds no canvas, and the picture is undecoded). */
+    * scale (its own size, where it is nothing but pictures, which are no sharper drawn larger); nothing where it holds no SVG of any size (the runtime finds no canvas, and the picture is undecoded). */
   def draw(uri: String, text: String, pixels: Double): Unit = SvgImage.art(text).foreach { art =>
     val (nw, nh) = art.natural
     val longest = math.max(nw, nh)
-    val own = Platform.pixelRatio()
+    val own = if (art.shapes.isEmpty) 1.0 else Platform.pixelRatio()
     val factor = if (longest <= 0.0) own else math.max(own, pixels / longest)
     val (w, h) = SvgImage.pixels(art, nw * factor, nh * factor)
     uiArtBegin(w.toDouble, h.toDouble, nw, nh)

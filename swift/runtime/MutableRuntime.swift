@@ -428,7 +428,8 @@ private func rtOutside(_ i: Int, _ count: Int) throws {
 }
 private func rtBuffer(_ xs: V) -> Arr {
     if case .vArr(let a) = xs { return a }
-    rtFatal("a \(rtKindName(xs)) is no buffer")
+    rtMistake("no buffer to change: \(rtKindName(xs))")
+    return Arr([])
 }
 
 /// `xs += x` and `xs ++= ys`, `x +=: xs` and `ys ++=: xs`, `stack.pushAll(ys)` (the last on top): each answers with xs.

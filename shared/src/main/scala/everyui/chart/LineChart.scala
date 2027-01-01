@@ -12,7 +12,7 @@ import reactify.*
   * NaN among its values, `Series.gaps`) breaks its line there, with no dot, is left out of the value axis's range,
   * and is written "—" in the tip and the table.
   *
-  * A Roku and an Apple TV draw no slanting lines: there each value is a dot.
+  * A Roku draws no slanting lines: there each value is a dot.
   *
   * {{{
   *   val hours = LineChart(weekdays, Vector(Series("Meetings", meetingHours), Series("Focus", focusHours)),

@@ -1,6 +1,6 @@
 package everyui.component
 
-import everyui.component.types.{BusyMotion, Plain}
+import everyui.component.types.{BusyMotion, Plain, Semantics}
 import everyui.font.MaterialIcon
 import everyui.motion.{Keyframe, ReduceMotion, Track}
 import everyui.render.Nodes
@@ -10,7 +10,12 @@ import reactify.{Val, Var}
   * While `busy`, the glyph itself moves, run by the platform as any `motion` is, with nothing drawn over it: a turning
   * glyph (Sync, Refresh, an hourglass: `BusyMotion.of`) turns, once every 1.3 seconds, and any other breathes, fading
   * slowly down and back; `busyMotion` chooses either. Where less motion is asked for (`ReduceMotion`) it stands still
-  * at half strength instead. */
+  * at half strength instead.
+  *
+  * A glyph is a letter of the icon font, so to whatever reads the screen it is no word: it is passed over (the web's
+  * `aria-hidden`), and stays out of the name of the row or the button that holds it, until it says something itself:
+  * given `semantics` (`Semantics(label = "Pinned")`), a `tooltip` or an `accessibleDescription`, a click it answers, or
+  * the focus it takes. */
 class MaterialIconView(initial: MaterialIcon = MaterialIcon.Empty,
                        points: Double = everyui.theme.Theme.density().of(24.0))
   extends TextView(Nodes.icon(initial.glyph, points)) {
@@ -66,6 +71,17 @@ class MaterialIconView(initial: MaterialIcon = MaterialIcon.Empty,
   /** How strong a busy glyph is drawn where it may not move: half, unless something else marks it (a button tints it
     * in the accent). */
   protected def stillStrength: Double = MaterialIconView.still
+  // passed over by a reader while it has nothing of its own to say
+  override private[everyui] def wordless: Boolean =
+    !clickHeard && semantics() == Semantics.Plain && tooltip().isEmpty && describedNow.isEmpty && !focusable()
+  override private[everyui] def saysAnew(): Unit = sayHidden()
+  override lazy val focusable: Var[Boolean] = {
+    val v = own(Plain[Boolean](false))
+    v.attach(_ => sayHidden())
+    v
+  }
+  // (said outright: asking would make the semantics, the tip and the focus of every icon there is)
+  node.setReaderHidden(true)
   // a glyph is drawn whole: one cut short is nothing
   override private[everyui] def keepsToBox: Boolean = false
 

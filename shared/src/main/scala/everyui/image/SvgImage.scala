@@ -4,10 +4,10 @@ import everyui.draw.VectorArt
 import everyui.log.LoggedAddress
 import everyui.render.Platform
 
-/** An SVG shown as a picture (`Image`, `ImageView`, `Avatar`) where the platform's own decoder reads none: Android and
-  * the desktop read the file as [[VectorArt]] (`VectorArt.parse` says what of one is drawn) and paint it with their own
+/** An SVG shown as a picture (`Image`, `ImageView`, `Avatar`) where the platform's own decoder reads none: Android,
+  * the desktop and Apple devices read the file as [[VectorArt]] (`VectorArt.parse` says what of one is drawn) and paint it with their own
   * vector drawing, at the size it is drawn at times the screen's density, so it stays sharp. The web's `<img>` reads
-  * SVG itself; a Roku and an Apple TV draw none (`undrawn`). What is said of a picture is logged once for each address
+  * SVG itself; a Roku draws none (`undrawn`). What is said of a picture is logged once for each address
   * (`logged`). */
 object SvgImage {
   /** The most pixels an SVG is drawn at on its longer side, however large it is shown. */
@@ -70,7 +70,7 @@ object SvgImage {
     * for it. */
   def undecoded(url: String): Unit = once("Image: " + shown(url) + " could not be decoded (not a raster image or SVG?)")
 
-  /** The SVG at `url` cannot be drawn on `platform` (a Roku, an Apple TV), whose image views read none: logged once
+  /** The SVG at `url` cannot be drawn on `platform` (a Roku), whose image views read none: logged once
     * for it. */
   def undrawn(url: String, platform: String): Unit =
     once("Image: " + shown(url) + " is an SVG, which " + platform + " cannot draw (an Avatar keeps its initial)")

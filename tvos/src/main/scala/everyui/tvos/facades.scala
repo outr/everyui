@@ -133,6 +133,72 @@ class SGNode
 @native object uiGetHeight {
   def apply(node: SGNode): Double = native.value
 }
+/** An edge `width` wide in `hex` inside the node's box, under what it holds, or none for "". */
+@native object uiSetBorder {
+  def apply(node: SGNode, width: Double, hex: String): Unit = native.value
+}
+/** A gradient over the node's box: at `angle` degrees where `radius` is negative, else round `x`, `y`; none for "". */
+@native object uiSetGradient {
+  def apply(node: SGNode, angle: Double, x: Double, y: Double, radius: Double, stops: String): Unit = native.value
+}
+/** A label's letters painted with a gradient, or in their own colour for "". */
+@native object uiSetTextGradient {
+  def apply(node: SGNode, angle: Double, stops: String): Unit = native.value
+}
+/** How much of the node shows, by the cover of a gradient given as `uiSetGradient`'s is; whole for "". */
+@native object uiSetMask {
+  def apply(node: SGNode, angle: Double, x: Double, y: Double, radius: Double, stops: String): Unit = native.value
+}
+/** The node's ends faded to clear over `start` and `end`: left and right where `horizontal`, else top and bottom. */
+@native object uiSetEdgeFade {
+  def apply(node: SGNode, horizontal: Boolean, start: Double, end: Double): Unit = native.value
+}
+/** The node drawn `share` darker, from 0 to 1. */
+@native object uiSetDarken {
+  def apply(node: SGNode, share: Double): Unit = native.value
+}
+/** What is behind the node blurred by a gaussian of deviation `radius`, or not for 0. */
+@native object uiSetBackdropBlur {
+  def apply(node: SGNode, radius: Double): Unit = native.value
+}
+/** A drawing's figure `index`: a path of steps `kinds` ("MLCZ") over `values`, filled and stroked in colours, "" none. */
+@native object uiFigure {
+  def apply(node: SGNode, index: Int, kinds: String, values: List[Double], fill: String, stroke: String, width: Double,
+            evenOdd: Boolean): Unit = native.value
+}
+/** A drawing left with `count` figures. */
+@native object uiFigures {
+  def apply(node: SGNode, count: Int): Unit = native.value
+}
+/** A node's motions stopped. */
+@native object uiMotionStop {
+  def apply(node: SGNode): Unit = native.value
+}
+/** A node's property (`everyui.motion.Track`) moved through keys at `at` of each cycle of `seconds`, until stopped. */
+@native object uiMotion {
+  def apply(node: SGNode, index: Int, property: String, seconds: Double, delay: Double, at: List[Double],
+            a: List[Double], b: List[Double]): Unit = native.value
+}
+/** A label's words as styled runs, 13 strings each (`RenderNode.setRuns`). */
+@native object uiSetRuns {
+  def apply(node: SGNode, fields: List[String]): Unit = native.value
+}
+/** A label's tab stops `columns` of its face apart. */
+@native object uiSetTabSize {
+  def apply(node: SGNode, columns: Int): Unit = native.value
+}
+/** A variable face's optical sizing ("auto", "none", "") and its axes, as CSS writes them. */
+@native object uiSetFontAxes {
+  def apply(node: SGNode, optical: String, variations: String): Unit = native.value
+}
+/** The shadows under the node's box, as `everyui.Shadow.encode` writes them, or none for "". */
+@native object uiSetShadows {
+  def apply(node: SGNode, layers: String): Unit = native.value
+}
+/** A ring in `hex` outside the node's box (2.5 wide and 2 out where negative), or none for "". */
+@native object uiSetFocusRing {
+  def apply(node: SGNode, hex: String, width: Double, offset: Double): Unit = native.value
+}
 /** A Label's text width at exactly `size` pixels of the face at `uri`. */
 @native object uiTextWidth {
   def apply(node: SGNode, uri: String, size: Double): Double = native.value
@@ -600,6 +666,16 @@ class SGNode
 @native object uiArtStroke {
   def apply(red: Double, green: Double, blue: Double, alpha: Double, width: Double, cap: String,
             join: String): Unit = native.value
+}
+/** The width, or the height, in pixels of the picture written into the SVG being drawn at a `data:` address; 0 where it
+  * cannot be decoded. */
+@native object uiArtPictureSide {
+  def apply(data: String, high: Boolean): Double = native.value
+}
+/** That picture drawn at `at` (x, y, width, height) through `matrix` (a to f), cut to `box` where `cut`, at `opacity`. */
+@native object uiArtPicture {
+  def apply(data: String, matrix: List[Double], at: List[Double], box: List[Double], cut: Boolean,
+            opacity: Double): Unit = native.value
 }
 
 // ---- text: wrapped at a width, aligned, spaced, shadowed ----

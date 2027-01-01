@@ -13,9 +13,9 @@ import reactify.*
   *   VectorIcon.load("/providers/acme.svg", 14.0)
   * }}}
   *
-  * The web draws it as inline SVG, the desktop as JavaFX shapes and Android on a canvas, each crisp at any scale. A Roku
-  * and an Apple TV draw no paths (`Drawing`): there a mark is left out (`VectorIcon.drawn` is false) rather than drawn
-  * as the few rectangles they could show of it. */
+  * The web draws it as inline SVG, the desktop as JavaFX shapes, Android on a canvas and an Apple device as shape layers,
+  * each crisp at any scale. A Roku draws no paths (`Drawing`): there a mark is left out (`VectorIcon.drawn` is false)
+  * rather than drawn as the few rectangles it could show of it. */
 class VectorIcon(points: Double) extends Drawing {
   /** What it draws; nothing until it is given, or until a file it was to read has come. */
   val art: Var[Option[VectorArt]] = own(Var(None))
@@ -28,10 +28,8 @@ class VectorIcon(points: Double) extends Drawing {
 }
 
 object VectorIcon {
-  /** Whether this platform draws a mark at all: the web, the desktop and Android do; a Roku and the Apple backend (an
-    * Apple TV, an iPhone, an iPad) draw no paths. */
-  def drawn: Boolean = Platform.kind != everyui.PlatformKind.Roku && Platform.kind != everyui.PlatformKind.TvOS &&
-    Platform.kind != everyui.PlatformKind.IOS
+  /** Whether this platform draws a mark at all: every one but a Roku, which draws no paths. */
+  def drawn: Boolean = Platform.kind != everyui.PlatformKind.Roku
 
   def apply(art: VectorArt, points: Double): VectorIcon = {
     val icon = new VectorIcon(points)

@@ -413,6 +413,7 @@ func uiSetRootScale(_ factor: V) -> V {
         CATransform3DMakeTranslation((f - 1) * cx, (f - 1) * cy, 0))
     root.layer.sublayerTransform = drawn
     EdgeGround.view?.layer.sublayerTransform = drawn
+    lookIf(root)?.changed()
     return .vNull
 }
 
@@ -446,7 +447,8 @@ func uiSetFont(_ node: V, _ file: V, _ weight: V, _ size: V) -> V {
         return .vNull
     }
     guard let l = view(node) as? UILabel else { return .vNull }
-    l.font = font(rtS(file), Int(dbl(weight)), dbl(size) > 0 ? dbl(size) : Double(l.font.pointSize))
+    let f = font(rtS(file), Int(dbl(weight)), dbl(size) > 0 ? dbl(size) : Double(l.font.pointSize))
+    l.font = (l as? OutlinedLabel)?.axed(f) ?? f
     place(l, geo(l))
     return .vNull
 }
@@ -495,6 +497,7 @@ func lineWidth(_ words: String, _ face: UIFont) -> CGFloat? {
 func uiTextWidth(_ node: V, _ uri: V, _ size: V) -> V {
     if let w = fieldWidth(view(node), dbl(size)) { return .vDbl(w) }
     guard let l = view(node) as? UILabel else { return .vDbl(0) }
+    if let w = (l as? OutlinedLabel)?.styledWidth() { return .vDbl(w) }
     let points = CGFloat(dbl(size))
     let f: UIFont = l.font.pointSize == points ? l.font : l.font.withSize(points)
     let kern = (l as? OutlinedLabel)?.kern ?? 0
@@ -525,7 +528,19 @@ func uiGetHeight(_ node: V) -> V {
 /// content; with VoiceOver off nothing else named it, so XCTest found no "Stop typing" button. A field of the
 /// platform's own inside it (NaboTV's DeviceField: a bare field in a box the focus stops on, a button) keeps it from
 /// being an element, which would hide the field from VoiceOver and from XCTest.
-final class NodeView: UIView {
+final class NodeView: UIView, Looked {
+    /// How its box looks (LooksRuntime.swift), and whether what it holds is cut to it (uiSetClip).
+    var look: Look? = nil
+    var clips = false
+    /// Where what it holds goes: itself, or a view inside it where its shadow or its ring is drawn outside its box.
+    var holder: UIView { look?.inner ?? self }
+    /// What it draws, where it is a drawing (uiFigure).
+    var figures: Figures? = nil
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        look?.apply()
+    }
+
     override var accessibilityLabel: String? {
         get {
             if let given = super.accessibilityLabel { return given }
@@ -591,8 +606,13 @@ func uiSetBackgroundColor(_ node: V, _ hex: V) -> V {
         (EdgeGround.view ?? v).backgroundColor = colour
         EdgeGround.colour = s.isEmpty ? .white : colour
         EdgeGround.paint()
-    } else {
-        view(node)?.backgroundColor = colour
+    } else if let l = view(node) as? OutlinedLabel {
+        // (the ground a UILabel draws for itself takes no corners unless its words are cut to them too)
+        l.layer.backgroundColor = colour.cgColor
+    } else if let v = view(node) {
+        v.backgroundColor = colour
+        // drawn again over its shadows, where it has any
+        lookIf(v)?.changed()
     }
     return .vNull
 }
@@ -621,6 +641,8 @@ enum EdgeGround {
         root.backgroundColor = .clear
         around.insertSubview(v, belowSubview: root)
         view = v
+        // (and its gradient with its ground)
+        lookIf(root)?.changed()
         return v
     }
 
@@ -664,7 +686,7 @@ func uiAppend(_ parent: V, _ child: V) -> V {
             ground.addSubview(c)
             EdgeGround.paint()
         } else {
-            p.addSubview(c)
+            ((p as? NodeView)?.holder ?? p).addSubview(c)
         }
     }
     return .vNull
@@ -744,7 +766,35 @@ func uiReadTextThen(_ path: V, _ done: V) -> V {
 
 /// An image node: a UIImageView that knows the picture it was last asked for, so one that comes after it was asked for
 /// another is never shown, and what it is drawn with (a tint, a blur), over the picture as it was decoded.
-final class PictureView: UIImageView {
+final class PictureView: UIImageView, Looked {
+    /// How its box looks (LooksRuntime.swift), and the view its picture is drawn in where that is not itself: over its
+    /// edge, and cut to its corners while its shadow is not.
+    var look: Look? = nil
+    private(set) var face: UIImageView? = nil
+    override var image: UIImage? {
+        get {
+            if let f = face { return f.image }
+            return super.image
+        }
+        set {
+            if let f = face { f.image = newValue } else { super.image = newValue }
+            // (darkened by its own shape)
+            if let l = look, l.darkened > 0 { l.changed() }
+        }
+    }
+    /// Its picture moved into a view of its own (Look.apply).
+    func hold() {
+        let made = UIImageView(image: super.image)
+        made.contentMode = contentMode
+        made.layer.magnificationFilter = layer.magnificationFilter
+        super.image = nil
+        addSubview(made)
+        face = made
+    }
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        look?.apply()
+    }
     /// The address asked for last, and a ticket that changes with it: what comes for an older ticket is let go.
     var uri = ""
     var ticket = 0
@@ -834,7 +884,9 @@ func uiSetImagePlaying(_ node: V, _ on: V) -> V {
 
 /// Whether the view's picture is smoothed as it is drawn larger than it is, or each of its pixels a square.
 func uiSetImageSmooth(_ node: V, _ on: V) -> V {
-    view(node)?.layer.magnificationFilter = rtB(on) ? .linear : .nearest
+    let filter: CALayerContentsFilter = rtB(on) ? .linear : .nearest
+    view(node)?.layer.magnificationFilter = filter
+    (view(node) as? PictureView)?.face?.layer.magnificationFilter = filter
     return .vNull
 }
 
@@ -1581,8 +1633,17 @@ func uiSetTint(_ node: V, _ hex: V) -> V {
     return .vNull
 }
 
-/// A gaussian blur of deviation `radius` (the app's units) over an image node's picture; anything else is drawn sharp.
+/// A gaussian blur of deviation `radius` (the app's units) over an image node's picture, or over all a container draws
+/// (Look.blurred); a label is drawn sharp.
 func uiSetBlur(_ node: V, _ radius: V) -> V {
+    if let n = view(node) as? NodeView {
+        let r = CGFloat(max(0, dbl(radius)))
+        if r == (n.look?.blurred ?? 0) { return .vNull }
+        let look = lookOf(n)
+        look.blurred = r
+        look.changed()
+        return .vNull
+    }
     guard let iv = view(node) as? PictureView else { return .vNull }
     let r = max(0, dbl(radius))
     if r == iv.blur { return .vNull }
@@ -1635,6 +1696,14 @@ final class ArtCanvas {
     let naturalWidth: Double
     let naturalHeight: Double
     var path = CGMutablePath()
+    /// The picture in the SVG being drawn, decoded, by its `data:` address (uiArtPicture).
+    var pictured: (String, Picture?)? = nil
+    func picture(_ data: String) -> Picture? {
+        if let p = pictured, p.0 == data { return p.1 }
+        let made = Pictures.dataAddress(data).flatMap { Pictures.raster($0.data, 0) }
+        pictured = (data, made)
+        return made
+    }
     init(_ width: Int, _ height: Int, _ naturalWidth: Double, _ naturalHeight: Double) {
         self.width = max(1, width); self.height = max(1, height)
         self.naturalWidth = naturalWidth; self.naturalHeight = naturalHeight
@@ -1694,6 +1763,30 @@ func uiArtStroke(_ r: V, _ g: V, _ b: V, _ a: V, _ width: V, _ cap: V, _ join: V
     cx.setMiterLimit(4)
     cx.strokePath()
     c.path = CGMutablePath()
+    return .vNull
+}
+
+/// A picture written into the SVG being drawn, its width or its height in pixels; 0 where it cannot be decoded.
+func uiArtPictureSide(_ data: V, _ high: V) -> V {
+    guard let p = Pictures.canvas?.picture(rtS(data)) else { return .vDbl(0) }
+    return .vDbl(rtB(high) ? p.height : p.width)
+}
+/// That picture drawn at `at` (x, y, width, height) through the affine `matrix` (a to f), cut to `box` where `cut`.
+func uiArtPicture(_ data: V, _ matrix: V, _ at: V, _ box: V, _ cut: V, _ opacity: V) -> V {
+    let (m, r, b) = (rtItems(matrix).map { CGFloat(dbl($0)) }, rtItems(at).map { CGFloat(dbl($0)) },
+                     rtItems(box).map { CGFloat(dbl($0)) })
+    guard let c = Pictures.canvas, let cx = c.context, let image = c.picture(rtS(data))?.image?.cgImage,
+          m.count == 6, r.count == 4, b.count == 4 else { return .vNull }
+    cx.saveGState()
+    cx.concatenate(CGAffineTransform(a: m[0], b: m[1], c: m[2], d: m[3], tx: m[4], ty: m[5]))
+    if rtB(cut) { cx.clip(to: CGRect(x: b[0], y: b[1], width: b[2], height: b[3])) }
+    cx.setAlpha(CGFloat(dbl(opacity)))
+    cx.interpolationQuality = .high
+    // (Core Graphics draws a picture from its foot up, and the canvas runs down)
+    cx.translateBy(x: r[0], y: r[1] + r[3])
+    cx.scaleBy(x: 1, y: -1)
+    cx.draw(image, in: CGRect(x: 0, y: 0, width: r[2], height: r[3]))
+    cx.restoreGState()
     return .vNull
 }
 
@@ -2274,12 +2367,6 @@ func uiLaunchArg(_ name: V) -> V {
 
 func uiQuit() -> V { exit(0) }
 
-func uiSetRadius(_ node: V, _ radius: V) -> V {
-    view(node)?.layer.cornerRadius = CGFloat(rtDouble(radius))
-    view(node)?.layer.masksToBounds = rtDouble(radius) > 0
-    return .vNull
-}
-
 /// The character at a Unicode code point, as a string.
 func uiChr(_ codePoint: V) -> V {
     guard let scalar = Unicode.Scalar(UInt32(rtDouble(codePoint))) else { return .vStr("") }
@@ -2506,15 +2593,23 @@ func uiSwiped(_ keys: [String]) {
 }
 #endif
 
+/// What a view holds cut to its box, or not: by a view inside it where it has a shadow or a ring (Look).
+func clipNode(_ node: V, _ on: Bool) {
+    guard let n = view(node) as? NodeView else { view(node)?.clipsToBounds = on; return }
+    if n.clips == on { return }
+    n.clips = on
+    if let look = n.look { look.changed() } else { n.clipsToBounds = on }
+}
+
 /// Clip a view to width by height (a scroll viewport).
 func uiSetClip(_ node: V, _ width: V, _ height: V) -> V {
-    view(node)?.clipsToBounds = true
+    clipNode(node, true)
     return .vNull
 }
 
 /// What a view holds shown past it again: `uiSetClip` undone.
 func uiClearClip(_ node: V) -> V {
-    view(node)?.clipsToBounds = false
+    clipNode(node, false)
     return .vNull
 }
 
@@ -2536,9 +2631,13 @@ func uiSetOpacity(_ node: V, _ opacity: V) -> V {
 /// Its words, face and colour are kept here as they are set and given to UIKit together, as it is next laid out, and it
 /// is measured and placed then: UIKit works the whole label out again at each thing set, and a row's words being made
 /// have some ten things set, which was half the time a long table took. What is asked of it before that is answered.
-final class OutlinedLabel: UILabel {
+final class OutlinedLabel: UILabel, Looked {
+    /// How its box looks (LooksRuntime.swift).
+    var look: Look? = nil
     var edgeWidth: CGFloat = 0
     var edgeColor: UIColor = .clear
+    /// What its letters are painted with in place of their colour (uiSetTextGradient).
+    var inkWash: Wash? = nil
     /// Extra space after each letter (`uiSetLetterSpacing`), each wrapped line this far below the last (0: the face's
     /// own), where its lines sit ("start", "center", "end") and which way its words run ("" the app's, "auto", "ltr",
     /// "rtl"), and whether it wraps at its width. Where any is not as it starts the words are attributed text, which a
@@ -2548,6 +2647,46 @@ final class OutlinedLabel: UILabel {
     var align = "start" { didSet { restyle() } }
     var direction = "" { didSet { restyle() } }
     var wraps = false { didSet { restyle() } }
+    /// How many columns apart a tab's stops are (0: as the face has them), and a variable face's axes (axedFace).
+    var tabColumns = 0 { didSet { restyle() } }
+    var optical = ""
+    var variations: [Int: Double] = [:]
+    func axed(_ f: UIFont) -> UIFont { axedFace(f, optical, variations) }
+
+    /// Its words in runs, each in a look of its own, where they are (uiSetRuns), and the pictures in them that have come.
+    private(set) var runs: [WordRun] = []
+    private var pictures: [String: UIImage] = [:]
+    func give(_ made: [WordRun]) {
+        runs = made
+        words = made.map { $0.words }.joined()
+        let lines = wraps ? 0 : uiLineCount(words ?? "")
+        if numberOfLines != lines { numberOfLines = lines }
+        for run in made where !run.picture.isEmpty && pictures[run.picture] == nil {
+            let size = CGFloat(run.size > 0 ? run.size : Double(face.pointSize))
+            let side = size * runPictureEm * UIScreen.main.scale * CGFloat(UI.scale)
+            Pictures.want(run.picture, Double(side)) { [weak self] p in
+                guard let self = self, let image = p?.image else { return }
+                self.pictures[run.picture] = squared(image, side)
+                self.restyle()
+            }
+        }
+        restyle()
+    }
+    /// Words drawn in more than their one face and colour, or with tabs to stop, which are measured as UIKit draws them.
+    private var styled: Bool { !runs.isEmpty || (tabColumns > 0 && (words ?? "").contains("\t")) }
+    /// How wide they are on their own lines, whatever width the label has; nil for plain words.
+    func styledWidth() -> Double? {
+        guard styled else { return nil }
+        let room = CGSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+        return Double(drawn().boundingRect(with: room, options: [.usesLineFragmentOrigin], context: nil).width)
+    }
+    /// What UIKit is given to draw.
+    private func drawn() -> NSAttributedString {
+        var look: [NSAttributedString.Key: Any] = [.font: face, .foregroundColor: ink, .paragraphStyle: paragraph()]
+        if kern != 0 { look[.kern] = kern }
+        if runs.isEmpty { return NSAttributedString(string: words ?? "", attributes: look) }
+        return styledWords(runs, look, face) { pictures[$0] }
+    }
 
     private static let firstFace = UIFont.systemFont(ofSize: 32, weight: .semibold)
     private static let firstInk = uiColor("#1c1b1f")
@@ -2564,7 +2703,7 @@ final class OutlinedLabel: UILabel {
 
     override var text: String? {
         get { made ? words : super.text }
-        set { words = newValue; restyle() }
+        set { runs = []; words = newValue; restyle() }
     }
     override var font: UIFont! {
         get { made ? face : super.font }
@@ -2603,21 +2742,22 @@ final class OutlinedLabel: UILabel {
     /// label out again.
     func settle() {
         if !faceOwed && !wordsOwed {
-            if inkOwed { inkOwed = false; super.textColor = ink }
+            if !inkOwed { return }
+            inkOwed = false
+            // (one colour for all of a label's words would take the runs' own)
+            if runs.isEmpty { super.textColor = ink } else { super.attributedText = drawn() }
             return
         }
         faceOwed = false
         inkOwed = false
         wordsOwed = false
-        var look: [NSAttributedString.Key: Any] = [.font: face, .foregroundColor: ink, .paragraphStyle: paragraph()]
-        if kern != 0 { look[.kern] = kern }
-        super.attributedText = NSAttributedString(string: words ?? "", attributes: look)
+        super.attributedText = drawn()
     }
     /// A line of one face, measured by itself: exactly what UIKit's label says of it (the simulator's compared over
     /// faces, sizes and words), in a fifth of the time and with nothing given to the label. nil for words some of which
     /// another face draws, whose line UIKit may make taller.
     private func line() -> CGSize? {
-        guard numberOfLines == 1, kern == 0, advance == 0 else { return nil }
+        guard numberOfLines == 1, kern == 0, advance == 0, !styled else { return nil }
         guard let words = words, !words.isEmpty else { return .zero }
         guard let width = lineWidth(words, face) else { return nil }
         let scale = UIScreen.main.scale
@@ -2642,6 +2782,7 @@ final class OutlinedLabel: UILabel {
             place(self, geo(self))
         }
         super.layoutSubviews()
+        look?.apply()
     }
 
     override init(frame: CGRect) {
@@ -2666,13 +2807,17 @@ final class OutlinedLabel: UILabel {
         let side: NSTextAlignment = align == "center" ? .center : ((align == "end") != rtl ? .right : .left)
         let running: NSWritingDirection = rtl ? .rightToLeft : (direction.isEmpty ? .natural : .leftToRight)
         let key = (side.rawValue * 4 + running.rawValue + 1) * 2 + (wraps ? 1 : 0)
-        if advance == 0, let known = OutlinedLabel.paragraphs[key] { return known }
+        if advance == 0, tabColumns == 0, let known = OutlinedLabel.paragraphs[key] { return known }
         let p = NSMutableParagraphStyle()
         p.alignment = side
         p.lineBreakMode = wraps ? .byWordWrapping : .byClipping
         p.baseWritingDirection = running
+        if tabColumns > 0 {
+            p.tabStops = []
+            p.defaultTabInterval = (" " as NSString).size(withAttributes: [.font: face]).width * CGFloat(tabColumns)
+        }
         if advance > 0 { p.minimumLineHeight = advance; p.maximumLineHeight = advance }
-        else { OutlinedLabel.paragraphs[key] = p }
+        else if tabColumns == 0 { OutlinedLabel.paragraphs[key] = p }
         return p
     }
     // the colour is swapped for the edge's while the stroke is drawn, and a label redraws itself whenever its colour
@@ -2682,7 +2827,22 @@ final class OutlinedLabel: UILabel {
     override func setNeedsDisplay() { if !drawing { super.setNeedsDisplay() } }
 
     override func drawText(in rect: CGRect) {
-        guard edgeWidth > 0, let context = UIGraphicsGetCurrentContext() else { super.drawText(in: rect); return }
+        guard let context = UIGraphicsGetCurrentContext() else { super.drawText(in: rect); return }
+        look?.paint(context)
+        guard let wash = inkWash else { drawWords(rect, context); return }
+        // the words drawn apart, and the gradient over them only where they are
+        context.saveGState()
+        context.beginTransparencyLayer(auxiliaryInfo: nil)
+        drawWords(rect, context)
+        context.setBlendMode(.sourceIn)
+        wash.draw(context, bounds.size)
+        context.endTransparencyLayer()
+        context.restoreGState()
+    }
+
+    private func drawWords(_ rect: CGRect, _ context: CGContext) {
+        // (words in runs keep their own colours, which an edge drawn by another would take)
+        guard edgeWidth > 0, runs.isEmpty else { super.drawText(in: rect); return }
         drawing = true
         let fill = textColor
         context.setLineWidth(edgeWidth * 2)
@@ -3591,7 +3751,9 @@ final class FieldLines: UITextView {
 /// and the app (uiTouch), so a scroll it is in takes a drag that starts on it. What the person does in it is told to the
 /// program's hooks: each edit's words (typing, a paste, an input method's marked text), the keyboard taken and gone, the
 /// return key, what is chosen, a box's words' height; a paste is put to the app before it lands.
-final class FieldBox: UIView, UITextFieldDelegate, UITextViewDelegate {
+final class FieldBox: UIView, Looked, UITextFieldDelegate, UITextViewDelegate {
+    /// How its box looks (LooksRuntime.swift).
+    var look: Look? = nil
     /// Every field, held weakly: the collector's roots (uiFieldRoots), the app's direction (uiSetDirection).
     static let live = NSHashTable<FieldBox>.weakObjects()
     /// The field the keyboard is in, if it is one of these.
@@ -3699,6 +3861,7 @@ final class FieldBox: UIView, UITextFieldDelegate, UITextViewDelegate {
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        look?.apply()
         editor.frame = bounds
         if lines != nil {
             let room = hintLabel.sizeThatFits(CGSize(width: bounds.width, height: .greatestFiniteMagnitude))
@@ -4395,6 +4558,7 @@ func uiOnResize(_ f: V) -> V {
 
 /// The root resized (RootViewController.viewDidLayoutSubviews): each listener told.
 func uiResized() {
+    lookIf(UI.root)?.changed()
     for f in UI.resized { RtGuard("a resize", f, []) }
 }
 

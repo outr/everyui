@@ -6,7 +6,8 @@ import scala.sys.process.*
   * qtJvm/qtNativeImageSmoke on a native image of it): each shown, two Tabs pressed, a screenshot taken, quit. */
 object QtSmoke {
   val demos: Seq[String] = Seq("animation", "widgets", "input", "chat", "markdown", "logs", "tabs", "menus", "charts",
-    "dispose", "richlist", "icons", "sliders", "dates", "colors", "blocks", "typing", "drawer", "panes", "sidebar")
+    "dispose", "richlist", "icons", "sliders", "dates", "colors", "blocks", "typing", "drawer", "panes", "sidebar",
+    "looks")
 
   /** Every demo walked by `command` (the app's launch, its arguments after it) from `root`, under Qt's offscreen
     * platform and with no bus of the desktop's, a screenshot of each in `out`: the demos that ended badly, logged an

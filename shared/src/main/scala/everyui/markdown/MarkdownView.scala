@@ -37,7 +37,7 @@ import reactify.*
   * a chat's bubble needs to be as narrow as a short reply. With `breaks`, a line break in the text is a line break
   * where Markdown would join the lines, as a chat's messages have it.
   *
-  * On a Roku and an Apple TV, which draw no styled runs, words keep the paragraph's own style. */
+  * On a Roku, which draws no styled runs, words keep the paragraph's own style. */
 class MarkdownView(initial: String = "", val style: MarkdownStyle = MarkdownStyle(),
                    onLink: String => Unit = MarkdownView.follow, base: => String = Platform.origin(),
                    direction: TextDirection = TextDirection.Inherit, measures: Boolean = false,

@@ -45,6 +45,8 @@ class TraySpec extends FxSpec {
       }
       else None
     }
+    // (the one of the test before is closed, and the bus lets go of its name a moment after)
+    eventually(free(TrayIcon.Watcher)) shouldBe true
     own(w, TrayIcon.Watcher)
     w
   }

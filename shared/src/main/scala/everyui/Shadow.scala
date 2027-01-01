@@ -2,8 +2,8 @@ package everyui
 
 /** A soft shadow under a box: offset `x` and `y`, blurred over `blur` pixels, in `color`, grown on every side by
   * `spread` pixels before it is blurred (negative shrinks it, as CSS's spread: a shadow tucked under a translucent
-  * card). Several are layered by `Component.shadows`. The web draws all of it; the desktop draws the first layer
-  * without its spread, Android the first as its elevation, and a Roku and an Apple TV none. */
+  * card). Several are layered by `Component.shadows`. The web and Apple devices draw all of it; the
+  * desktop draws the first layer without its spread, Android the first as its elevation, and a Roku none. */
 case class Shadow(x: Double, y: Double, blur: Double, color: Color, spread: Double = 0.0) {
   /** As the seam takes it: `"x y blur spread #rrggbbaa"`. */
   def encoded: String = x.toString + " " + y.toString + " " + blur.toString + " " + spread.toString + " " + color.toHexAlpha

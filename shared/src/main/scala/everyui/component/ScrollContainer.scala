@@ -100,7 +100,7 @@ class ScrollContainer(val horizontal: Boolean = false, val followsDirection: Boo
     * clear over that length, showing what is behind it, at the start once it has scrolled from there and at the end
     * while there is more to come, following the scroll and the viewport's size, never more than half the viewport.
     * The web masks the node (`mask-image`), the desktop clips it to a gradient, and Android fades its edges as its own
-    * scrolling views do; a Roku and an Apple TV draw no fade. */
+    * scrolling views do; Apple devices mask theirs; a Roku draws no fade. */
   val edgeFade: Var[Double] = own(Plain[Double](0.0))
 
   /** The room a rail's own scrollbar takes along its foot while it has more than shows, which what holds it adds to

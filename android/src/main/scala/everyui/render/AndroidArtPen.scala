@@ -1,7 +1,8 @@
 package everyui.render
 
-import android.graphics.{Canvas, Paint}
-import everyui.draw.{ArtPen, Path}
+import android.graphics.{BitmapFactory, Canvas, Matrix, Paint, RectF}
+import everyui.draw.{ArtPen, ArtPicture, Path}
+import everyui.spatial.Rect
 
 /** [[ArtPen]] on an Android canvas (one over a Bitmap, `Host.svgBitmap`): each shape's path made an
   * `android.graphics.Path` and drawn with an antialiased paint, filled or stroked. Safe on a loading thread, as the
@@ -34,10 +35,30 @@ final class AndroidArtPen(canvas: Canvas) extends ArtPen {
     paint.setStrokeMiter(4f)
     canvas.drawPath(AndroidArtPen.path(path), paint)
   }
+
+  def picture(p: ArtPicture): Unit =
+    everyui.image.DataAddress(p.data).flatMap { case (_, b) => Option(BitmapFactory.decodeByteArray(b, 0, b.length)) } match {
+      case Some(bitmap) =>
+        val (wide, high) = (bitmap.getWidth.toDouble, bitmap.getHeight.toDouble)
+        val m = p.matrix.map(_.toFloat)
+        val to = new Matrix()
+        to.setValues(Array(m(0), m(2), m(4), m(1), m(3), m(5), 0f, 0f, 1f))
+        canvas.save()
+        canvas.concat(to)
+        if (p.slice) canvas.clipRect(AndroidArtPen.rect(p.box(wide, high)))
+        val look = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG)
+        look.setAlpha(math.round(p.opacity * 255.0).toInt)
+        canvas.drawBitmap(bitmap, null, AndroidArtPen.rect(p.drawn(wide, high)), look)
+        canvas.restore()
+        bitmap.recycle()
+      case None => Platform.log("Image: a picture in an SVG could not be decoded")
+    }
 }
 
 object AndroidArtPen {
   def argb(c: everyui.Color): Int = (c.alphaInt << 24) | (c.redInt << 16) | (c.greenInt << 8) | c.blueInt
+
+  def rect(r: Rect): RectF = new RectF(r.x.toFloat, r.y.toFloat, r.right.toFloat, r.bottom.toFloat)
 
   /** The four steps every backend draws, as Android's own path. */
   def path(path: Path): android.graphics.Path = {

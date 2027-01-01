@@ -10,7 +10,7 @@ import reactify.*
 /** A small dial: a half ring from `min` at the left to `max` at the right, lit as far as `value`, the value written
   * large under its middle and its `label` under that. Like a `Meter` it turns the palette's warning or danger past
   * `warnAt` or `dangerAt` (shares of the way; 0 for never), and its unlit part is a lighter step of the lit one's
-  * colour. It is as wide as it is given (`size.width`) and half that tall, with its words. A Roku and an Apple TV draw
+  * colour. It is as wide as it is given (`size.width`) and half that tall, with its words. A Roku draws
   * no curves: there the dial is a bar.
   *
   * {{{

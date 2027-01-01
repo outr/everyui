@@ -20,7 +20,7 @@ import scala.concurrent.duration.*
   * above the dim and pointed at as ever.
   *
   * The hole is four bands of dim around it, so it costs a handful of nodes on a Roku, and moving it is moving them;
-  * its corners are rounded by four small drawings where the platform draws curves (not a Roku or an Apple TV, whose
+  * its corners are rounded by four small drawings where the platform draws curves (not a Roku, whose
   * hole is square, the ring rounded). The dim is the theme's (`Theme.backdrop`) and the ring its accent, unless set.
   *
   * {{{
@@ -178,7 +178,7 @@ object Spotlight {
 
   /** Whether the platform rounds the hole: it draws curves. */
   def curves: Boolean =
-    Platform.kind != PlatformKind.Roku && Platform.kind != PlatformKind.TvOS && Platform.kind != PlatformKind.IOS
+    Platform.kind != PlatformKind.Roku
 
   // the platform's own handling of the pointer stops at `c`: a press, a click, a long press, the wheel and a hover over
   // it are its own, and reach nothing under it (a finger on Android, which passes what a view does not take)

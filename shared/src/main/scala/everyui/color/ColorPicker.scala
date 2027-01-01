@@ -20,10 +20,10 @@ import reactify.*
   * arrows move the area's thumb both ways and a slider's along it (Shift ten times as far; Home and End to a slider's
   * ends). Each says what it is and where it stands to a screen reader.
   *
-  * On a Roku or an Apple TV, which draw no gradients, there is no area (`area`): saturation and brightness are sliders
+  * On a Roku, which draws no gradients, there is no area (`area`): saturation and brightness are sliders
   * like the hue, drawn in bands of solid colour, and everything is reached by the d-pad: Up and Down from one control
   * to the next, Left and Right along a slider or a row of swatches, OK on a swatch, and a field takes its value from the
-  * platform's keyboard. On Android TV (a remote, with gradients) the area stays: OK starts moving its thumb, OK or
+  * platform's keyboard. On Android TV and an Apple TV (a remote, with gradients) the area stays: OK starts moving its thumb, OK or
   * Back stops.
   *
   * {{{

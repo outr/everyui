@@ -14,7 +14,7 @@ import reactify.*
   * parts the smallest are folded into one, "Other", in the de-emphasis grey.
   *
   * Read at a glance, it says how one whole splits; to compare the parts with each other, ranked bars say it better
-  * (`BarChart(…, horizontal = true)`). A Roku and an Apple TV draw no curves: there it is a segmented bar, each part a
+  * (`BarChart(…, horizontal = true)`). A Roku draws no curves: there it is a segmented bar, each part a
   * block of its share, over the same legend.
   *
   * {{{

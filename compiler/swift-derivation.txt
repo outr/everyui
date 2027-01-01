@@ -1938,8 +1938,11 @@ class SwiftEmitter(
       }
       currentClass = Symbol.noSymbol
 @@ new
+      // (but one named as a value of the class is, `val status` beside `def status(s: Activity)`: the value is what is read
+      // by that name, and the method, called by its function as all of these are, took its place)
+      val values = cd.body.collect { case vd: ValDef => brSafe(vd.name) }.toSet
       cd.body.foreach {
-        case dd @ DefDef(name, _, _, Some(_)) if emittableMethod(dd) =>
+        case dd @ DefDef(name, _, _, Some(_)) if emittableMethod(dd) && !values(memberName(dd.symbol, name)) =>
           val mn = memberName(dd.symbol, name)
           out.append(s"  ${field("this", mn)} = rtFn(${cn}_$mn)\n")
         case _ => ()

@@ -114,7 +114,7 @@ class TextView(node: RenderNode = Nodes.text()) extends Component(node) {
       stale = true
       measure.trigger()
     }))
-  /** The letters painted with a gradient instead of `color` (the web; elsewhere its first stop). */
+  /** The letters painted with a gradient instead of `color` (the web and Apple devices; elsewhere its first stop). */
   lazy val fill: Prop[Option[Gradient]] = own(new Prop[Option[Gradient]](None, g => g match {
     case Some(value) => node.setTextGradient(value.angle, value.encoded)
     case None => node.setTextGradient(0.0, "")

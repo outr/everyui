@@ -252,6 +252,8 @@ import everyui.render.Platform
   *              /background/opened), the settings pages, the restarts heard, and pushes with buttons delivered in 3 s
   *              (Done, Approve and Deny run with the app closed) (`theme=light`); also at a launch to /background; not
   *              on a Roku or an Apple TV (app/full: FullDemos)
+  *   looks      how a box and its words can look, a tile each, to compare a platform with the web (`theme=light`,
+  *              `from=<n>`, `zoom=`: LooksDemo)
   *   selfupdate the example updating itself on Android (`update=` a file or an address, `size=`, `sha=`, `when=`,
   *              `wifi=1`, `offer=1`, `busy=1`: SelfUpdateDemo); also at a launch to /selfupdate; not on a Roku or an
   *              Apple TV (app/full: FullDemos)
@@ -319,6 +321,7 @@ import everyui.render.Platform
   else if (demo == "menus") MenusDemo.run()
   else if (demo == "holdmenu") HoldMenuDemo.run()
   else if (demo == "svg") SvgDemo.run()
+  else if (demo == "looks") LooksDemo.run()
   else if (demo == "pictures") PicturesDemo.run()
   else if (demo == "wrap") TextWrapDemo.run()
   else if (demo == "completion") CompletionDemo.run()

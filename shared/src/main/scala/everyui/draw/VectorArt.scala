@@ -11,10 +11,11 @@ import everyui.render.Platform
   * `naturalWidth` by `naturalHeight` is its own size where its file gives one (its `<svg>`'s width and height), `align`
   * how it sits in a box of another shape (SVG's `preserveAspectRatio`: "xMidYMid", "xMinYMax" and the rest, always as
   * meet, or "none" to be stretched to it), `ends` each shape's stroke ends and corners ("round round"; SVG's own "butt
-  * miter" where it has none) and `skipped` what of its file was not drawn (a gradient, text, a filter), in words. */
+  * miter" where it has none) and `skipped` what of its file was not drawn (a gradient, text, a filter), in words. `pictures` are those written into it,
+  * which only `paint` draws. */
 case class VectorArt(left: Double, top: Double, width: Double, height: Double, shapes: List[Figure],
                      naturalWidth: Double = 0.0, naturalHeight: Double = 0.0, align: String = "xMidYMid",
-                     ends: List[String] = Nil, skipped: List[String] = Nil) {
+                     ends: List[String] = Nil, skipped: List[String] = Nil, pictures: List[ArtPicture] = Nil) {
   /** The shapes fitted into a square `size` pixels on a side, kept in proportion and centred (SVG's own `xMidYMid
     * meet`), all in `color`, as much of it as each shape's own opacity lets through. */
   def figures(size: Double, color: Color): List[Figure] =
@@ -37,7 +38,7 @@ case class VectorArt(left: Double, top: Double, width: Double, height: Double, s
     else if (naturalHeight > 0.0 && height > 0.0) (naturalHeight * width / height, naturalHeight)
     else (width, height)
 
-  /** Every shape in its own colours, in order (each filled, then stroked), into a picture `wide` by `high` pixels with
+  /** Every shape in its own colours and every picture, in order (each shape filled, then stroked), into a picture `wide` by `high` pixels with
     * `pen`: the viewBox fitted to it by `align`, kept in proportion and placed (meet) or stretched to it ("none"). */
   def paint(pen: ArtPen, wide: Double, high: Double): Unit = if (width > 0.0 && height > 0.0) {
     val stretched = align == "none"
@@ -49,7 +50,16 @@ case class VectorArt(left: Double, top: Double, width: Double, height: Double, s
     val dx = (wide - width * sx) * across - left * sx
     val dy = (high - height * sy) * down - top * sy
     var rest = ends
+    var waiting = pictures
+    var shape = 0
+    def picturesOver(shapes: Int): Unit = while (waiting.nonEmpty && waiting.head.over <= shapes) {
+      val p = waiting.head
+      waiting = waiting.tail
+      pen.picture(p.copy(matrix = VectorArt.multiply(List(sx, 0.0, 0.0, sy, dx, dy), p.matrix)))
+    }
     shapes.foreach { f =>
+      picturesOver(shape)
+      shape += 1
       val finish = if (rest.nonEmpty) rest.head else "butt miter"
       rest = if (rest.nonEmpty) rest.tail else Nil
       val path = f.path.transformed(sx, 0.0, 0.0, sy, dx, dy)
@@ -57,6 +67,7 @@ case class VectorArt(left: Double, top: Double, width: Double, height: Double, s
       f.stroke.foreach(c => pen.stroke(path, c, f.width * math.sqrt(sx * sy), finish.takeWhile(_ != ' '),
         finish.dropWhile(_ != ' ').trim))
     }
+    picturesOver(shape)
   }
 }
 
@@ -87,9 +98,10 @@ object VectorArt {
     * stroked in its `stroke` `stroke-width` wide (with its linecap and linejoin), by its `fill-rule`, at its
     * `fill-opacity`, `stroke-opacity` and the `opacity` of it and every group round it, each taken from the `<svg>`
     * and `<g>` round it where it has none of its own, attributes and `style` alike. A colour is a name, #rgb, #rrggbb,
-    * rgb(), rgba(), "none" or `currentColor` (its `color`, or black). A gradient is drawn in its first colour; text,
-    * `<use>`, an embedded image, a filter, a mask, a clip, a marker, a pattern and a CSS `<style>` are not drawn, each
-    * named in `skipped`, and what is left drawn. A group's opacity is each shape's (where two of its shapes overlap,
+    * rgb(), rgba(), "none" or `currentColor` (its `color`, or black). A gradient is drawn in its first colour; an
+    * `<image>` written into the file (a `data:` address of pixels) where it stands, by its own `preserveAspectRatio`;
+    * text, `<use>`, an image elsewhere, a filter, a mask, a clip, a marker, a pattern and a CSS `<style>` are not
+    * drawn, each named in `skipped`, and what is left drawn. A group's opacity is each shape's (where two of its shapes overlap,
     * the one under shows through). None where it holds no SVG.
     *
     * Total on any text, as a picture from the network may be anything: a tag or attribute whose name is no XML name
@@ -112,6 +124,7 @@ object VectorArt {
     var shapes: List[Figure] = Nil
     var ends: List[String] = Nil
     var skipped: List[String] = Nil
+    var pictures: List[ArtPicture] = Nil
     // what each open group hands down (its own attributes over all round it's), innermost first, and its transform and
     // opacity with all round it: one look a shape, however deep (a look through every group for each was the square
     // of the depth, and a file of nested groups held its thread for minutes)
@@ -156,9 +169,22 @@ object VectorArt {
           }
         } else if (name == "text") skip("text")
         else if (name == "use") skip("<use>")
-        else if (name == "image") skip("embedded images")
-        else if (all.get("display") != Some("none") && all.get("visibility") != Some("hidden") &&
-          all.get("visibility") != Some("collapse"))
+        else if (all.get("display") == Some("none") || all.get("visibility") == Some("hidden") ||
+          all.get("visibility") == Some("collapse")) ()
+        else if (name == "image") {
+          // a length, or a share of the drawing's own
+          def n(key: String, whole: Double): Double = own.get(key).map { v =>
+            if (v.trim.endsWith("%")) length(v) * whole / 100.0 else length(v)
+          }.getOrElse(0.0)
+          val (wide, high) = box.map(b => (b._3, b._4)).getOrElse((0.0, 0.0))
+          val fit = own.getOrElse("preserveAspectRatio", "xMidYMid").trim
+          val p = ArtPicture(own.getOrElse("href", ""), shapes.length, n("x", wide), n("y", high), n("width", wide),
+            n("height", high), fit.takeWhile(_ > ' '), fit.contains("slice"), opacity, m)
+          if (!ArtPicture.readable(p.data)) skip("images elsewhere (only one written into it is drawn)")
+          else if (!(p.x :: p.y :: p.width :: p.height :: m).forall(finite)) skip("shapes too large to draw")
+          else if (p.width >= 0.0 && p.height >= 0.0) pictures = p :: pictures
+        }
+        else
           shape(name, own).foreach { path =>
             val current = all.get("color").flatMap(SvgColor(_)).getOrElse(Color.Black)
             def faded(c: Color, key: String): Color =
@@ -182,7 +208,7 @@ object VectorArt {
     if (!found) None
     else {
       val (l, t, w, h) = box.getOrElse((0.0, 0.0, 24.0, 24.0))
-      Some(VectorArt(l, t, w, h, shapes.reverse, natural._1, natural._2, align, ends.reverse, skipped))
+      Some(VectorArt(l, t, w, h, shapes.reverse, natural._1, natural._2, align, ends.reverse, skipped, pictures.reverse))
     }
   }
 
@@ -201,9 +227,17 @@ object VectorArt {
         val tag = svg.substring(at + 1, math.min(close, svg.length))
         at = close + 1
         val body = tag.stripPrefix("/").stripSuffix("/")
-        localName(body.takeWhile(c => c > ' ')).foreach(name => f(name, body, tag.startsWith("/"), tag.endsWith("/")))
+        localName(body.substring(0, blank(body, 0))).foreach(name => f(name, body, tag.startsWith("/"), tag.endsWith("/")))
       }
     }
+  }
+
+  // where the first white space of `s` is from `from` on, its length where there is none: looked for a letter at a time,
+  // as a tag can hold a whole picture, which a search of every letter made a list of first
+  private def blank(s: String, from: Int): Int = {
+    var i = from
+    while (i < s.length && s.charAt(i) > ' ') i += 1
+    i
   }
 
   /** An XML name without its namespace's prefix ("svg:rect" is "rect", "rect" itself): None where it is none, as for
@@ -312,14 +346,13 @@ object VectorArt {
   // the `>` that ends the tag starting at `from`, past any in its quoted values
   private def closing(svg: String, from: Int): Int = {
     var i = from + 1
-    var quote = ' '
-    while (i < svg.length && (quote != ' ' || svg.charAt(i) != '>')) {
+    while (i < svg.length && svg.charAt(i) != '>') {
       val c = svg.charAt(i)
-      if (quote == ' ' && (c == '"' || c == '\'')) quote = c
-      else if (c == quote) quote = ' '
+      // (on to the quote that ends the value, which may be a whole picture's)
+      if (c == '"' || c == '\'') i = end(svg, svg.indexOf(c, i + 1), 0)
       i += 1
     }
-    i
+    math.min(i, svg.length)
   }
 
   /** A tag's attributes by name (without a namespace's prefix), with its `style`'s declarations over them. One whose
@@ -327,7 +360,7 @@ object VectorArt {
     * name alone is taken. */
   private def attributes(tag: String): Map[String, String] = {
     var out = Map.empty[String, String]
-    var i = tag.indexWhere(c => c <= ' ')
+    var i = blank(tag, 0)
     while (i >= 0 && i < tag.length) {
       val eq = tag.indexOf('=', i)
       if (eq < 0) i = -1
@@ -339,7 +372,8 @@ object VectorArt {
         if (q >= tag.length) i = -1
         else {
           val quote = tag.charAt(q)
-          val stop = if (quote == '"' || quote == '\'') tag.indexOf(quote, q + 1) else tag.indexWhere(c => c <= ' ', q)
+          val stop = if (quote == '"' || quote == '\'') tag.indexOf(quote, q + 1)
+            else if (blank(tag, q) < tag.length) blank(tag, q) else -1
           val value = if (stop < 0) tag.substring(if (quote == '"' || quote == '\'') q + 1 else q)
             else tag.substring(if (quote == '"' || quote == '\'') q + 1 else q, stop)
           name.foreach(n => out = out + (n -> value.trim))

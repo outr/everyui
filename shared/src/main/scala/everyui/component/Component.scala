@@ -415,7 +415,7 @@ class Component(val node: RenderNode) {
   }
   /** How much of it shows, by the alpha of a gradient over it (`Gradient`, linear or radial): where the gradient is
     * opaque it is drawn, where it is clear nothing is, the box's children with it (CSS's `mask-image`): a field of
-    * dots fading out from a point. Only the web masks; elsewhere it is drawn whole. */
+    * dots fading out from a point. The web and Apple devices mask; elsewhere it is drawn whole. */
   lazy val mask: Prop[Option[Gradient]] = own(new Prop[Option[Gradient]](None, g => {
     if (g.exists(_.radial.nonEmpty)) sized()
     drawMask()
@@ -442,7 +442,7 @@ class Component(val node: RenderNode) {
   }
   /** What shows through it blurred, a gaussian's deviation in pixels, while its own content stays sharp: a pane of
     * frosted glass over what is behind it (CSS's `backdrop-filter`, Flutter's `BackdropFilter`). Its background should
-    * be translucent for anything to show. Only the web blurs behind; elsewhere what is behind shows sharp, so a design
+    * be translucent for anything to show. The web and Apple devices blur behind; elsewhere what is behind shows sharp, so a design
     * that needs the glass to read gives the pane a fill that reads without it. None below Full
     * (`everyui.perf.Quality`). */
   lazy val backdropBlur: Prop[Double] = own(new Prop[Double](0.0, _ => {
@@ -450,20 +450,20 @@ class Component(val node: RenderNode) {
     drawBlur()
   }))
   /** How far it is blurred: a gaussian's deviation in pixels, as the web's `filter: blur()` takes it; 0 is sharp. The
-    * web, the desktop and Android draw it (before Android 12 only on a container or a picture); elsewhere it is drawn
-    * sharp. */
+    * web, the desktop, Android (before Android 12 only on a container or a picture) and Apple devices (a container or a
+    * picture) draw it; a Roku draws it sharp. */
   lazy val blur: Prop[Double] = own(new Prop[Double](0.0, r => {
     blurred = true
     drawBlur()
   }))
-  /** A soft shadow under the box (the web and the desktop; Android's elevation). */
+  /** A soft shadow under the box (Android's is its elevation; a Roku draws none). */
   lazy val shadow: Prop[Option[Shadow]] = own(new Prop[Option[Shadow]](None, _ => {
     shadowed = true
     drawShadow()
   }))
   /** More shadows under the box, layered under `shadow` (the first on top, as CSS lists them): a card's tight shadow
-    * and its wide soft one, each with its own spread. The web draws every layer; elsewhere the first of `shadow` and
-    * these is drawn, as `Shadow` says. */
+    * and its wide soft one, each with its own spread. The web and Apple devices draw every layer; elsewhere the
+    * first of `shadow` and these is drawn, as `Shadow` says. */
   lazy val shadows: Prop[List[Shadow]] = own(new Prop[List[Shadow]](Nil, _ => {
     shadowed = true
     drawShadow()
@@ -493,7 +493,7 @@ class Component(val node: RenderNode) {
       case Some(value) => node.setShadow(value.x, value.y, value.blur, Component.css(value.color))
       case None => node.setShadow(0.0, 0.0, 0.0, "")
     }
-    // layers, or a spread: what only the web draws, over the first
+    // layers, or a spread: what the web and Apple devices draw, in place of the first
     if (all.size > 1 || all.exists(_.spread != 0.0)) node.setShadowLayers(Shadow.encode(all))
   }
   /** The change of `Quality.level` it was last drawn at: one made before a change and put on the screen after it is
@@ -530,7 +530,7 @@ class Component(val node: RenderNode) {
   }
   private[everyui] def whiteSpaceNow: WhiteSpace = if (whiteSpaceMade) whiteSpace() else WhiteSpace.NoWrap
   /** How many columns of its face apart a tab's stops are in its words (code's 4): left as the platform has them,
-    * a browser's and the desktop's 8, until set. A Roku and an Apple TV draw a tab as their fonts do. */
+    * a browser's and the desktop's 8, until set. A Roku draws a tab as its font does. */
   lazy val tabSize: Prop[Int] = own(new Prop[Int](8, n => node.setTabSize(n), () => measure.trigger()))
 
   // whether `flex` has been made: one never made is 0, and a layout looking at every child's need not make it
@@ -583,7 +583,7 @@ class Component(val node: RenderNode) {
   def absoluteTop: Double = position.top() + parent().map(_.absoluteTop).getOrElse(0.0)
 
   /** What a pointer resting here says; nothing where there is no pointer. With a `tipView`, what a screen reader hears
-    * of the tip (its description) and what is drawn in its place where the app's own cannot be (a Roku, an Apple TV). */
+    * of the tip (its description) and what is drawn in its place where the app's own cannot be (a Roku). */
   lazy val tooltip: Prop[String] = own(new Prop[String]("", _ => tipWords()))
   /** A tip the app draws (`everyui.tooltip.Tooltip`): styled words over several lines, pictures, a small chart, or a
     * `RichTip`. Made each time it opens, as the pointer rests here, the keys bring the focus here (`Tooltip.onFocus`)
@@ -623,6 +623,7 @@ class Component(val node: RenderNode) {
   private def tipWords(): Unit = {
     node.setTooltip(if (tipDrawn) "" else tooltip())
     if (tipMade) describe()
+    saysAnew()
   }
   /** What whatever reads the page hears of it after its name (a list row's tip): the web's `aria-describedby`, TalkBack's
     * hint; nothing where the platform has no reader of descriptions. */
@@ -648,9 +649,11 @@ class Component(val node: RenderNode) {
   lazy val describedBy: Prop[Option[Component]] =
     own(new Prop[Option[Component]](None, d => node.setDescribedBy(d.map(_.node))))
   // its description and, after it, what is wrong with it (`invalid`)
-  private def describe(): Unit =
+  private def describe(): Unit = {
     node.setDescription(List(accessibleDescription(), if (tipDrawn) tooltip() else "", invalid()).filter(_.nonEmpty)
       .mkString(". "))
+    saysAnew()
+  }
   /** The pointer's shape over it, by its CSS name ("col-resize", "row-resize", "pointer", "text"), where there is a
     * pointer to shape; "" leaves the platform's own. */
   lazy val cursor: Prop[String] = own(new Prop[String]("", c => node.setCursor(c)))
@@ -683,6 +686,7 @@ class Component(val node: RenderNode) {
   private def said(s: Semantics): Unit = {
     node.setSemantics(if (s.role.isEmpty) impliedRole else s.role, s.level, s.label)
     node.setSemanticState(s.range, s.checked, s.expanded, s.selected, s.sort, s.current, s.description)
+    saysAnew()
   }
   /** The role it has with no `semantics` of its own: a button, where it is an app's own (a plain `Container`, or a
     * kind of the app's), takes the focus, hears a click and takes no typing. EveryUI's own kinds say what they are. */
@@ -696,6 +700,7 @@ class Component(val node: RenderNode) {
     * longer does. */
   private[everyui] def heardClick(): Unit = {
     clickHeard = true
+    saysAnew()
     if (!implying && Component.appMade(this)) {
       implying = true
       focusable.attach(_ => said(semantics()))
@@ -708,7 +713,18 @@ class Component(val node: RenderNode) {
   /** Passed over, with all it holds, by whatever reads the screen (the web's `aria-hidden`, TalkBack, AT-SPI and JavaFX
     * leaving it out of the tree, VoiceOver's hidden elements), though still drawn: what an open dialog's sheet covers
     * (Modal), so a screen reader hears the top dialog alone. */
-  private[everyui] lazy val readerHidden: Prop[Boolean] = own(new Prop[Boolean](false, h => node.setReaderHidden(h)))
+  private[everyui] lazy val readerHidden: Prop[Boolean] = own(new Prop[Boolean](false, h => {
+    hiddenAsked = h
+    sayHidden()
+  }))
+  private var hiddenAsked = false
+  /** Whether it has nothing to say to whatever reads the screen, and is passed over though nothing asked for it: an icon
+    * beside words (`MaterialIconView`). */
+  private[everyui] def wordless: Boolean = false
+  private[everyui] def sayHidden(): Unit = node.setReaderHidden(hiddenAsked || wordless)
+  /** What it says to a reader may have changed (its semantics, its tip, its description, a click it answers): heard by
+    * a kind that is passed over while it says nothing. */
+  private[everyui] def saysAnew(): Unit = ()
   /** What is wrong with what it holds ("Enter an email address"), "" while nothing is: whatever reads the page hears
     * that it is invalid, and why (the web's `aria-invalid` and its description, TalkBack's error, the desktop's help
     * text), and the words are read out at once as they come while the focus is in it. How it looks is the

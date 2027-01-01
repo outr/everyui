@@ -41,7 +41,7 @@ import reactify.*
   * }}}
   *
   * The web, the desktop and Android pan, zoom and pinch (`Gestures.pinches`: a desktop's trackpad pinch, and two
-  * fingers on a touch screen). A Roku and an Apple TV move by the remote's keys alone; what they draw of a drawing is
+  * fingers on a touch screen). A Roku and an Apple TV move by the remote's keys alone; what a Roku draws of a drawing is
   * what rectangles can (`everyui.draw.Block`). */
 class ZoomCanvas extends Container {
   override def kind: String = "ZoomCanvas"

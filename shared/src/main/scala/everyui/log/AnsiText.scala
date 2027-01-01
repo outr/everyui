@@ -13,7 +13,7 @@ import everyui.text.TextRun
   * own made to read on its ground where it is `readable`; bold, dim, italic, underline and strike; a ground of its own
   * as the run's background where `grounds`; a link as its `href`), each line's end a plain "\n", runs next to each
   * other in one style joined; `strip` gives the words alone, a line to a line. Where the platform draws no ground
-  * behind a run (`AnsiText.grounds`: the desktop, a Roku and an Apple TV), a reversed run is drawn as it would be
+  * behind a run (`AnsiText.grounds`: the desktop and a Roku), a reversed run is drawn as it would be
   * unreversed and grounds are left out, so no words are drawn in the colour of the ground they would have been on.
   *
   * {{{
@@ -41,9 +41,10 @@ object AnsiText {
     out.reverse
   }
 
-  /** Whether the platform draws a run's ground (`TextRun.background`): the web and Android do; the desktop's
-    * JavaFX, a Roku and an Apple TV do not. */
-  def grounds: Boolean = PlatformKinds.browser(Platform.kind) || Platform.kind == PlatformKind.Android
+  /** Whether the platform draws a run's ground (`TextRun.background`): the web, Android and Apple devices do; the
+    * desktop's JavaFX and a Roku do not. */
+  def grounds: Boolean = PlatformKinds.browser(Platform.kind) || Platform.kind == PlatformKind.Android ||
+    Platform.kind == PlatformKind.IOS || Platform.kind == PlatformKind.TvOS
 
   /** `text` with every escape and control character taken out, a line to a line: its words as a terminal shows them. */
   def strip(text: String): String = lines(text).map(_.text).mkString("\n")

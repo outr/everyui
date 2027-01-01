@@ -49,6 +49,7 @@ class RenderNode(val sg: SGNode) {
   def getText(): String = uiGetText(sg)
   def setText(text: String): Unit = {
     words = text
+    styled = Nil
     uiSetText(sg, text)
   }
 
@@ -100,6 +101,8 @@ class RenderNode(val sg: SGNode) {
     val file = slanted.map(_.file).getOrElse(Faces(fontFamily, fontWeight).file)
     uiSetFont(sg, file, fontWeight, fontPoints)
     if (italic && slanted.isEmpty) uiSetItalic(sg)
+    // runs with a weight, a slant or a size of their own take the rest of their face from the paragraph's
+    if (styled.exists(RenderNode.faced)) uiSetRuns(sg, styled.flatMap(fields))
   }
 
   /** The laid-out size in points. Text is as wide as its face makes it at exactly its size (the advance width,
@@ -361,6 +364,8 @@ class RenderNode(val sg: SGNode) {
 
   /** `"#rrggbb"`, or `""` for transparent. */
   def setBackgroundColor(hex: String): Unit = uiSetBackgroundColor(sg, hex)
+  /** Rounded corners: the ground's, the edge's and the shadow's, and a picture cut to them; what a container holds only
+    * where it cuts that to its box (`setClip`, `setBoxClip`), as on the web. */
   def setRadius(radius: Double): Unit = uiSetRadius(sg, radius)
 
   /** Every view is placed by its own position, so there is no position type to set. */
@@ -388,14 +393,17 @@ class RenderNode(val sg: SGNode) {
   def setLeftToRight(): Unit = ()
   /** The shared ScrollContainer draws no scrollbar here. */
   def setScrollbarColor(hex: String): Unit = ()
-  /** No scrollbar is drawn here, and no fade: what is out of the viewport is cut at its edge. */
+  /** No scrollbar is drawn here. */
   def setScrollbarShown(shown: Boolean): Unit = ()
   /** The shared ScrollContainer turns a wheel turned down over a rail along it (`wheelAlong`): nothing for the node. */
   def setWheelAlong(on: Boolean): Unit = ()
   /** Hidden from the page by the scroll it is in, out of its view, and found again by the page's find (the web's): here
     * a scroll hides what is out of its view by `setVisible` (`Component.scrollOut`), and nothing is done. */
   def setCulled(culled: Boolean, found: () => Unit): Unit = ()
-  def setEdgeFade(horizontal: Boolean, start: Double, end: Double): Unit = ()
+  /** Its ends faded to clear over `start` and `end` (its left and right, or its top and bottom), showing what is behind:
+    * a mask on the view, which stays as what it holds moves under it. Where it has a mask of its own too, the fade is
+    * what is drawn, as the later of the two is on the web. */
+  def setEdgeFade(horizontal: Boolean, start: Double, end: Double): Unit = uiSetEdgeFade(sg, horizontal, start, end)
   def setScrollTop(y: Double): Unit = ()
   /** How far the node has scrolled its own overflow: a box of lines' words, scrolled in its UITextView on an iPhone or
     * an iPad; never anything else, here, where the ScrollContainer shifts the content. */
@@ -443,8 +451,9 @@ class RenderNode(val sg: SGNode) {
       if (explicitWidth < 0.0) uiSetWidth(sg, 0.0)
     }
   }
-  /** How many columns apart a tab's stops are: a label draws a tab as the device's font does, so nothing is set. */
-  def setTabSize(columns: Int): Unit = ()
+  /** How many columns of its face apart a tab's stops are in a label's words; a field's are left as the system has
+    * them. */
+  def setTabSize(columns: Int): Unit = if (text) uiSetTabSize(sg, columns)
 
   /** The picture the view draws, or none: the last one asked for, never one that came after another was, decoded at the
     * size it is drawn at (swift/runtime/UniversalRuntime.swift's Pictures). */
@@ -484,59 +493,73 @@ class RenderNode(val sg: SGNode) {
   def setCopyAs(tag: String): Unit = ()
   /** No pointer to show. */
   def setCursor(name: String): Unit = ()
-  // what a drawing shows here, which draws no paths: its rectangles (everyui.draw.Block)
-  private var blocks: List[RenderNode] = Nil
-  /** A drawing's figures (everyui.draw.Drawing) as far as rectangles draw them: straight strokes across or down, and
-    * filled rectangles; diagonals and curves are left out (Block.of). */
+  /** A drawing's figures (everyui.draw.Drawing): a shape layer each, kept and changed as they are. */
   def setFigures(figures: List[everyui.draw.Figure]): Unit = {
-    blocks.foreach(_.remove())
-    blocks = everyui.draw.Block.of(figures).map { b =>
-      val n = Nodes.container()
-      n.setX(b.x)
-      n.setY(b.y)
-      n.setWidth(b.width)
-      n.setHeight(b.height)
-      n.setBackgroundColor(everyui.component.Component.css(b.color))
-      append(n)
-      n
+    var i = 0
+    figures.foreach { f =>
+      uiFigure(sg, i, f.path.ops.map(_.kind).mkString, f.path.ops.toList.flatMap(_.values),
+        f.fill.map(_.toHexAlpha).getOrElse(""), f.stroke.map(_.toHexAlpha).getOrElse(""), f.width, f.evenOdd)
+      i += 1
     }
+    uiFigures(sg, i)
   }
-  /** No edge: a SceneGraph Rectangle has none to draw. */
-  def setBorder(width: Double, hex: String): Unit = ()
-  /** A gradient is its first colour here. */
-  /** A radial gradient: filled with its first stop, as a linear one is. */
+  /** An edge `width` wide, inside the box: over its ground, round its corners and under what it holds (a layer of the
+    * view's own, swift/runtime/LooksRuntime.swift), changing no size. */
+  def setBorder(width: Double, hex: String): Unit = uiSetBorder(sg, width, hex)
+  /** A radial gradient, its centre `x`, `y` and its radius in the app's units, its stops from the centre out. */
   def setRadialGradient(x: Double, y: Double, radius: Double, width: Double, height: Double, stops: String): Unit =
-    setGradient(0.0, stops)
-  /** No mask: drawn whole. */
-  def setMask(angle: Double, x: Double, y: Double, radius: Double, stops: String): Unit = ()
-  /** No shadow is drawn. */
-  def setShadowLayers(layers: String): Unit = ()
-  /** What is behind shows sharp. */
-  def setBackdropBlur(radius: Double): Unit = ()
+    uiSetGradient(sg, 0.0, x, y, math.max(0.0, radius), stops)
+  /** How much of it shows, what it holds with it, by a gradient's alpha: linear at `angle` where `radius` is negative,
+    * else radial about `x`, `y`; whole for `""`. */
+  def setMask(angle: Double, x: Double, y: Double, radius: Double, stops: String): Unit =
+    uiSetMask(sg, angle, x, y, radius, stops)
+  /** Every shadow layer, each with its spread (`Shadow.encode`), in place of the one `setShadow` drew. */
+  def setShadowLayers(layers: String): Unit = uiSetShadows(sg, layers)
+  /** What shows through it blurred, its own content sharp; 0 for none: UIKit's own blur of what is under a view, as
+    * strong as asked up to a deviation of 30 points. None where the view, or one it is in, is see-through as a whole or
+    * masked, which UIKit does not blur behind. */
+  def setBackdropBlur(radius: Double): Unit = uiSetBackdropBlur(sg, radius)
 
-  def setGradient(angle: Double, stops: String): Unit = if (stops.nonEmpty) setBackgroundColor(Nodes.firstStop(stops))
-  /** The letters in the gradient's first colour. */
-  def setTextGradient(angle: Double, stops: String): Unit = if (stops.nonEmpty) setColor(Nodes.firstStop(stops))
-  /** SceneGraph keeps no pictures of its own to ask for. */
+  /** A linear gradient over the box (`everyui.Gradient`'s encoding), on its ground, or none for `""`: every stop where
+    * it lies, at CSS's angle. */
+  def setGradient(angle: Double, stops: String): Unit = uiSetGradient(sg, angle, 0.0, 0.0, -1.0, stops)
+  /** The letters painted with a gradient over the label's box, or in their own colour for `""`. */
+  def setTextGradient(angle: Double, stops: String): Unit = uiSetTextGradient(sg, angle, stops)
+  /** Core Animation keeps what each view drew: nothing to ask for. */
   def setCached(cached: Boolean): Unit = ()
-  /** Nothing moves on its own here yet. */
   /** What the motion is for, told when it is set (a Roku logs it for everyui_debug_motion); nothing here. */
   def setMotionOwner(owner: () => String): Unit = ()
-  def setMotion(tracks: List[everyui.motion.Track]): Unit = ()
-  /** No shadow is drawn. */
-  def setShadow(x: Double, y: Double, blur: Double, hex: String): Unit = ()
-  /** Drawn `share` darker, the web's, Android's and the desktop's stand-in for a blur not drawn
-    * (`everyui.perf.Quality`): drawn as it is here. */
-  def setDarken(share: Double): Unit = ()
+  /** Each track run by Core Animation, off the app's thread, again and again until others take its place or none: a
+    * position and a turn added to the node's own, a size its own times the key's, an opacity in its place. */
+  def setMotion(tracks: List[everyui.motion.Track]): Unit = {
+    uiMotionStop(sg)
+    var i = 0
+    tracks.foreach { t =>
+      uiMotion(sg, i, t.property, t.seconds, t.delay, t.keys.map(_.at), t.keys.map(_.a), t.keys.map(_.b))
+      i += 1
+    }
+  }
+  /** A soft shadow under the box, outside it alone, or none for `""`: drawn whole where the box cuts what it holds. */
+  def setShadow(x: Double, y: Double, blur: Double, hex: String): Unit = uiSetShadows(sg,
+    if (hex.isEmpty) "" else x.toString + " " + y.toString + " " + blur.toString + " 0.0 " + hex)
+  /** Drawn `share` darker (0 as it is): the stand-in for a blur not drawn (`everyui.perf.Quality`), on a picture and on
+    * a box with a solid ground. */
+  def setDarken(share: Double): Unit = uiSetDarken(sg, share)
   /** A gaussian blur of deviation `radius` (the web's `filter: blur()`): an image node's picture blurred on the device
-    * (Core Image); anything else is drawn sharp here. */
+    * (Core Image); a container by UIKit's blur laid over it, kept to its box and with what shows through the box blurred
+    * too; a label is drawn sharp. */
   def setBlur(radius: Double): Unit = uiSetBlur(sg, radius)
   /** Each line of wrapped text `px` below the last: the gap the face leaves, opened or closed to that. */
   def setLineHeight(px: Double): Unit = uiSetLineHeight(sg, px)
+  /** A variable face's optical sizing ("auto", "none", or "" for neither said) and axes (CSS's
+    * `font-variation-settings`, "" for none), on a label whose face has them; a field's and a run's own face are drawn as
+    * they are. */
+  def setFontAxes(opticalSizing: String, variations: String): Unit = if (text) {
+    uiSetFontAxes(sg, opticalSizing, variations)
+    // (the face afresh, without what the axes were before)
+    if (fontFamily.nonEmpty) face()
+  }
   /** Extra space after each letter, in points: UIKit's kern, which the measured width takes. */
-  /** A variable face's optical sizing and axes: a browser's to set (`FontFeature.opticalSizing`); drawn here as the
-    * platform draws the face. */
-  def setFontAxes(opticalSizing: String, variations: String): Unit = ()
   def setLetterSpacing(px: Double): Unit = uiSetLetterSpacing(sg, px)
   /** Slanted: the family's italic face where one is registered (Faces.italic, as Android draws it), else UIKit's italic
     * of the face where it has one, else its upright letters slanted; the measured width is the slanted words'. Upright
@@ -556,8 +579,33 @@ class RenderNode(val sg: SGNode) {
   /** A drop-down's look, its open list in the theme's colours: a browser's only, a drop-down drawing itself here. */
   def setDropDown(background: String, text: String, highlight: String, chosen: String, edge: String,
                   inset: Double): Unit = ()
-  /** Styled runs are drawn as the label's own style, their words run together. */
-  def setRuns(runs: List[everyui.text.TextRun], follow: String => Unit): Unit = setText(runs.map(r => r.text).mkString)
+  /** Styled runs in one label: each run's face, size, colour, ground, strike, underline, letter spacing and picture. A
+    * link is drawn as its run is, and followed by nothing yet. */
+  def setRuns(runs: List[everyui.text.TextRun], follow: String => Unit): Unit =
+    if (!text || runs.forall(RenderNode.plain)) setText(runs.map(r => r.text).mkString)
+    else {
+      words = runs.map(r => r.text).mkString
+      styled = runs
+      if (runs.exists(_.image.nonEmpty)) ApplePictures.lend()
+      uiSetRuns(sg, runs.flatMap(fields))
+    }
+  // the runs its words are drawn in, where they are
+  private var styled: List[everyui.text.TextRun] = Nil
+  // a run as the runtime reads one (`uiSetRuns`): its words, whether it has a face of its own, that face's file, weight
+  // and size and whether its letters are to be slanted, its colour, its ground and the line under it, whether it is
+  // struck and underlined, its letter spacing and its picture
+  private def fields(r: everyui.text.TextRun): List[String] = {
+    val own = RenderNode.faced(r)
+    val family = if (r.family.nonEmpty) r.family else fontFamily
+    val weight = if (r.weight > 0) r.weight else fontWeight
+    val sloped = r.italic || italic
+    val slanted = if (own && sloped && family.nonEmpty) Faces.italic(family, weight) else None
+    def said(on: Boolean): String = if (on) "1" else ""
+    List(r.text, said(own), if (own) slanted.map(_.file).getOrElse(Faces(family, weight).file) else "", weight.toString,
+      r.size.toString, said(own && sloped && slanted.isEmpty), r.color, if (r.mark.nonEmpty) r.mark else r.background,
+      if (r.mark.nonEmpty) r.markLine else "", said(r.strike), said(r.underline),
+      r.letterSpacing.map(_.toString).getOrElse(""), if (r.image.isEmpty) "" else Platform.address(r.image))
+  }
   /** No run is found under a point: the runs are drawn as plain words, and there is no pointer. */
   def runAt(x: Double, y: Double): Option[everyui.text.TextRun] = None
   /** Nowhere: a label does not say where its letters are. */
@@ -624,8 +672,11 @@ class RenderNode(val sg: SGNode) {
                         name: () => String): Unit = ()
   /** A press keeps a field's focus: nothing here takes it. */
   def holdFocusOnPress(): Unit = ()
-  /** A ring round what the focus layer focuses: a remote's app draws its own focus. */
-  def setFocusRing(hex: String, radius: Double, width: Double, offset: Double): Unit = ()
+  /** A ring in `hex` round the view, outside its box, where the focus layer draws one for it (`Focus.ring`: an iPad's
+    * or an iPhone's keyboard; on an Apple TV the app draws its focus), `width` wide and `offset` outside it (2.5 and 2
+    * where negative), its corners the box's; "" takes it away. */
+  def setFocusRing(hex: String, radius: Double, width: Double, offset: Double): Unit =
+    uiSetFocusRing(sg, hex, width, offset)
   def setAlt(text: String): Unit = ()
 
   /** "start", "center" or "end", by the reading direction: the app's (`Platform.setDirection`), or the words' own. */
@@ -776,6 +827,12 @@ class RenderNode(val sg: SGNode) {
 }
 
 object RenderNode {
+  /** Whether a run is drawn in a face of its own, and whether it is drawn as the paragraph in every way. */
+  private[render] def faced(r: everyui.text.TextRun): Boolean =
+    r.family.nonEmpty || r.weight > 0 || r.italic || r.size > 0.0
+  private[render] def plain(r: everyui.text.TextRun): Boolean = !faced(r) && r.color.isEmpty && r.background.isEmpty &&
+    r.mark.isEmpty && !r.strike && !r.underline && r.letterSpacing.isEmpty && r.image.isEmpty
+
   /** How many lines `text` was written with: one, and one more for each line break. */
   def lineCount(text: String): Int = {
     var lines = 1
@@ -829,7 +886,7 @@ object Nodes {
   def text(): RenderNode = label(uiText())
   /** A container — a `UIView` other nodes are appended to. */
   def container(): RenderNode = new RenderNode(uiContainer())
-  /** A drawing (everyui.draw.Drawing): a container its rectangles go in, since nothing here draws paths. */
+  /** A drawing (everyui.draw.Drawing): a container, whose view draws its figures (`setFigures`). */
   def drawing(): RenderNode = container()
   /** A text field: on an iPhone or an iPad a UITextField (`Platform.nativeInput`), hiding what is typed for a secret,
     * with no box or padding of its own; on an Apple TV a line of text, which TextInput fills from the platform's
@@ -849,13 +906,6 @@ object Nodes {
   def link(): RenderNode = container()
   /** A drop-down draws itself here: its node is a line of text. */
   def select(): RenderNode = text()
-
-  /** The first colour of `everyui.Gradient`'s encoding, as the seam takes a colour. */
-  def firstStop(stops: String): String = {
-    val space = stops.indexOf(' ')
-    val hex = if (space < 0) stops else stops.substring(0, space)
-    if (hex.length == 9 && hex.toLowerCase.endsWith("ff")) hex.substring(0, 7) else hex
-  }
 
   /** A Material Icons glyph, by codepoint, `size` pixels. */
   def icon(glyph: String, size: Double): RenderNode = {
@@ -1411,9 +1461,8 @@ object Platform {
   def relatedApps(): everyui.async.Task[Option[List[everyui.RelatedApp]]] = everyui.async.Task.pure(None)
   /** Something large was let go: nothing to do where the runtime collects on its own. */
   def collect(): Unit = ()
-  /** Whether `blur` is drawn: not here, where a picture is drawn sharp. An app that wants a blurred picture draws a tiny
-    * copy stretched over its box, which the scaling blurs. */
-  def blurs(): Boolean = false
+  /** Whether `blur` is drawn: at Full quality, as on the other platforms (`everyui.perf.Quality`). */
+  def blurs(): Boolean = everyui.perf.Quality.effects
   /** Whether text can hold emoji: the system draws them. */
   def emoji(): Boolean = true
   // nothing here turns speech into words
