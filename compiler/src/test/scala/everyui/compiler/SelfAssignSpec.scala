@@ -58,7 +58,7 @@ class SelfAssignSpec extends AnyWordSpec with Matchers {
       selves shouldBe Nil
     }
     "still bind the case's local from the scrutinee" in {
-      swift.exists(l => l.startsWith("m=_mt")) shouldBe true
+      swift.exists(l => l.startsWith("m=_mt") || l.startsWith("m=try_mt")) shouldBe true
     }
   }
 }

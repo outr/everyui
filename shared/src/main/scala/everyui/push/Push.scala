@@ -14,7 +14,9 @@ import reactify.*
   *
   * The web subscribes with the Push API through the service worker `WebApp.write` installs (sw.js), with the app's
   * VAPID public key; Android asks Firebase Cloud Messaging for a token, with the app's Firebase configuration
-  * (CONSUMING.md). The desktop, a Roku and an Apple TV have no push (`supported` false).
+  * (CONSUMING.md). An iPhone and an iPad ask Apple's push service for one; there iOS shows a push itself, and what differs
+  * from Android is in CONSUMING.md ("On an iPhone and an iPad"). The desktop, a Roku and an Apple TV have no push
+  * (`supported` false).
   *
   * {{{
   *   Push.received.attach(m => Toast.show(m.title + ": " + m.body))
@@ -45,7 +47,9 @@ object Push {
     * (`PushButton.input`) goes to `BackgroundApp.onPushReply` on Android, app open or closed, and is heard here on
     * the web, with its words in `PushAction.text` where the browser took any. One of either kind that requires an unlock
     * (`PushButton.requiresUnlock`) opens the app before Android 12, and is heard here as one that opens it is. A copy
-    * button (`PushButton.copyText`) is heard neither here nor by `onPushAction` unless it is a background button too. */
+    * button (`PushButton.copyText`) is heard neither here nor by `onPushAction` unless it is a background button too.
+    * On an iPhone or an iPad one that runs in the background is heard here only while the app is in front: with the app
+    * open behind another it is `onPushAction`'s, as iOS lets the app run only until its handler has answered. */
   val acted: Channel[PushAction] = Channel[PushAction]
 
   /** A new token for the server, where the platform replaced the one it had (a refreshed FCM token, a Web Push

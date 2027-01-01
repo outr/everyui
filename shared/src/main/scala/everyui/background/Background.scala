@@ -14,7 +14,8 @@ object Background {
   @volatile private var started: Option[BackgroundApp] = None
 
   /** Whether this platform runs the app's handlers with the app closed: Android, where the build names a
-    * `BackgroundApp`. */
+    * `BackgroundApp`. False on an iPhone and an iPad, which run no scheduled work with the app closed, though those of
+    * a notification do run there (`BackgroundApp`). */
   def supported: Boolean = BackgroundAccess.supported()
 
   /** The app's `BackgroundApp`, once the platform has made it ready in this process. */

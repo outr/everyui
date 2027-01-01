@@ -98,6 +98,34 @@ object AppleApp {
     plist
   }
 
+  /** An app with push notifications on an iPhone or an iPad (`everyui.push.Push`): the Info.plist in `out` (after
+    * `assemble`) says that a push may wake it in the background ("remote-notification" among its UIBackgroundModes), which
+    * a close push, a data push and an app's own words for a sealed one need. `group` is the app group it shares with its
+    * notification service extension, where it has one, and `badge` false keeps any count off the app's icon. The
+    * entitlements are the signing's to give (CONSUMING.md). */
+  def notices(out: File, group: Option[String] = None, badge: Boolean = true): File = {
+    val plist = out / "Info.plist"
+    IO.write(plist, AppleNotices.infoPlist(IO.read(plist), group, badge))
+    plist
+  }
+
+  /** The app's notification service extension put in `out/extension`, for `tools/notice-extension.sh` (or an app's own
+    * build) to compile on the Mac into the bundle's PlugIns: `files`, EveryUI's (`everyuiNoticeExtension`), with `opener`,
+    * the app's own NoticeOpener.swift, in place of EveryUI's where it opens sealed pushes. Its Info.plist takes the app's
+    * bundle id, versions and app group, so it is called after `version` and `notices`. */
+  def noticeExtension(out: File, files: Seq[File], opener: Option[File] = None): File = {
+    val dir = out / "extension"
+    IO.delete(dir)
+    files.filter(_.getName.endsWith(".swift")).foreach(f => IO.copyFile(f, dir / f.getName))
+    opener.foreach(f => IO.copyFile(f, dir / "NoticeOpener.swift"))
+    val template = files.find(_.getName == "Info.plist").getOrElse(sys.error("noticeExtension: no Info.plist among the files"))
+    AppleNotices.extensionPlist(IO.read(template), IO.read(out / "Info.plist")) match {
+      case Right(plist) => IO.write(dir / "Info.plist", plist)
+      case Left(why) => sys.error("noticeExtension: " + why)
+    }
+    dir
+  }
+
   // a string key's value replaced where the plist has the key, and the key added at the end of its dict where it has
   // not; "" leaves it as it is
   private def setKey(plist: String, key: String, value: String): String =

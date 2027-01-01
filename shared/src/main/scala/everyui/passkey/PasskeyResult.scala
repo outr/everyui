@@ -25,7 +25,8 @@ object PasskeyResult {
     * has. */
   case object PasskeyCancelled extends PasskeyResult
 
-  /** No passkeys on this platform (the desktop, a Roku, an Apple TV, an Android without Credential Manager), or not
+  /** No passkeys on this platform (a desktop with no passkey page, a Roku, an Apple TV before tvOS 16, an
+    * Android without Credential Manager), or not
     * in the way asked (autofill where it has none). */
   case object PasskeyUnsupported extends PasskeyResult
 

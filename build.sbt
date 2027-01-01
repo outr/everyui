@@ -6,7 +6,7 @@
 
 ThisBuild / scalaVersion := "3.10.0"
 ThisBuild / organization := "com.outr"
-ThisBuild / version := "0.1.150-SNAPSHOT"
+ThisBuild / version := "0.2.0-SNAPSHOT"
 
 // --- publishing: Maven Central, under the Apache License 2.0 ------------------------------------------------------
 // sbt's own Central Portal support (sbt-pgp signs): `publishSigned` stages a release in localStaging, and `sonaRelease`
@@ -277,6 +277,12 @@ def bundled(path: String, files: File => Seq[File]): Def.Initialize[Task[Seq[Fil
     copy
   }
 }
+
+/** The notification service extension of an Apple app (AppleApp.noticeExtension): its own files, and the runtime file the
+  * app is built with too. */
+def noticeExtensionFiles(root: File): Seq[File] =
+  Seq("NoticeService.swift", "NoticeOpener.swift", "Info.plist").map(n => root / "swift" / "extension" / n) :+
+    (root / "swift" / "runtime" / "NoticeKitRuntime.swift")
 
 /** The example's translations (assets/l10n), at their paths in an Apple bundle, a Roku package and an APK's assets,
   * where `Strings` reads them as `/l10n/app_<code>.arb` (demo=net). */
@@ -584,10 +590,14 @@ lazy val tvos = (project in file("tvos"))
       val root = (ThisBuild / baseDirectory).value
       val swift = root / "swift"
       // the example's app icons (tools/make-icons.py)
-      AppleApp.assemble(outDir, Seq(swift / "runtime" / "ScalaRuntime.swift", swift / "runtime" / "UniversalRuntime.swift",
+      AppleApp.assemble(outDir, Seq(swift / "runtime" / "ScalaRuntime.swift",
+        swift / "runtime" / "CollectionsRuntime.swift", swift / "runtime" / "MutableRuntime.swift",
+        swift / "runtime" / "UniversalRuntime.swift",
         swift / "runtime" / "MediaRuntime.swift", swift / "runtime" / "PdfRuntime.swift",
         swift / "runtime" / "PinRuntime.swift", swift / "runtime" / "RelayRuntime.swift",
-        swift / "runtime" / "SealRuntime.swift", swift / "app" / "main.swift"),
+        swift / "runtime" / "SealRuntime.swift", swift / "runtime" / "NoticeKitRuntime.swift",
+        swift / "runtime" / "NoticeRuntime.swift", swift / "runtime" / "SignInRuntime.swift",
+        swift / "runtime" / "TextRuntime.swift", swift / "app" / "main.swift"),
         everyuiAppleInfoPlist.value,
         Some(swift / "app" / "Assets.xcassets"), Seq(root / "assets" / "images"), Seq(root / "assets" / "fonts"),
         exampleTranslations(root))
@@ -595,6 +605,9 @@ lazy val tvos = (project in file("tvos"))
       Seq("webview.html", "sandbox.html").foreach(p => IO.copyFile(root / "web" / p, outDir / p))
       // the release and the build's number as Android's example has them (Platform.appVersionName, appVersion)
       AppleApp.version(outDir, version.value, 1)
+      // its notifications on an iPhone or an iPad, with the extension tools/tvos-run.sh --ios builds (demo=notices)
+      AppleApp.notices(outDir)
+      AppleApp.noticeExtension(outDir, noticeExtensionFiles(root))
       outDir
     },
     macCheck := Def.taskDyn {
@@ -1272,10 +1285,16 @@ lazy val tvosPublished = (project in file("published/tvos"))
     Compile / resourceGenerators += sharedLicenses.taskValue,
     // the runtime, the launcher and the Info.plist template (everyuiSwiftRuntime, everyuiAppleInfoPlist)
     Compile / resourceGenerators += bundled("everyui/swift", root => Seq(root / "swift" / "runtime" / "ScalaRuntime.swift",
+      root / "swift" / "runtime" / "CollectionsRuntime.swift",
+      root / "swift" / "runtime" / "MutableRuntime.swift",
       root / "swift" / "runtime" / "UniversalRuntime.swift", root / "swift" / "runtime" / "MediaRuntime.swift",
       root / "swift" / "runtime" / "PdfRuntime.swift", root / "swift" / "runtime" / "PinRuntime.swift",
       root / "swift" / "runtime" / "RelayRuntime.swift", root / "swift" / "runtime" / "SealRuntime.swift",
-      root / "swift" / "app" / "main.swift", root / "swift" / "app" / "Info.plist")).taskValue
+      root / "swift" / "runtime" / "NoticeKitRuntime.swift", root / "swift" / "runtime" / "NoticeRuntime.swift",
+      root / "swift" / "runtime" / "SignInRuntime.swift", root / "swift" / "runtime" / "TextRuntime.swift",
+      root / "swift" / "app" / "main.swift", root / "swift" / "app" / "Info.plist")).taskValue,
+    // the notification service extension, a program of its own beside the app's (everyuiNoticeExtension)
+    Compile / resourceGenerators += bundled("everyui/swift-extension", noticeExtensionFiles).taskValue
   )
 
 // --- webcheck: the web build in a real browser ---------------------------------

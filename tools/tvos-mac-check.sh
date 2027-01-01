@@ -28,6 +28,7 @@
 #     its own on this Mac's 127.0.0.1 (server.pl, macOS's perl); then in the app, demo=pinned (a call and a picture had, a
 #     film with no sound played from a file and from HLS, and one refused) and demo=sealed twice, the second finding what
 #     the first kept;
+#   - signing in: demo=passkeys, whose three requests with options that cannot be asked with are refused, and why;
 #   - the remote (demo=input): its arrows and its middle pressed by the UI test, and again once the platform's keyboard
 #     has been up and gone; and swipes over its touch surface, told by the drive as XCTest has none (RemoteSwipe);
 #   - VoiceOver (uiAccess, uiReaderFocus): demo=speech, its elements read through the accessibility tree by the UI
@@ -165,7 +166,7 @@ else
 fi
 rm -rf EveryUI.app && mkdir -p EveryUI.app && cp built/EveryUI EveryUI.app/
 cp src/Info.plist EveryUI.app/ && \
-  rsync -a --exclude '*.swift' --exclude Info.plist --exclude Assets.xcassets src/ EveryUI.app/ && \
+  rsync -a --exclude '*.swift' --exclude Info.plist --exclude Assets.xcassets --exclude /extension src/ EveryUI.app/ && \
   plutil -replace UIDeviceFamily -json '[3]' EveryUI.app/Info.plist && \
   xcrun actool src/Assets.xcassets --compile EveryUI.app --platform $SDK --target-device tv \
     --minimum-deployment-target 15.0 --app-icon 'App Icon & Top Shelf Image' \
@@ -453,7 +454,7 @@ demo_said() {
   trouble=$(console_trouble "$log")
   if [ -n "$trouble" ]; then bad "$what" "$trouble"
   elif [ -n "$missing" ]; then
-    bad "$what" "never logged \"$missing\": $(grep -aE 'pinned:|sealed:' "$log" | tail -n 6 | tr '\n' '|')"
+    bad "$what" "never logged \"$missing\": $(grep -aE 'pinned:|sealed:|passkeys:' "$log" | tail -n 6 | tr '\n' '|')"
   else ok "$what"; fi
 }
 if [ -n "$OURS" ]; then
@@ -508,6 +509,15 @@ for run in first second; do
   bounded 30 xcrun simctl terminate "$UDID" $BUNDLE > /dev/null 2>&1
   sleep 1
 done
+
+# --- passkeys: options that cannot be asked with are refused, with their reasons, before the system is asked --------------
+log="$LOGS/passkeys.log"
+launch "$log" --demo=passkeys
+heard "$log" "[ui] passkeys: refused no key it has" 20
+demo_said "demo passkeys: what is refused" "$log" "[ui] passkeys: supported true signin false" \
+  "[ui] passkeys: refused no site ok" "[ui] passkeys: refused no JSON ok" "[ui] passkeys: refused no key it has ok"
+bounded 30 xcrun simctl terminate "$UDID" $BUNDLE > /dev/null 2>&1
+sleep 1
 
 # --- the remote: its arrows and its middle pressed (XCUIRemote), before and after the platform's keyboard has been up ---
 log="$LOGS/remote.log"

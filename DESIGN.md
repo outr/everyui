@@ -1059,6 +1059,30 @@ was left. On an M1 Pro, `swiftc -O` as apps are built, before and after: reactif
 Not taken: `-wmo`, which gave little more after this, and took more than eight minutes on one core and 5 GB for the
 example app, two minutes in parts. What is left is mostly reference counting, and lists, whose numbers are each a `V`.
 
+**What a screen's time goes on (2026-12-31).** The same, asked of an app: a table of 200 rows, five labels to each, built
+in the Apple TV's simulator (`demo=rows`), took some 395 ms, and field reads were little of it. A profile
+said what was:
+
+- **UIKit's label, half of it.** Each thing set on a `UILabel` (words, face, colour, side) has it work the whole label
+  out again, and each move or size asked how large it is. `OutlinedLabel` keeps what is set, gives it to UIKit in one
+  attributed string as the label is next laid out, and is placed then. How wide a line of one face is, is asked of Core
+  Text (`lineWidth`): the same, to the point, as the label says, compared over six faces, 21 sizes and 17 texts at the
+  scales of a TV and a phone, in a fifth of the time; words that another face draws some of are still the label's to
+  measure. (Words' width was measured before with a `.kern` of 0, which UIKit takes for no kerning at all: wider than
+  they are drawn, by up to a twentieth.)
+- **Lists copied whole at each item added, an eighth.** A list made by adding at one end of another, or by taking its
+  first off, shares its storage (`Spine`), as Scala's do.
+- **Closures.** One was three objects (its function, what it holds, and the two together), and each call made a list of
+  its arguments. It is one object, its function made once (`SwiftClosures`, `SwiftNames`, `RtCall`), and is handed its
+  first two arguments as they are. One that holds nothing is the same object each time, as the JVM's is: two made at one
+  place are then equal, and a `Var` given both holds one.
+- **Counting references that needed none.** A field's read held and let go of the object, and of its shape: the rare
+  cases are in functions of their own, and a shape is plain memory. The fields are in the object itself, one trip to
+  memory; a value is 16 bytes and not 24, its text apart.
+
+The 200 rows take some 210 ms, a frame that moves 32 rows 97 µs where it took 214, a value that another follows is
+changed in 1.3 µs and not 2.4. What is left is mostly UIKit's: making labels, adding them, drawing them.
+
 ### Deployment size, AnimationExample, as it stands
 
 | platform | what ships | size |
@@ -1639,6 +1663,11 @@ Layout (`build.sbt`, `backendSources`):
   video on one `RelayRuntime.swift`'s and what is kept sealed `SealRuntime.swift`'s, each knowing nothing of the program,
   so `swift/pincheck` compiles the three alone and checks them; what a Roku and an Apple device do differently there is in
   `roku/` and `tvos/` (`OriginPins`, `SealedBackend`, `SecureKeysBackend`).
+- Notifications on an iPhone and an iPad are `swift/runtime/NoticeRuntime.swift`'s, told how each looks by
+  `everyui.push.AppleNotice` (`shared/`, checked on the JVM). What one is made of, its category and its attachment, is
+  `NoticeKitRuntime.swift`'s, which knows nothing of the program or of UIKit, since the notification service extension
+  (`swift/extension`) is another program and is compiled with it. Both are left out of an app that uses none
+  (`// @needs`), and what asks for a push token out of one that shows only its own, as the App Store asks after that.
 - A video on a pinned origin on an Apple device goes through a relay in the app, as VLCKit has no way to be told of a
   header or a key: a listener on 127.0.0.1 that VLC is given in place of the film's address. The server is asked on the
   main queue, as every pinned request is, and VLC is answered on the relay's. The main queue may wait for the relay's and

@@ -898,3 +898,94 @@ class SGNode
 @native object uiSealedClear {
   def apply(place: String, store: String, done: String => Unit): Unit = native.value
 }
+
+/** The path the app was opened at by the system before now (a notification pressed), or "", and `opened(path)` for each
+  * after (Platform.path). */
+@native object uiOnOpenPath {
+  def apply(opened: String => Unit): String = native.value
+}
+
+// ---- notifications (everyui.push) on an iPhone or an iPad (NoticeRuntime.swift); an Apple TV has none to read or press.
+// Keys and values go as a list, each name before its value ----
+/** `heard(kind, ticket, action, text, keys)` for all that is done of the app's notifications: "press", "act" (`action`
+  * the button, `text` the words typed), "dismiss", "front" (a push that came with the app in front) or "push" (one handed
+  * to the app itself in the background). Each is answered with uiNoticeDone, or the app is held for 25 seconds. */
+@native object uiNoticeListen {
+  def apply(heard: (String, Int, String, String, List[String]) => Unit): Unit = native.value
+}
+/** The program is done with what it was told by `ticket`; with `again`, the notification it was of stands again. */
+@native object uiNoticeDone {
+  def apply(ticket: Int, again: Boolean): Unit = native.value
+}
+@native object uiNoticeFront {
+  def apply(): Boolean = native.value
+}
+/** `done(state)`: 0 not asked, 1 refused, 2 allowed. */
+@native object uiNoticePermission {
+  def apply(done: Int => Unit): Unit = native.value
+}
+@native object uiNoticeAsk {
+  def apply(done: Boolean => Unit): Unit = native.value
+}
+/** A notification shown as `look` says, keeping `kept` (everyui.push.AppleNotice), then `done()`. */
+@native object uiNoticeShow {
+  def apply(look: List[String], kept: List[String], done: () => Unit): Unit = native.value
+}
+@native object uiNoticeClose {
+  def apply(tag: String): Unit = native.value
+}
+@native object uiNoticeCloseAll {
+  def apply(done: () => Unit): Unit = native.value
+}
+@native object uiNoticeBadge {
+  def apply(count: Int): Unit = native.value
+}
+/** A copy button's text on the pasteboard, once the app is active. */
+@native object uiNoticeCopy {
+  def apply(text: String): Unit = native.value
+}
+@native object uiNoticeSettings {
+  def apply(done: Boolean => Unit): Unit = native.value
+}
+/** The mark of who is signed in, for the notification service extension: whether it was written, true where there is no
+  * app group to write it to. */
+@native object uiNoticeMark {
+  def apply(mark: String): Boolean = native.value
+}
+/** A token asked of Apple's push service: `heard(token, service, why)`, now and at each registration after. */
+@native object uiPushRegister {
+  def apply(heard: (String, String, String) => Unit): Unit = native.value
+}
+@native object uiPushForget {
+  def apply(): Unit = native.value
+}
+
+// ---- passkeys and signing in with another site (everyui.passkey, everyui.auth; SignInRuntime.swift) ----
+@native object uiPasskeySupported {
+  def apply(): Boolean = native.value
+}
+/** Whether a site's passkeys can be offered over a username field's keyboard: iOS 16 and later. */
+@native object uiPasskeyAutofills {
+  def apply(): Boolean = native.value
+}
+/** A passkey made ("create"), signed in with ("get") or offered over the keyboard ("autofill"), from the server's
+  * `options` as WebAuthn's JSON. Where `prf` is asked, its salts are `firsts` and `seconds` (empty for none), each for the
+  * passkey of the id beside it, "" for any. `done(how, words, enabled, first, second)`: "credential" with its JSON, the
+  * PRF's `enabled` (1, 0, or -1 for not said) and its results (empty for none); "cancelled"; "unsupported"; or "failed"
+  * with why. A request still waiting is cancelled by the next. */
+@native object uiPasskeyAsk {
+  def apply(mode: String, options: String, prf: Boolean, ids: List[String], firsts: List[Array[Byte]],
+            seconds: List[Array[Byte]], done: (String, String, Int, Array[Byte], Array[Byte]) => Unit): Unit = native.value
+}
+@native object uiSignInSupported {
+  def apply(): Boolean = native.value
+}
+/** The system's sign-in sheet at `url`, its number answered: `done` told the address of `scheme` it was sent to ("" to
+  * wait for none), or "" where it was closed or would not show. One at a time: the one up is closed first. */
+@native object uiSignInShow {
+  def apply(url: String, scheme: String, done: String => Unit): Int = native.value
+}
+/** The sheet of that number closed, where it is still up. */
+@native object uiSignInClose {
+  def apply(number: Int): Unit = native.value
+}

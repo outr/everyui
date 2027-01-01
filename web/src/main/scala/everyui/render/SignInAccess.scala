@@ -29,11 +29,9 @@ object SignInAccess {
     else {
       val redirect = dom.window.location.origin + callback.web
       val w = dom.window
-      val features = "popup,width=520,height=700,left=" + (w.screenX + math.max(0.0, (w.outerWidth - 520) / 2.0)).toInt +
-        ",top=" + (w.screenY + math.max(0.0, (w.outerHeight - 700) / 2.0)).toInt
       // a popup tells the page where it ended on a BroadcastChannel (Chromium 54); without one the page itself goes
-      val held = if (WebFeatures.has("BroadcastChannel")) w.open("", "everyui-signin", features) else null
-      if (held == null || js.isUndefined(held)) authorize(redirect).map { url =>
+      val opened = if (WebFeatures.has("BroadcastChannel")) popup() else None
+      if (opened.isEmpty) authorize(redirect).map { url =>
         if (!everyui.component.NavigationUrl.safe(url) || url.isEmpty) done(None)
         else {
           session(_.setItem(pendingKey, Platform.path()))
@@ -41,17 +39,14 @@ object SignInAccess {
         }
       }.start()
       else {
-        held.asInstanceOf[js.Dynamic].opener = null
+        val held = opened.get
         val heard = js.Dynamic.newInstance(js.Dynamic.global.BroadcastChannel)(channel)
         var finished = false
-        var watch = 0
-        var closedSeen = false
-        var stopFocus: () => Unit = () => ()
+        var stopWatch: () => Unit = () => ()
         def end(result: Option[String]): Unit = if (!finished) {
           finished = true
           heard.close()
-          w.clearInterval(watch)
-          stopFocus()
+          stopWatch()
           try held.close() catch { case _: Throwable => () }
           done(result)
         }
@@ -62,19 +57,74 @@ object SignInAccess {
             if (url != null && url.startsWith(redirect)) end(Some(url))
           }
         }
-        // closed and the person back: given a moment for the callback's word, which may still be on its way
-        def judge(): Unit = if (closedSeen && dom.document.hasFocus()) w.setTimeout(() => end(None), 1500)
-        watch = w.setInterval(() => if (!closedSeen && held.closed) {
-          closedSeen = true
-          judge()
-        }, 500)
-        stopFocus = Platform.onFocus(() => judge())
+        stopWatch = watched(held, () => end(None))
         w.setTimeout(() => end(None), minutes * 60000.0)
         authorize(redirect).map { url =>
           if (url.isEmpty || !everyui.component.NavigationUrl.safe(url)) end(None) else held.location.href = url
         }.start()
       }
     }
+
+  /** The provider in a window of its own, opened in the press as `start`'s is, with nothing heard from it: closed by the
+    * app, or judged closed by the person as `start` judges it. A provider whose page parts it from its opener leaves the
+    * app no hold on the window, so the page the server ends at closes itself. Where the browser opens no window it is
+    * over at once: the page itself does not go, as the app would be gone with it. */
+  def show(minutes: Double, address: Task[String], ended: () => Unit): () => Unit =
+    (if (supported()) popup() else None) match {
+      case None =>
+        ended()
+        () => ()
+      case Some(held) =>
+        var over = false
+        var stopWatch: () => Unit = () => ()
+        def close(): Unit = if (!over) {
+          over = true
+          stopWatch()
+          try held.close() catch { case _: Throwable => () }
+        }
+        def end(): Unit = if (!over) {
+          close()
+          ended()
+        }
+        stopWatch = watched(held, () => end())
+        dom.window.setTimeout(() => end(), minutes * 60000.0)
+        address.map { url =>
+          if (!over) {
+            if (url.isEmpty || !everyui.component.NavigationUrl.safe(url)) end() else held.location.href = url
+          }
+        }.start()
+        () => close()
+    }
+
+  // a blank window in the middle of the app's, cut off from it; None where the browser opens none
+  private def popup(): Option[dom.Window] = {
+    val w = dom.window
+    val features = "popup,width=520,height=700,left=" + (w.screenX + math.max(0.0, (w.outerWidth - 520) / 2.0)).toInt +
+      ",top=" + (w.screenY + math.max(0.0, (w.outerHeight - 700) / 2.0)).toInt
+    val held = w.open("", "everyui-signin", features)
+    if (held == null || js.isUndefined(held)) None
+    else {
+      held.asInstanceOf[js.Dynamic].opener = null
+      Some(held)
+    }
+  }
+
+  // `gone` once the window is closed and the person back, a moment after, for the callback's word that may still be on
+  // its way; it may be told more than once. Gives back what stops the watching.
+  private def watched(held: dom.Window, gone: () => Unit): () => Unit = {
+    val w = dom.window
+    var closedSeen = false
+    def judge(): Unit = if (closedSeen && dom.document.hasFocus()) w.setTimeout(() => gone(), 1500)
+    val watch = w.setInterval(() => if (!closedSeen && held.closed) {
+      closedSeen = true
+      judge()
+    }, 500)
+    val stopFocus = Platform.onFocus(() => judge())
+    () => {
+      w.clearInterval(watch)
+      stopFocus()
+    }
+  }
 
   def finish(callback: SignInCallback): Boolean =
     if (dom.window.location.pathname != callback.web) false

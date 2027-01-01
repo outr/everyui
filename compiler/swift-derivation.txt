@@ -26,6 +26,10 @@
  */
 class SwiftEmitter(
 @@ old
+    def onSwift: Boolean = false
+@@ new
+    def onSwift: Boolean = true
+@@ old
       case _           => false
     }
 
@@ -488,9 +492,11 @@ class SwiftEmitter(
 
     // ── `this`, outer instances and captures of local classes ────────────────
     def thisRef(target: Symbol): String =
-      if (!currentClass.exists || !target.exists) "self"
-      // an object of the object model, from a class or an anonymous class of its own: the object, which `self` is not
+      if (!target.exists) "self"
+      // an object of the object model, from a class, an anonymous class of its own or another object (whose functions have
+      // no `self`): the object, which `self` is not
       else if (outsideModelModule(target)) moduleAccessor(target)
+      else if (!currentClass.exists) "self"
       else {
         var c = currentClass
         var ref = "self"
@@ -504,9 +510,11 @@ class SwiftEmitter(
 
     // ── `this`, outer instances and captures of local classes ────────────────
     def thisRef(target: Symbol): String =
-      if (!currentClass.exists || !target.exists) "this"
-      // an object of the object model, from a class or an anonymous class of its own: the object, which `self` is not
+      if (!target.exists) "this"
+      // an object of the object model, from a class, an anonymous class of its own or another object (whose functions have
+      // no `self`): the object, which `self` is not
       else if (outsideModelModule(target)) moduleAccessor(target)
+      else if (!currentClass.exists) "this"
       else {
         var c = currentClass
         var ref = "this"
@@ -745,11 +753,15 @@ class SwiftEmitter(
 @@ old
           val (fn0, args) = uncurry(fn00, args00)
           val fn = stripTypeApply(fn0)
+          libraryCall(t, fn, args) match {
+            case Some(s) => return s
+            case None    =>
+          }
           if (isListApply(fn))
             return "[" + flattenVarargs(args).filterNot(a => fqnOf(a.tpe) == "scala.reflect.ClassTag").map(emitArgVal).mkString(", ") + "]"
           caseApply(t.tpe) match {
             case Some(_) if isCaseCtor(fn, t.tpe) && isModel(t.tpe.typeSymbol) =>
-              return s"${typeName(t.tpe.typeSymbol)}_new(${emitArgs(args, fn.symbol)})"
+              return s"${newName(t.tpe.typeSymbol, fn.symbol)}(${emitArgs(args, fn.symbol)})"
             case Some(fields) if isCaseCtor(fn, t.tpe) =>
               val flat = caseLiteralArgs(fields, flattenVarargs(args))
               // each field under the key its reads use: `stop.pos` reads `pos_` (brSafe), so it is stored there, not at `pos`
@@ -762,11 +774,15 @@ class SwiftEmitter(
 @@ new
           val (fn0, args) = uncurry(fn00, args00)
           val fn = stripTypeApply(fn0)
+          libraryCall(t, fn, args) match {
+            case Some(s) => return s
+            case None    =>
+          }
           if (isListApply(fn))
             return rtArr(flattenVarargs(args).filterNot(a => fqnOf(a.tpe) == "scala.reflect.ClassTag").map(emitArgVal))
           caseApply(t.tpe) match {
             case Some(_) if isCaseCtor(fn, t.tpe) && isModel(t.tpe.typeSymbol) =>
-              return s"${typeName(t.tpe.typeSymbol)}_new(${emitArgs(args, fn.symbol)})"
+              return s"${newName(t.tpe.typeSymbol, fn.symbol)}(${emitArgs(args, fn.symbol)})"
             case Some(fields) if isCaseCtor(fn, t.tpe) =>
               val flat = caseLiteralArgs(fields, flattenVarargs(args))
               // each field under the key its reads use: `stop.pos` reads `pos_` (brSafe), so it is stored there, not at `pos`
@@ -879,11 +895,13 @@ class SwiftEmitter(
               s"_setAdd(${emitTerm(recv)}, ${emitArgVal(args.head)})"
             case Select(recv, "-" | "excl") if isSetTpe(recv.tpe) && args.size == 1 =>
 @@ old
-              s"${typeName(tpt.tpe.typeSymbol)}_new(${emitArgs(args, fn.symbol)})"
+              s"${newName(tpt.tpe.typeSymbol, fn.symbol)}(${emitArgs(args, fn.symbol)})"
             case Select(New(tpt), _) =>
-              s"${typeName(tpt.tpe.typeSymbol)}_new(${emitArgs(args, fn.symbol)})"
+              s"${newName(tpt.tpe.typeSymbol, fn.symbol)}(${emitArgs(args, fn.symbol)})"
             // var setter x.p_=(v) → assignment
-            case Select(recv, setter) if setter.endsWith("_=") && args.length == 1 && !userMethodSyms.contains(fn.symbol) =>
+            // (not one the program writes in an object, `def level_=(v: Int)`, which is that object's function)
+            case Select(recv, setter) if setter.endsWith("_=") && args.length == 1 && !userMethodSyms.contains(fn.symbol) &&
+                (!moduleSyms.contains(fn.symbol.owner) || fn.symbol.flags.is(Flags.FieldAccessor)) =>
               s"${emitTerm(recv)}.${setter.dropRight(2)} = ${emitTerm(args.head)}"
             case _ if isSuperAccessor(fn.symbol) =>
               superAccessorImpl(fn.symbol) match {
@@ -893,11 +911,13 @@ class SwiftEmitter(
             // Object-model dispatch (see "object model" above).
             case Select(recv, _) if isModelMember(fn.symbol) && !isFacade(fn.symbol) && !isSuper(recv) =>
 @@ new
-              s"${typeName(tpt.tpe.typeSymbol)}_new(${emitArgs(args, fn.symbol)})"
+              s"${newName(tpt.tpe.typeSymbol, fn.symbol)}(${emitArgs(args, fn.symbol)})"
             case Select(New(tpt), _) =>
-              s"${typeName(tpt.tpe.typeSymbol)}_new(${emitArgs(args, fn.symbol)})"
+              s"${newName(tpt.tpe.typeSymbol, fn.symbol)}(${emitArgs(args, fn.symbol)})"
             // var setter x.p_=(v) → a field write (a statement in Swift, so through the runtime)
-            case Select(recv, setter) if setter.endsWith("_=") && args.length == 1 && !userMethodSyms.contains(fn.symbol) =>
+            // (not one the program writes in an object, `def level_=(v: Int)`, which is that object's function)
+            case Select(recv, setter) if setter.endsWith("_=") && args.length == 1 && !userMethodSyms.contains(fn.symbol) &&
+                (!moduleSyms.contains(fn.symbol.owner) || fn.symbol.flags.is(Flags.FieldAccessor)) =>
               s"rtSet(${emitTerm(recv)}, ${swStr(setter.dropRight(2))}, ${emitTerm(args.head)})"
             case _ if isSuperAccessor(fn.symbol) =>
               superAccessorImpl(fn.symbol) match {
@@ -982,26 +1002,26 @@ class SwiftEmitter(
             // emitModule wrote. Matches the BARE-Ident form too (`build(x)`
 @@ old
               s"_substr(${emitTerm(recv)}, ${emitTerm(args(0))}, ${emitTerm(args(1))})"
-            case Select(recv, "substring") if args.length == 1 =>
+            case Select(recv, "substring") if isStringCall(recv, fn) && args.length == 1 =>
               s"_substr1(${emitTerm(recv)}, ${emitTerm(args.head)})"
-            case Select(recv, "toLowerCase") => s"LCase(${emitTerm(recv)})"
-            case Select(recv, "toUpperCase") => s"UCase(${emitTerm(recv)})"
-            case Select(recv, "trim")        => s"_trim(${emitTerm(recv)})"
-            case Select(recv, "split") if fqnOf(args.head.tpe) == "scala.Char" =>
+            case Select(recv, "toLowerCase") if isStringCall(recv, fn) => s"LCase(${emitTerm(recv)})"
+            case Select(recv, "toUpperCase") if isStringCall(recv, fn) => s"UCase(${emitTerm(recv)})"
+            case Select(recv, "trim") if isStringCall(recv, fn) => s"_trim(${emitTerm(recv)})"
+            case Select(recv, "split") if isStringCall(recv, fn) && args.headOption.exists(a => fqnOf(a.tpe) == "scala.Char") =>
               s"_split(${emitTerm(recv)}, ${emitTerm(args.head)})"
-            case Select(recv, "split") => s"_splitString(${(recv :: args).map(emitTerm(_)).mkString(", ")})"
-            case Select(recv, "startsWith")  => s"_startsWith(${emitTerm(recv)}, ${emitTerm(args.head)})"
+            case Select(recv, "split") if isStringCall(recv, fn) && args.nonEmpty => s"_splitString(${(recv :: args).map(emitTerm(_)).mkString(", ")})"
+            case Select(recv, "startsWith") if isStringCall(recv, fn) && args.nonEmpty => s"_startsWith(${emitTerm(recv)}, ${emitTerm(args.head)})"
 @@ new
               s"_substr(${emitTerm(recv)}, ${emitTerm(args(0))}, ${emitTerm(args(1))})"
-            case Select(recv, "substring") if args.length == 1 =>
+            case Select(recv, "substring") if isStringCall(recv, fn) && args.length == 1 =>
               s"_substr1(${emitTerm(recv)}, ${emitTerm(args.head)})"
-            case Select(recv, "toLowerCase") => s"rtLower(${emitTerm(recv)})"
-            case Select(recv, "toUpperCase") => s"rtUpper(${emitTerm(recv)})"
-            case Select(recv, "trim")        => s"_trim(${emitTerm(recv)})"
-            case Select(recv, "split") if fqnOf(args.head.tpe) == "scala.Char" =>
+            case Select(recv, "toLowerCase") if isStringCall(recv, fn) => s"rtLower(${emitTerm(recv)})"
+            case Select(recv, "toUpperCase") if isStringCall(recv, fn) => s"rtUpper(${emitTerm(recv)})"
+            case Select(recv, "trim") if isStringCall(recv, fn) => s"_trim(${emitTerm(recv)})"
+            case Select(recv, "split") if isStringCall(recv, fn) && args.headOption.exists(a => fqnOf(a.tpe) == "scala.Char") =>
               s"_split(${emitTerm(recv)}, ${emitTerm(args.head)})"
-            case Select(recv, "split") => s"_splitString(${(recv :: args).map(emitTerm(_)).mkString(", ")})"
-            case Select(recv, "startsWith")  => s"_startsWith(${emitTerm(recv)}, ${emitTerm(args.head)})"
+            case Select(recv, "split") if isStringCall(recv, fn) && args.nonEmpty => s"_splitString(${(recv :: args).map(emitTerm(_)).mkString(", ")})"
+            case Select(recv, "startsWith") if isStringCall(recv, fn) && args.nonEmpty => s"_startsWith(${emitTerm(recv)}, ${emitTerm(args.head)})"
 @@ old
             case Select(recv, "exists") if isOptionType(recv) =>
               s"_optExists(${emitTerm(recv)}, ${emitArgVal(args.head)})"
@@ -1625,7 +1645,8 @@ class SwiftEmitter(
           val cond = (if (test == "true") "V.vBool(true)" else test) + guard
           sb += (if (first) s"  if (try $cond).rtTrue {" else s"  } else if (try $cond).rtTrue {")
           first = false
-          binds.foreach(bd => sb += s"    $bd")
+          // (what is bound may be what a call found, an extractor's)
+          binds.foreach(bd => sb += "    " + bd.replaceFirst(" = ", " = try "))
           val body = emitInto(cd.rhs, sk)
 @@ old
           if (test == "true" && guard.isEmpty) exhaustive = true
@@ -1775,7 +1796,8 @@ class SwiftEmitter(
     // ── object → top-level Obj_member functions ──────────────────────────────
 @@ old
         case dd @ DefDef(name, pcs, _, Some(rhs))
-            if userMember(dd.symbol) && name != "<init>" && !name.endsWith("_=") && keepMember(dd.symbol) =>
+            // (a setter the program writes, `def open_=(v: Boolean)`, is one of them; what a var's own is made of is not)
+            if userMember(dd.symbol) && name != "<init>" && !dd.symbol.flags.is(Flags.FieldAccessor) && keepMember(dd.symbol) =>
           val ps = termParams(pcs)
           out.append(s"function ${base}_${memberName(dd.symbol, name)}(${packParams(ps).map(p => s"$p as dynamic").mkString(", ")}) as dynamic\n")
           out.append(unpackParams(ps))
@@ -1816,7 +1838,8 @@ class SwiftEmitter(
       }
 @@ new
         case dd @ DefDef(name, pcs, _, Some(rhs))
-            if userMember(dd.symbol) && name != "<init>" && !name.endsWith("_=") && keepMember(dd.symbol) =>
+            // (a setter the program writes, `def open_=(v: Boolean)`, is one of them; what a var's own is made of is not)
+            if userMember(dd.symbol) && name != "<init>" && !dd.symbol.flags.is(Flags.FieldAccessor) && keepMember(dd.symbol) =>
           val ps = termParams(pcs)
           out.append(s"func ${base}_${memberName(dd.symbol, name)}(${ps.map(p => s"_ $p: V").mkString(", ")}) throws -> V {${kindsOf(dd)}\n")
           out.append(emitMethodBody(dd.symbol, rhs, true)).append("\n")
@@ -1864,7 +1887,8 @@ class SwiftEmitter(
       cd.body.foreach {
         case vd: ValDef if userMember(vd.symbol) && vd.symbol.flags.is(Flags.ParamAccessor) =>
           out.append(s"  self.${brSafe(vd.name)} = ${brLocal(vd.name)}\n")
-        case vd @ ValDef(name, _, Some(rhs)) if userMember(vd.symbol) =>
+        // (an object in the class is the object's own functions, and nothing of the instance)
+        case vd @ ValDef(name, _, Some(rhs)) if userMember(vd.symbol) && !vd.symbol.flags.is(Flags.Module) =>
           out.append(emitInto(rhs, s"self.${brSafe(name)}")).append("\n")
         // A constructor STATEMENT (`register(this)` in a class body) runs at
         // construction; it used to be silently dropped.
@@ -1879,7 +1903,8 @@ class SwiftEmitter(
       cd.body.foreach {
         case vd: ValDef if userMember(vd.symbol) && vd.symbol.flags.is(Flags.ParamAccessor) =>
           out.append(s"  ${field("this", brSafe(vd.name))} = ${brLocal(vd.name)}\n")
-        case vd @ ValDef(name, _, Some(rhs)) if userMember(vd.symbol) =>
+        // (an object in the class is the object's own functions, and nothing of the instance)
+        case vd @ ValDef(name, _, Some(rhs)) if userMember(vd.symbol) && !vd.symbol.flags.is(Flags.Module) =>
           out.append(emitInto(rhs, field("this", brSafe(name)))).append("\n")
         // A constructor STATEMENT (`register(this)` in a class body) runs at
         // construction; it used to be silently dropped.
@@ -2108,6 +2133,7 @@ class SwiftEmitter(
       }
       // constructor: allocate, captures, runtime-parent slots, vtable, init
       else if (!isTrait && !sym.flags.is(Flags.Abstract)) {
+        newAt = sb.length
         sb.append(s"function ${cn}_new(${(extraParams ++ packParams(ctorParams)).map(p => s"$p as dynamic").mkString(", ")}) as object\n")
         sb.append("  self = {}\n")
         sb.append(s"  self._cls = ${brStr(clsTag(sym))}\n")
@@ -2157,6 +2183,8 @@ class SwiftEmitter(
         sb.append(s"  ga[$key] = vt\n")
         sb.append("  return vt\nend function\n\n")
       }
+      if (newAt >= 0 && secondaryCtors(sym).nonEmpty)
+        sb.append(newsBeside(sym, sb.substring(newAt, sb.indexOf("\n\n", newAt) + 2), extraParams))
       currentClass = savedClass
     }
 
@@ -2210,6 +2238,7 @@ class SwiftEmitter(
       }
       // constructor: allocate, captures, runtime-parent slots, vtable, init
       else if (!isTrait && !sym.flags.is(Flags.Abstract)) {
+        newAt = sb.length
         sb.append(s"func ${cn}_new(${(extraParams ++ ctorParams).map(p => s"_ $p: V").mkString(", ")}) throws -> V {\n")
         sb.append(s"  let this: V = rtNew(${swStr(clsTag(sym))})\n")
         { val tag = isaTag(sym); if (tag.nonEmpty) sb.append(s"  ${field("this", "_isa")} = ${brStr(tag)}\n") }
@@ -2224,6 +2253,8 @@ class SwiftEmitter(
         sb.append(s"  _ = try ${cn}__init(this${ctorParams.map(p => ", " + p).mkString})\n")
         sb.append("  return this\n}\n\n")
       }
+      if (newAt >= 0 && secondaryCtors(sym).nonEmpty)
+        sb.append(newsBeside(sym, sb.substring(newAt, sb.indexOf("\n\n", newAt) + 2), extraParams))
       currentClass = savedClass
     }
 @@ old
@@ -2337,7 +2368,11 @@ class SwiftEmitter(
           val binds = (fvs.map { case (nm, _) => s"  $nm = env.fv_$nm" } :+ s"  ${params.head} = args[0]").mkString("\n")
           val mv = s"_mt${matchCounter}"; matchCounter += 1
           val head = withStatement(s"  $mv = ${emitTerm(scrut)}")
-          val body = (head :: emitCasesOn(mv, cases, skReturn, partialMiss)).mkString("\n")
+          // (`asks`: whether a case takes the argument, and the case itself not run)
+          val yes = Literal(BooleanConstant(true))
+          val body = (head :: (
+            if (asks) emitCasesOn(mv, cases.map(cd => CaseDef(cd.pattern, cd.guard, yes)), skReturn, sinkLine(skReturn, emitConst(BooleanConstant(false))))
+            else emitCasesOn(mv, cases, skReturn, partialMiss))).mkString("\n")
           closures.append(s"function $name(env as object, args as object) as dynamic\n")
           closures.append("  self = env.self\n")
           closures.append(binds).append("\n")
@@ -2352,7 +2387,11 @@ class SwiftEmitter(
             s"  ${params.head} = args[${vInt(0)}]").mkString("\n")
           val mv = s"_mt${matchCounter}"; matchCounter += 1
           val head = withStatement(s"  $mv = try ${emitTerm(scrut)}")
-          val body = (head :: emitCasesOn(mv, cases, skReturn, partialMiss)).mkString("\n")
+          // (`asks`: whether a case takes the argument, and the case itself not run)
+          val yes = Literal(BooleanConstant(true))
+          val body = (head :: (
+            if (asks) emitCasesOn(mv, cases.map(cd => CaseDef(cd.pattern, cd.guard, yes)), skReturn, sinkLine(skReturn, emitConst(BooleanConstant(false))))
+            else emitCasesOn(mv, cases, skReturn, partialMiss))).mkString("\n")
           closures.append(s"func $name(_ env: V, _ args: V) throws -> V {\n")
           closures.append(s"  let this: V = ${field("env", "self")}\n")
           closures.append(binds).append("\n")
@@ -2557,12 +2596,16 @@ class SwiftEmitter(
     def lazyInit(box: String, thunk: String): String = s"  ${field(box, "th")} = try $thunk"
     def lazyRead(box: String): String = s"RtLazy($box)"
     def noOuter: String = NULL
+@@ old
+    def onApple: Boolean = false
+@@ new
+    def onApple: Boolean = true
 @@ output
   // ── output ─────────────────────────────────────────────────────────────
   def writeOutput(): Unit = {
     val declared = declareLocals(out.toString + "\n// ── defunctionalised closures ──\n" + closures.toString)
     checkNames(declared)
-    val code = SwiftNames(SwiftRuntimeNames.fixed)(new SwiftNumbers()(declared + wideSlots(declared)))
+    val code = SwiftNames(SwiftRuntimeNames.fixed)(new SwiftClosures()(new SwiftNumbers()(declared + wideSlots(declared))))
     split(code, SwiftEmitter.PartBytes).zipWithIndex.foreach { (part, i) =>
       write(SwiftEmitter.partName(i), SwiftEmitter.header + part)
     }
@@ -2631,14 +2674,18 @@ class SwiftEmitter(
         val lets = body.collect { case l if l.trim.startsWith("let ") =>
           l.trim.drop(4).takeWhile(c => c.isLetterOrDigit || c == '_') }.toSet
         val assigned = mutable.LinkedHashSet[String]()
+        val shadowed = mutable.LinkedHashSet[String]()
         body.foreach { l =>
           assign.findFirstMatchIn(l).foreach { m =>
             val n = m.group(1)
             if (!params(n) && !lets(n) && n != "this" && n != "_") assigned += n
+            // a parameter a pattern has given its name to again (`r match { case r: Link => … }`), which Swift's cannot take
+            else if (params(n) && !lets(n) && n != "this") shadowed += n
           }
         }
         sb.append(line).append("\n")
         assigned.foreach(n => sb.append(s"  var $n: V = V.vNull\n"))
+        shadowed.foreach(n => sb.append(s"  var $n: V = $n\n"))
         body.foreach(l => sb.append(l).append("\n"))
         i = j
       }

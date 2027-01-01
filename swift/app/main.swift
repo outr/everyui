@@ -191,6 +191,17 @@ final class RootViewController: UIViewController {
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         becomeFirstResponder()
+        begin()
+    }
+
+    private var begun = false
+
+    /// The program started, once: as its screen appears, or before that where iOS woke the app in the background for a
+    /// notification (NoticeDesk.tell), its screen laid out all the same for when it is brought to the front.
+    func begin() {
+        if begun { return }
+        begun = true
+        view.window?.layoutIfNeeded()
         registerFonts()
         let root = "\(Int(UI.root.bounds.width))x\(Int(UI.root.bounds.height))"
         let screen = "\(Int(view.bounds.width))x\(Int(view.bounds.height))"
@@ -217,13 +228,40 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         }
         uiCrashGuard()
         uiDriveStart()
+        // before the launch is over, or a press on a notification that started the app is never told
+        // @needs uiNotice uiPush
+        #if os(iOS)
+        NoticeDesk.start()
+        #endif
+        // @end needs
         let w = UIWindow(frame: UIScreen.main.bounds)
         w.backgroundColor = .white
-        w.rootViewController = RootViewController()
+        let root = RootViewController()
+        UI.begin = { [weak root] in root?.begin() }
+        w.rootViewController = root
         w.makeKeyAndVisible()
         window = w
         return true
     }
+
+    // @needs uiPush
+    #if os(iOS)
+    // Apple's push service: the device's token or why there is none, and a push handed to the app itself
+    // (content-available), with a launch in the background where it was not running.
+    func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+        ApnsTokens.came(deviceToken)
+    }
+
+    func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
+        ApnsTokens.failed(error)
+    }
+
+    func application(_ application: UIApplication, didReceiveRemoteNotification userInfo: [AnyHashable: Any],
+                     fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void) {
+        NoticeDesk.arrived(userInfo) { completionHandler(.newData) }
+    }
+    #endif
+    // @end needs
 }
 
 setvbuf(stdout, nil, _IOLBF, 0)

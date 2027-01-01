@@ -52,6 +52,9 @@ class RokuEmitter(
     def unwrap(t: Term): Term = t match {
       case Inlined(_, _, e) => unwrap(e)
       case Typed(e, _)      => unwrap(e)
+      // `locally { … }` is its block
+      case Apply(TypeApply(f, _), List(x)) if f.symbol.exists && f.symbol.name == "locally" &&
+        f.symbol.owner.fullName.stripSuffix("$") == "scala.Predef" => unwrap(x)
       case _                => t
     }
 
@@ -392,8 +395,13 @@ class RokuEmitter(
       * varargs parameter), `_Int_Int`. */
     def paramTypesTag(s: Symbol): String =
       "_" + s.paramSymss.flatten.filter(_.isTerm).map { p =>
-        val t = try p.tree match { case vd: ValDef => vd.tpt.tpe.typeSymbol.name; case _ => "x" }
-                catch case _: Throwable => "x"
+        // (a type parameter's is what it is held to: `on[T <: TextInput](t: T)` beside `on[T <: TextArea](a: T)`)
+        val t = try p.tree match {
+          case vd: ValDef =>
+            val s = vd.tpt.tpe.typeSymbol
+            if (s.isTypeParam) vd.tpt.tpe.baseClasses.headOption.map(_.name).filterNot(universal.contains).getOrElse(s.name) else s.name
+          case _ => "x"
+        } catch case _: Throwable => "x"
         t.filter(c => c.isLetterOrDigit)
       }.mkString("_")
 
@@ -424,22 +432,36 @@ class RokuEmitter(
     )
 
     def isCollType(t: Term): Boolean = {
-      val s = t.tpe.dealias.typeSymbol
+      // (widened: the type of a val named is the val's own, whose symbol is the alias it was declared by, `var day: Day`)
+      val s = classSymbolOf(t.tpe)
       // an Array is a BrightScript array as a List is, and reads the same way (`parts(1)`, `parts.length`)
-      s.exists && (s.fullName.startsWith("scala.collection.") || s.fullName == "scala.Array")
+      s.exists && (s.fullName.startsWith("scala.collection.") || s.fullName == "scala.Array" ||
+        // what `findAllIn` gives, an iterator of the matches' texts
+        s.fullName.startsWith("scala.util.matching.Regex") && s.name == "MatchIterator")
     }
 
+    /** The class a value of type `tp` is of; of an opaque type that says what it is (`opaque type Items[T] <: List[T]`),
+      * that. */
+    def classSymbolOf(tp: TypeRepr): Symbol = {
+      val w = tp.widen.dealias
+      val s = w.typeSymbol
+      if (!s.exists || !s.flags.is(Flags.Opaque)) s
+      else (try w.baseClasses.headOption catch case _: Throwable => None).filterNot(b => universal.contains(b.name)).getOrElse(s)
+    }
     // A function VALUE (`T => R`, i.e. scala.FunctionN). Such values are
     // defunctionalised {fn, env} closures and must be invoked via RtInvoke.
-    def isFunctionType(tpe: TypeRepr): Boolean = {
-      val s = tpe.widen.dealias.typeSymbol
-      s.exists && s.fullName.matches("scala\\.Function\\d+")
+    // A partial function is one too, and so is one of two (`(if (on) Invited else Withdrawn)(who, name)`).
+    def isFunctionType(tpe: TypeRepr): Boolean = tpe.widen.dealias match {
+      case OrType(a, b) => isFunctionType(a) && isFunctionType(b)
+      case t =>
+        val s = t.typeSymbol
+        s.exists && (s.fullName.matches("scala\\.Function\\d+") || s.fullName == "scala.PartialFunction")
     }
 
     // Option lowers to a plain nullable (Some(x)→x, None→invalid), so its ops
     // (map/flatMap/fold/getOrElse/…) become invalid-checks via runtime helpers.
     def isOptionType(t: Term): Boolean = {
-      val s = t.tpe.widen.dealias.typeSymbol
+      val s = classSymbolOf(t.tpe)
       // and an Option's WithFilter, which a guard in a for-comprehension over Options makes (`if` then `map`): read as a
       // collection it was filtered and mapped as one, and came out an array that the next step took apart as a pair
       s.exists && (s.fullName == "scala.Option"
@@ -486,13 +508,18 @@ class RokuEmitter(
       // colors*)`) is a method with a body of its own, and emitted as the constructor it read its arguments as fields
       case Select(q, "apply") =>
         val comp = resultTpe.typeSymbol.companionModule
-        comp.exists && q.symbol.exists && q.symbol == comp && fn.symbol.flags.is(Flags.Synthetic)
+        // (or a val that is that companion, `val Preset: ThemePresets.Preset.type`, or an `export` of it)
+        comp.exists && q.symbol.exists && fn.symbol.flags.is(Flags.Synthetic) &&
+          (q.symbol == comp || (try q.tpe.widen.typeSymbol == comp.moduleClass catch case _: Throwable => false))
       case _ => false
     }
 
     // ── closures (defunctionalisation) ──────────────────────────────────────
     var closureCounter = 0
+    val sharedCodecs = mutable.LinkedHashMap[String, String]()   // by their text (rwShared)
+    var rwOfPlace = false   // whether the codec being written has something only its place has (rwShared)
     var matchCounter = 0
+    var regexCaseCounter = 0
     def asClosure(t: Term): Option[DefDef] = {
       def peel(x: Term): Term = x match {
         case Inlined(_, _, e) => peel(e)
@@ -520,6 +547,8 @@ class RokuEmitter(
         override def traverseTree(t: Tree)(owner: Symbol): Unit = {
           t match {
             case dd: DefDef => bound += dd.symbol
+            // and a local lazy val, which a def before it may read
+            case vd: ValDef if vd.symbol.flags.is(Flags.Lazy) => bound += vd.symbol
             case _ =>
           }
           super.traverseTree(t)(owner)
@@ -627,10 +656,10 @@ class RokuEmitter(
       }
     }
 
-    def emitArgVal(t: Term): String = asClosure(t) match {
+    def emitArgVal(t: Term): String = partialLiteral(t).map(emitPartialValue).getOrElse(asClosure(t) match {
       case Some(dd) => emitClosure(dd)
       case None     => emitTerm(t)
-    }
+    })
 
     /** What an argument no case takes does in a partial function's closure (`emitPartialClosure`): it says so in the
       * closure's environment and returns. */
@@ -641,7 +670,7 @@ class RokuEmitter(
       * rather than throwing a MatchError, which cost an exception, and the element written out as text for its
       * message, for every element left out: a few hundred of them timed a Roku's channel out. `None` where the
       * closure is not a match on its argument. */
-    def emitPartialClosure(dd: DefDef): Option[String] = {
+    def emitPartialClosure(dd: DefDef, asks: Boolean = false): Option[String] = {
       val params = termParams(dd.paramss)
       dd.rhs.map(unwrap) match {
         case Some(Match(scrut, cases)) if params.size == 1 =>
@@ -651,7 +680,11 @@ class RokuEmitter(
           val binds = (fvs.map { case (nm, _) => s"  $nm = env.fv_$nm" } :+ s"  ${params.head} = args[0]").mkString("\n")
           val mv = s"_mt${matchCounter}"; matchCounter += 1
           val head = withStatement(s"  $mv = ${emitTerm(scrut)}")
-          val body = (head :: emitCasesOn(mv, cases, skReturn, partialMiss)).mkString("\n")
+          // (`asks`: whether a case takes the argument, and the case itself not run)
+          val yes = Literal(BooleanConstant(true))
+          val body = (head :: (
+            if (asks) emitCasesOn(mv, cases.map(cd => CaseDef(cd.pattern, cd.guard, yes)), skReturn, sinkLine(skReturn, emitConst(BooleanConstant(false))))
+            else emitCasesOn(mv, cases, skReturn, partialMiss))).mkString("\n")
           closures.append(s"function $name(env as object, args as object) as dynamic\n")
           closures.append("  self = env.self\n")
           closures.append(binds).append("\n")
@@ -667,10 +700,11 @@ class RokuEmitter(
 
     /** `xs.collect(pf)` (`first`: `collectFirst`): cases written in place go to `_collectCases`, which leaves out what
       * none of them takes without an exception; a partial function handed over as a value, to `_collect`. */
-    def emitCollect(recv: Term, pf: Term, first: Boolean): String =
-      asClosure(pf).flatMap(emitPartialClosure) match {
-        case Some(cl) => s"_collectCases(${emitTerm(recv)}, $cl, $first)"
-        case None => s"_collect(${emitTerm(recv)}, ${emitArgVal(pf)}, $first)"
+    def emitCollect(recv: Term, pf: Term, first: Boolean): String = collectOf(emitTerm(recv), pf, first)
+    def collectOf(items: String, pf: Term, first: Boolean): String =
+      asClosure(pf).flatMap(emitPartialClosure(_)) match {
+        case Some(cl) => s"_collectCases($items, $cl, $first)"
+        case None => s"_collect($items, ${emitArgVal(pf)}, $first)"
       }
 
     // Positional args for user calls / ctors. Omitted defaults are REAL
@@ -1064,9 +1098,11 @@ class RokuEmitter(
 
     // ── `this`, outer instances and captures of local classes ────────────────
     def thisRef(target: Symbol): String =
-      if (!currentClass.exists || !target.exists) "self"
-      // an object of the object model, from a class or an anonymous class of its own: the object, which `self` is not
+      if (!target.exists) "self"
+      // an object of the object model, from a class, an anonymous class of its own or another object (whose functions have
+      // no `self`): the object, which `self` is not
       else if (outsideModelModule(target)) moduleAccessor(target)
+      else if (!currentClass.exists) "self"
       else {
         var c = currentClass
         var ref = "self"
@@ -1284,7 +1320,7 @@ class RokuEmitter(
       emitLocalClass(cls)
       val outerArg = anonOuter.get(cls).map(thisRef).getOrElse(noOuter)
       val capArgs = anonCaptures(cls).map(captureValue)
-      s"${typeNameOverride(cls)}_new(${(outerArg :: capArgs ++ emitArgList(args, ctor)).mkString(", ")})"
+      s"${newName(cls, ctor)}(${(outerArg :: capArgs ++ emitArgList(args, ctor)).mkString(", ")})"
     }
     // the BrightScript of a local lazy val's box and of no enclosing instance (swift-derivation.txt swaps in Swift's):
     // the box is made where its block starts, so what is made before it stands (a local def, a lambda) may read it,
@@ -1321,23 +1357,28 @@ class RokuEmitter(
     def fnIs(fn: Term, owner: String, name: String): Boolean =
       fn.symbol.exists && fn.symbol.name == name && ownerIs(fn, owner)
     def fqnOf(tp: TypeRepr): String = {
-      val sy = tp.widen.dealias.typeSymbol
+      val sy = classSymbolOf(tp)
       if (sy.exists) sy.fullName else ""
     }
     def isSetTpe(tp: TypeRepr): Boolean = {
       val f = fqnOf(tp)
       f.startsWith("scala.collection.immutable.Set") || f == "scala.collection.Set"
-        || f.startsWith("scala.collection.immutable.HashSet") || f.startsWith("scala.collection.immutable.ListSet")
+        || f.startsWith("scala.collection.immutable.HashSet") || f.startsWith("scala.collection.immutable.ListSet") || isChangingSet(tp)
     }
     def isMapTpe(tp: TypeRepr): Boolean = {
       val f = fqnOf(tp)
       f.startsWith("scala.collection.immutable.Map") || f == "scala.collection.Map"
         || f.startsWith("scala.collection.immutable.HashMap") || f.startsWith("scala.collection.immutable.ListMap")
+        || f.startsWith("scala.collection.immutable.VectorMap") || f.startsWith("scala.collection.immutable.SeqMap")
+        // a Map's view is the Map: nothing changes it behind what is made of it
+        || f == "scala.collection.MapView"
     }
     /** What a collection operator takes in, as the runtime's array: a Map's pairs, an Option's value or nothing, and
-      * any other collection as it is (walked as an array, a Map gave its keys alone and an Option its value's fields). */
+      * any other collection as it is (walked as an array, a Map gave its keys alone and an Option its value's fields); what
+      * is left of an iterator. */
     def emitElems(t: Term): String =
-      if (isMapTpe(t.tpe)) s"_mapToList(${emitTerm(t)})"
+      if (isMapTpe(t.tpe) || isChangingMap(t.tpe)) s"_mapToList(${emitTerm(t)})"
+      else if (isIteratorTpe(t.tpe) || fqnOf(t.tpe) == "scala.collection.IterableOnce") s"_iterList(${emitTerm(t)})"
       else if (isOptionType(t)) s"_optToList(${emitTerm(t)})"
       else emitTerm(t)
     /** A List, a Vector, a Seq or an Array seen through its ArrayOps (and a Set): an array here, which the sequence
@@ -1411,14 +1452,428 @@ class RokuEmitter(
       sy.exists && Set("doubleWrapper", "intWrapper", "longWrapper", "floatWrapper", "shortWrapper",
         "byteWrapper", "charWrapper").contains(sy.name)
     }
-    /** `Iterator.iterate(z)(f)`: its start and its step. */
-    def iterateCall(t: Term): Option[(Term, Term)] = unwrap(t) match {
-      case Apply(Apply(fn, List(z)), List(f)) if fnIs(stripTypeApply(fn), "scala.collection.Iterator", "iterate") => Some((z, f))
-      case _ => None
-    }
     def isArrowAssoc(arrow: Term): Boolean = {
       val sy = stripTypeApply(arrow).symbol
       sy.exists && sy.name == "ArrowAssoc"
+    }
+
+    // ── collections that change in place (scala.collection.mutable, java.util), their builders, and iterators ──
+    // Each is kept as its immutable kin is (a sequence, a set and a builder an array, a map its entries) and changed where
+    // it stands, so what only reads one is the immutable collections' translation below: here are the calls that change
+    // one, those that must not hand out what a later change would reach (`toList`, `result()`), and an iterator's, which
+    // is worked out as it is read (`Iterator.from(1).find(…)` has no end). The runtime's functions for them are `_mut…`
+    // and `_iter…` (swift/runtime/MutableRuntime.swift, RokuMutableCollections).
+    lazy val changingMaps: Set[String] = Set("Map", "HashMap", "LinkedHashMap", "SeqMap", "AbstractMap")
+      .map("scala.collection.mutable." + _) ++
+      Set("java.util.Map", "java.util.HashMap", "java.util.LinkedHashMap", "java.util.IdentityHashMap")
+    lazy val javaSets: Set[String] = Set("java.util.Set", "java.util.HashSet", "java.util.LinkedHashSet",
+      "java.util.concurrent.ConcurrentHashMap.KeySetView")
+    lazy val changingSets: Set[String] = Set("Set", "HashSet", "LinkedHashSet", "AbstractSet").map("scala.collection.mutable." + _) ++ javaSets
+    lazy val changingSeqs: Set[String] = Set("Buffer", "ListBuffer", "ArrayBuffer", "IndexedBuffer", "ArrayDeque", "Queue", "Stack",
+      "Seq", "IndexedSeq", "AbstractBuffer").map("scala.collection.mutable." + _)
+    lazy val iterators: Set[String] = Set("scala.collection.Iterator", "scala.collection.AbstractIterator",
+      "scala.collection.BufferedIterator", "java.util.Iterator")
+    /** A type's full name with no object's `$` in it (`java.util.Map$.Entry`, `scala.collection.Iterator$`). */
+    def plainFqn(tp: TypeRepr): String = fqnOf(tp).replace("$.", ".").stripSuffix("$")
+    def isChangingMap(tp: TypeRepr): Boolean = changingMaps(plainFqn(tp))
+    def isChangingSet(tp: TypeRepr): Boolean = changingSets(plainFqn(tp))
+    def isChangingSeq(tp: TypeRepr): Boolean = changingSeqs(plainFqn(tp))
+    def isIteratorTpe(tp: TypeRepr): Boolean = iterators(plainFqn(tp))
+    def isBuilderTpe(tp: TypeRepr): Boolean = {
+      val f = plainFqn(tp)
+      f == "scala.collection.mutable.Builder" || f == "scala.collection.mutable.ReusableBuilder" ||
+        f.startsWith("scala.collection.mutable.ArrayBuilder")
+    }
+    /** Calls to be emitted as the cases below have them, and not asked of `changingCall` a second time. */
+    lazy val asBelow = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap[Tree, java.lang.Boolean]())
+    /** Receivers the cases below are to read through a function of the runtime's: a map as its pairs (`_mapToList`), an
+      * iterator as all that is left of it (`_iterList`). */
+    lazy val readThrough = new java.util.IdentityHashMap[Tree, String]()
+    def emitReadThrough(t: Term): String = {
+      val how = readThrough.remove(t)
+      try s"$how(${emitTerm(t)})" finally readThrough.put(t, how)
+    }
+    def emitBelow(t: Term): String = {
+      asBelow.add(t)
+      try t match {
+        case a: Apply => emitApply(a)
+        case _ => emitTermU(t)
+      }
+      finally asBelow.remove(t)
+    }
+    def emitBelowThrough(t: Term, recv: Term, how: String): String = {
+      readThrough.put(recv, how)
+      try emitBelow(t) finally readThrough.remove(recv)
+    }
+    /** What every object answers to: never a collection's own. */
+    lazy val anyObjects: Set[String] = Set("==", "!=", "eq", "ne", "equals", "hashCode", "##", "toString", "getClass", "synchronized",
+      "asInstanceOf", "isInstanceOf", "$asInstanceOf$", "$isInstanceOf$")
+
+    /** A call of the runtime's, its arguments worked out from left to right. */
+    def changing(name: String, parts: (() => String)*): Option[String] =
+      Some(emitOrdered(parts.toList).mkString(name + "(", ", ", ")"))
+
+    /** A call (or a read without arguments, `t` itself) of a collection that changes in place, of its companion, or of an
+      * iterator; None where the cases below have it. */
+    def changingCall(t: Term, fn: Term, args: List[Term]): Option[String] =
+      if (asBelow.contains(t) || !fn.symbol.exists) None
+      else fn match {
+        case Select(New(tpt), _) => newChanging(plainFqn(tpt.tpe), args)
+        case Select(recv, raw) =>
+          val op = scala.reflect.NameTransformer.decode(raw)
+          if (anyObjects(op)) None
+          else {
+            val said =
+              if (isModuleRef(recv)) changingCompanion(t, recv, op, args)
+              else if (isIteratorTpe(recv.tpe)) iteratorCall(t, recv, op, args)
+              // (a Java map's view is a set that changes, and is asked for before one is: what is taken out of it is the map's)
+              else if (op == "iterator" && changingView(recv).isDefined) iteratedCall(t, recv, op, args)
+              else if (isChangingMap(recv.tpe)) changingMapCall(t, recv, op, args)
+              else if (isChangingSet(recv.tpe)) changingSetCall(t, recv, op, args)
+              else if (isChangingSeq(recv.tpe)) changingSeqCall(recv, op, args)
+              else if (isBuilderTpe(recv.tpe)) builderCall(t, recv, op, args)
+              else if (plainFqn(recv.tpe) == "java.util.BitSet") bitSetCall(recv, op, args)
+              else iteratedCall(t, recv, op, args)
+            // what else of the library answers with an iterator (`text.linesIterator`, `xs.grouped(2)`) gathers it at once,
+            // and is made one here, since what is read of it with `next()` is then gone from it
+            if (said.isEmpty && isIteratorTpe(t.tpe) && isBuiltin(fn.symbol.owner)) Some(s"_iterOf(${emitBelow(t)})") else said
+          }
+        case _ => None
+      }
+    /** The same of what is read without arguments (`m.keysIterator`, `mutable.Map.empty[K, V]`). */
+    def changingRead(t0: Term): Option[String] = {
+      val t = unwrap(t0)
+      t match {
+        case _: Select | _: TypeApply =>
+          t.tpe.widen match {
+            case _: MethodType | _: PolyType => None   // (a call's own function, which its Apply has asked for)
+            case _ => changingCall(t, stripTypeApply(t), Nil)
+          }
+        case _ => None
+      }
+    }
+
+    def newChanging(name: String, args: List[Term]): Option[String] = {
+      // (a size to begin with, or a load factor, is nothing here)
+      val sized = args.forall(a => isIntegral(a.tpe) || isFraction(a) || fqnOf(a.tpe) == "scala.Boolean")
+      name match {
+        case "java.util.IdentityHashMap" if sized => Some("_mutIdentityMap()")
+        // `new LinkedHashMap(16, 0.75f, true)`: in the order its entries were last read
+        case "java.util.LinkedHashMap" if sized && args.size == 3 => unwrap(args(2)) match {
+          case Literal(BooleanConstant(true)) => Some("_mutAccessMap()")
+          case Literal(BooleanConstant(false)) => Some("_mapEmpty()")
+          case _ => None
+        }
+        case m if changingMaps(m) && sized => Some("_mapEmpty()")
+        case m if changingMaps(m) && args.size == 1 && isChangingMap(args.head.tpe) => changing("_mutMapCopy", () => emitTerm(args.head))
+        case s if (changingSets(s) || changingSeqs(s) || s == "java.util.BitSet") && sized => Some(emptyArray)
+        case _ => None
+      }
+    }
+
+    def changingCompanion(t: Term, module: Term, op: String, args: List[Term]): Option[String] = {
+      def value(i: Int): () => String = () => emitArgVal(args(i))
+      def one: () => String = () => emitConst(IntConstant(1))
+      val name = plainFqn(module.tpe)
+      val isOurs = name.startsWith("scala.collection.mutable.")   // (and no object of the program that answers with one)
+      (op, args) match {
+        case ("newBuilder", _) if isBuilderTpe(t.tpe) && isBuiltin(module.tpe.widen.typeSymbol) => Some(emptyArray)
+        case ("newSetFromMap", List(m)) if name == "java.util.Collections" =>
+          if (plainFqn(m.tpe) == "java.util.IdentityHashMap") Some("_mutIdentitySet()") else Some(emptyArray)
+        case ("newKeySet", _) if name == "java.util.concurrent.ConcurrentHashMap" => Some(emptyArray)
+        case _ if name == "scala.collection.Iterator" => (op, args) match {
+          case ("empty", Nil) => Some(s"_iterOf($emptyArray)")
+          case ("apply" | "single", _) => changing("_iterOf", () => varargsArray(args))
+          case ("iterate", List(_, _)) => changing("_iterIterate", value(0), value(1))
+          case ("continually", List(x)) => changing("_iterContinually", () => emitThunk(x))
+          case ("from", List(n)) if isIntegral(n.tpe) => changing("_iterFrom", value(0), one)
+          case ("from", List(n, _)) if isIntegral(n.tpe) => changing("_iterFrom", value(0), value(1))
+          case ("from", List(xs)) => changing("_iterOf", () => emitElems(xs))
+          case ("range", List(_, _)) => changing("_iterRange", value(0), value(1), one)
+          case ("range", List(_, _, _)) => changing("_iterRange", value(0), value(1), value(2))
+          case ("fill", List(_, x)) => changing("_iterFill", value(0), () => emitThunk(x))
+          case ("tabulate", List(_, _)) => changing("_iterTabulate", value(0), value(1))
+          case _ => None
+        }
+        case _ if !isOurs => None
+        case ("empty", Nil) if isChangingMap(t.tpe) => Some("_mapEmpty()")
+        case ("empty", Nil) if isChangingSet(t.tpe) || isChangingSeq(t.tpe) => Some(emptyArray)
+        case ("apply", _) if isChangingMap(t.tpe) => changing("_mutMapOf", () => varargsArray(args))
+        case ("from", List(xs)) if isChangingMap(t.tpe) => changing("_mutMapOf", () => emitElems(xs))
+        case ("apply", _) if isChangingSet(t.tpe) => changing("_mutSetOf", () => varargsArray(args))
+        case ("from", List(xs)) if isChangingSet(t.tpe) => changing("_mutSetOf", () => emitElems(xs))
+        // (a list spliced in is another's: `ListBuffer(xs*)`)
+        case ("apply", _) if isChangingSeq(t.tpe) =>
+          if (args.size == 1 && isSplice(args.head)) changing("_mutCopy", () => varargsArray(args)) else Some(varargsArray(args))
+        case ("from", List(xs)) if isChangingSeq(t.tpe) => changing("_mutCopy", () => emitElems(xs))
+        case ("fill", List(_, x)) if isChangingSeq(t.tpe) => changing("_fill", value(0), () => emitThunk(x))
+        case ("tabulate", List(_, _)) if isChangingSeq(t.tpe) => changing("_tabulate", value(0), value(1))
+        case _ => None
+      }
+    }
+
+    /** What reads a map as its pairs, by the collections' own translation. */
+    lazy val pairReads: Set[String] = Set("map", "flatMap", "collect", "collectFirst", "filter", "filterNot", "withFilter", "foreach",
+      "exists", "forall", "find", "count", "head", "headOption", "last", "lastOption", "tail", "init", "take", "takeRight", "drop",
+      "dropRight", "takeWhile", "dropWhile", "slice", "sortBy", "sortWith", "sorted", "minBy", "maxBy", "minByOption",
+      "maxByOption", "foldLeft", "foldRight", "reduce", "reduceLeft", "reduceOption", "zipWithIndex", "zip", "toArray", "indexWhere",
+      "groupMap", "groupMapReduce", "scanLeft", "distinctBy")
+
+    def changingMapCall(t: Term, recv: Term, op: String, args: List[Term]): Option[String] = {
+      def m: () => String = () => emitTerm(recv)
+      def copied: () => String = () => s"_mutMapCopy(${emitTerm(recv)})"
+      def value(i: Int): () => String = () => emitArgVal(args(i))
+      def elems: () => String = () => emitElems(args.head)
+      def pairs: () => String = () => varargsArray(args)
+      (op, args.size) match {
+        case ("update" | "put", 2) => changing("_mutPut", m, value(0), value(1))
+        case ("+=" | "addOne", 1) => changing("_mutAddPair", m, value(0))
+        case ("+=", _) => changing("_mutAddAll", m, pairs)
+        case ("++=" | "addAll" | "putAll", 1) => changing("_mutAddAll", m, elems)
+        case ("-=" | "subtractOne", 1) => changing("_mutLess", m, value(0))
+        case ("-=", _) => changing("_mutLessAll", m, pairs)
+        case ("--=" | "subtractAll", 1) => changing("_mutLessAll", m, elems)
+        case ("remove", 1) => changing("_mutRemove", m, value(0))
+        case ("clear", 0) => changing("_mutClear", m)
+        case ("getOrElseUpdate", 2) => changing("_mutGetOrPut", m, value(0), () => emitThunk(args(1)))
+        case ("filterInPlace" | "retain", 1) => changing("_mutKeep", m, value(0))
+        case ("mapValuesInPlace", 1) => changing("_mutMapValues", m, value(0))
+        case ("updateWith", 2) => changing("_mutUpdateWith", m, value(0), value(1))
+        case ("get", 1) => changing("_mutGet", m, value(0))
+        case ("apply", 1) => changing("_mutApply", m, value(0))
+        case ("contains" | "containsKey" | "isDefinedAt", 1) => changing("_mutHas", m, value(0))
+        // (a default that is a call is worked out only where it is wanted)
+        case ("getOrElse" | "getOrDefault", 2) =>
+          if (op == "getOrDefault" || pureValue(args(1))) changing("_mutGetOr", m, value(0), value(1))
+          else changing("_mutGetOrThunk", m, value(0), () => emitThunk(args(1)))
+        case ("size" | "knownSize", 0) => changing("_mapSize", m)
+        case ("isEmpty", 0) => changing("_mutMapNone", m)
+        case ("nonEmpty", 0) => changing("_mutMapSome", m)
+        case ("keys" | "keySet", 0) => changing("_mapKeys", m)
+        case ("values", 0) => changing("_mapValues", m)
+        case ("iterator", 0) => Some(s"_iterOf(_mapToList(${emitTerm(recv)}))")
+        case ("keysIterator", 0) => Some(s"_iterOf(_mapKeys(${emitTerm(recv)}))")
+        case ("valuesIterator", 0) => Some(s"_iterOf(_mapValues(${emitTerm(recv)}))")
+        case ("toList" | "toSeq" | "toVector" | "toIndexedSeq" | "toIterable" | "toSet", 0) => changing("_mapToList", m)
+        // (`toMap` with its evidence that these are pairs)
+        case ("toMap" | "clone", _) => changing("_mutMapCopy", m)
+        case ("result", 0) => Some(emitTerm(recv))
+        // another map of these entries and more, or fewer
+        case ("+", 1) => changing("_mutAddPair", copied, value(0))
+        case ("+", _) => changing("_mutAddAll", copied, pairs)
+        case ("updated", 2) => changing("_mutAddPair", copied, () => emitOrdered(List(value(0), value(1))).mkString("Tuple2(", ", ", ")"))
+        // (a Map again, or what a list of pairs and other things is)
+        case ("++" | "concat", 1) if isChangingMap(t.tpe) || isMapTpe(t.tpe) => changing("_mutAddAll", copied, elems)
+        case ("++" | "concat", 1) => changing("_concat", () => emitElems(recv), elems)
+        case ("-" | "removed", 1) => changing("_mutLess", copied, value(0))
+        case ("--" | "removedAll", 1) => changing("_mutLessAll", copied, elems)
+        case _ if pairReads(op) =>
+          val read = emitBelowThrough(t, recv, "_mapToList")
+          Some(if (isChangingMap(t.tpe)) s"_mutMapOf($read)" else if (isMapTpe(t.tpe) && !op.startsWith("group")) s"_mapOfPairs($read)" else read)
+        case _ => Some(libraryGap(recv, op))
+      }
+    }
+
+    def changingSetCall(t: Term, recv: Term, op: String, args: List[Term]): Option[String] = {
+      def s: () => String = () => emitTerm(recv)
+      def value(i: Int): () => String = () => emitArgVal(args(i))
+      def elems: () => String = () => emitElems(args.head)
+      val java = javaSets(plainFqn(recv.tpe))
+      (op, args.size) match {
+        case ("+=" | "addOne", 1) => changing("_mutAdd", s, value(0))
+        case ("+=", _) => changing("_mutSetAddAll", s, () => varargsArray(args))
+        case ("add", 1) => changing("_mutAddNew", s, value(0))
+        case ("++=" | "addAll", 1) => changing("_mutSetAddAll", s, elems)
+        case ("-=" | "subtractOne", 1) => changing("_mutSetLess", s, value(0))
+        case ("-=", _) => changing("_mutSetLessAll", s, () => varargsArray(args))
+        case ("remove", 1) => changing("_mutSetRemove", s, value(0))
+        case ("--=" | "subtractAll", 1) => changing("_mutSetLessAll", s, elems)
+        case ("clear", 0) => changing("_mutEmpty", s)
+        case ("filterInPlace" | "retain", 1) => changing("_mutKeepItems", s, value(0))
+        case ("update", 2) => changing("_mutSetUpdate", s, value(0), value(1))
+        case ("contains" | "apply", 1) => changing("_mutHasItem", s, value(0))
+        case ("toList" | "toSeq" | "toVector" | "toIndexedSeq" | "toArray" | "toSet" | "clone", _) => changing("_mutCopy", s)
+        case ("result", 0) => Some(emitTerm(recv))
+        // (none taken from it, the first set itself would be the answer)
+        case ("diff" | "--" | "&~" | "removedAll", 1) => changing("_setDiff", () => s"_mutCopy(${emitTerm(recv)})", elems)
+        case ("size", 0) if java => changing("_mutCount", s)
+        case ("isEmpty", 0) if java => changing("_mutNone", s)
+        case ("iterator", 0) => if (java) changing("_mutItemIter", s) else Some(s"_iterOf(_mutCopy(${emitTerm(recv)}))")
+        case _ if java => Some(libraryGap(recv, op))
+        // each value once, of what a set is made into
+        case ("map" | "flatMap" | "collect", _) if isChangingSet(t.tpe) => Some(s"_mutSetOf(${emitBelow(t)})")
+        case _ => None
+      }
+    }
+
+    def changingSeqCall(recv: Term, op: String, args: List[Term]): Option[String] = {
+      def xs: () => String = () => emitTerm(recv)
+      def value(i: Int): () => String = () => emitArgVal(args(i))
+      def elems: () => String = () => emitElems(args.head)
+      def number(n: Int): () => String = () => emitConst(IntConstant(n))
+      (op, args.size) match {
+        case ("append" | "prepend", 1) if repeatedElemsOpt(args.head).isDefined || isSplice(args.head) =>
+          if (op == "append") changing("_mutPushAll", xs, () => varargsArray(args))
+          else changing("_mutInsertAll", xs, number(0), () => varargsArray(args))
+        case ("+=" | "addOne" | "append" | "enqueue", 1) => changing("_mutPush", xs, value(0))
+        case ("+=" | "append" | "enqueue", n) if n > 1 => changing("_mutPushAll", xs, () => varargsArray(args))
+        case ("++=" | "addAll" | "appendAll" | "enqueueAll", 1) => changing("_mutPushAll", xs, elems)
+        case ("+=:" | "prepend" | "push", 1) => changing("_mutInsert", xs, number(0), value(0))
+        case ("push", n) if n > 1 => changing("_mutPushFront", xs, () => varargsArray(args))
+        case ("pushAll", 1) => changing("_mutPushFront", xs, elems)
+        case ("++=:" | "prependAll", 1) => changing("_mutInsertAll", xs, number(0), elems)
+        case ("insert", 2) => changing("_mutInsert", xs, value(0), value(1))
+        case ("insertAll", 2) => changing("_mutInsertAll", xs, value(0), () => emitElems(args(1)))
+        case ("update", 2) => changing("_mutSetAt", xs, value(0), value(1))
+        case ("remove", 1) => changing("_mutRemoveAt", xs, value(0))
+        case ("remove", 2) => changing("_mutRemoveMany", xs, value(0), value(1))
+        case ("trimStart" | "dropInPlace", 1) => changing("_mutTrim", xs, value(0), number(0))
+        case ("trimEnd" | "dropRightInPlace", 1) => changing("_mutTrim", xs, number(0), value(0))
+        case ("-=" | "subtractOne", 1) => changing("_mutLessItem", xs, value(0))
+        case ("--=" | "subtractAll", 1) => changing("_mutLessItems", xs, elems)
+        // (`removeHead` with whether to give back its room, a default)
+        case ("dequeue" | "pop" | "removeHead", n) if n < 2 => changing("_mutShift", xs)
+        case ("removeHeadOption", n) if n < 2 => changing("_mutShiftOpt", xs)
+        case ("removeLast", n) if n < 2 => changing("_mutPopLast", xs)
+        case ("removeLastOption", n) if n < 2 => changing("_mutPopLastOpt", xs)
+        case ("front" | "top", 0) => changing("_mutTop", xs)
+        case ("clear" | "clearAndShrink", _) => changing("_mutEmpty", xs)
+        case ("filterInPlace", 1) => changing("_mutKeepItems", xs, value(0))
+        case ("mapInPlace", 1) => changing("_mutMapInPlace", xs, value(0))
+        case ("toList" | "toSeq" | "toVector" | "toIndexedSeq" | "toArray" | "toBuffer" | "result" | "clone", _) => changing("_mutCopy", xs)
+        case ("sizeHint", _) => Some(noneValue)
+        case ("iterator", 0) => Some(s"_iterOf(_mutCopy(${emitTerm(recv)}))")
+        case ("reverseIterator", 0) => Some(s"_iterOf(_reverse(${emitTerm(recv)}))")
+        case ("sameElements", 1) => sameItems(recv, args.head)
+        case _ => None
+      }
+    }
+    def sameItems(a: Term, b: Term): Option[String] =
+      changing("_eq", () => s"_rtItems(${emitElems(a)})", () => s"_rtItems(${emitElems(b)})")
+
+    def builderCall(t: Term, recv: Term, op: String, args: List[Term]): Option[String] = {
+      def b: () => String = () => emitTerm(recv)
+      (op, args.size) match {
+        case ("+=" | "addOne", 1) => changing("_mutPush", b, () => emitArgVal(args.head))
+        case ("+=", _) => changing("_mutPushAll", b, () => varargsArray(args))
+        case ("++=" | "addAll", 1) => changing("_mutPushAll", b, () => emitElems(args.head))
+        case ("clear", 0) => changing("_mutEmpty", b)
+        case ("sizeHint", _) => Some(noneValue)
+        case ("result", 0) =>
+          val made =
+            if (isMapTpe(t.tpe)) "_mapFromPairs"
+            else if (isChangingMap(t.tpe)) "_mutMapOf"
+            else if (isSetTpe(t.tpe)) "_mutSetOf"
+            else if (isStringLike(t.tpe)) "_strJoin"
+            else "_mutCopy"
+          changing(made, b)
+        case _ => None
+      }
+    }
+
+    def bitSetCall(recv: Term, op: String, args: List[Term]): Option[String] = {
+      def b: () => String = () => emitTerm(recv)
+      def i: () => String = () => emitArgVal(args.head)
+      def on(is: Boolean): () => String = () => emitConst(BooleanConstant(is))
+      (op, args.size) match {
+        case ("get", 1) => changing("_bitGet", b, i)
+        case ("set", 1) => changing("_bitPut", b, i, on(true))
+        case ("set", 2) if fqnOf(args(1).tpe) == "scala.Boolean" => changing("_bitPut", b, i, () => emitArgVal(args(1)))
+        case ("clear", 1) => changing("_bitPut", b, i, on(false))
+        case ("clear", 0) => changing("_mutEmpty", b)
+        case ("nextClearBit", 1) => changing("_bitNextClear", b, i)
+        case ("nextSetBit", 1) => changing("_bitNextSet", b, i)
+        case ("cardinality", 0) => changing("_bitsSet", b)
+        case _ => Some(libraryGap(recv, op))
+      }
+    }
+
+    /** Whether a function answers with an Option, whose value a flatMap takes as one item, even where it is a list. */
+    def answersOption(f: Term): Boolean = asClosure(f) match {
+      case Some(dd) => dd.rhs.exists(r => isOptionType(unwrap(r))) || isOptionTpe(dd.returnTpt.tpe)
+      case None => f.tpe.widen.dealias.typeArgs.lastOption.exists(isOptionTpe)
+    }
+
+    def iteratorCall(t: Term, recv: Term, op: String, args: List[Term]): Option[String] = {
+      def it: () => String = () => emitTerm(recv)
+      def value(i: Int): () => String = () => emitArgVal(args(i))
+      (op, args) match {
+        case ("hasNext" | "nonEmpty", Nil) => changing("_iterHasNext", it)
+        case ("isEmpty", Nil) => changing("_iterIsEmpty", it)
+        case ("next", Nil) => changing("_iterNext", it)
+        case ("nextOption", Nil) => changing("_iterNextOpt", it)
+        case ("remove", Nil) => changing("_iterRemove", it)
+        case ("iterator" | "buffered", Nil) => Some(emitTerm(recv))
+        case ("head", Nil) => changing("_iterHead", it)
+        case ("headOption", Nil) => changing("_iterHeadOpt", it)
+        case ("map", List(_)) => changing("_iterMap", it, value(0))
+        case ("flatMap", List(f)) => changing("_iterFlatMap", it, value(0), () => answersOption(f).toString)
+        case ("filter" | "withFilter", List(_)) => changing("_iterFilter", it, value(0))
+        case ("filterNot", List(_)) => changing("_iterFilterNot", it, value(0))
+        case ("collect" | "collectFirst", List(pf)) =>
+          val from = emitTerm(recv)
+          val taken = asClosure(pf).flatMap(emitPartialClosure(_)) match {
+            case Some(cl) => s"_iterCollectCases($from, $cl)"
+            case None => s"_iterCollect($from, ${emitArgVal(pf)})"
+          }
+          Some(if (op == "collect") taken else s"_iterNextOpt($taken)")
+        case ("take", List(_)) => changing("_iterTake", it, value(0))
+        case ("drop", List(_)) => changing("_iterDrop", it, value(0))
+        case ("slice", List(_, _)) => changing("_iterSlice", it, value(0), value(1))
+        case ("takeWhile", List(_)) => changing("_iterTakeWhile", it, value(0))
+        case ("dropWhile", List(_)) => changing("_iterDropWhile", it, value(0))
+        case ("zip", List(ys)) => changing("_iterZip", it, () => if (isIteratorTpe(ys.tpe)) emitTerm(ys) else emitElems(ys))
+        case ("zipWithIndex", Nil) => changing("_iterZipWithIndex", it)
+        case ("++" | "concat", List(more)) => changing("_iterConcat", it, () => emitThunk(more))
+        case ("scanLeft", List(_, _)) => changing("_iterScanLeft", it, value(0), value(1))
+        case ("distinct", Nil) => changing("_iterDistinct", it, () => noneValue)
+        case ("distinctBy", List(_)) => changing("_iterDistinct", it, value(0))
+        case ("tapEach", List(_)) => changing("_iterTap", it, value(0))
+        case ("foreach" | "forEachRemaining", List(_)) => changing("_iterForeach", it, value(0))
+        case ("find", List(_)) => changing("_iterFind", it, value(0))
+        case ("exists", List(_)) => changing("_iterExists", it, value(0))
+        case ("forall", List(_)) => changing("_iterForall", it, value(0))
+        case ("contains", List(_)) => changing("_iterContains", it, value(0))
+        case ("indexWhere", List(_)) => changing("_iterIndexWhere", it, value(0))
+        case ("sameElements", List(other)) => sameItems(recv, other)
+        case _ if plainFqn(recv.tpe) == "java.util.Iterator" => Some(libraryGap(recv, op))
+        // whatever reads it to its end is the collections', of all that is left of it
+        case _ =>
+          val read = emitBelowThrough(t, recv, "_iterList")
+          Some(if (isIteratorTpe(t.tpe)) s"_iterOf($read)" else read)
+      }
+    }
+
+    /** What makes an iterator of a collection that does not change, and what else its kin above need of one. */
+    def iteratedCall(t: Term, recv: Term, op: String, args: List[Term]): Option[String] = (op, args) match {
+      // Java's, of a map or a set that changes, whose `remove()` takes the last item read out of it
+      case ("iterator", Nil) if changingView(recv).isDefined =>
+        val (m, view) = changingView(recv).get
+        changing(if (view == "entrySet") "_mutEntryIter" else "_mutKeyIter", () => emitTerm(m))
+      case ("iterator", Nil) if isCollType(recv) || isStringLike(recv.tpe) || isOptionType(recv) => Some(s"_iterOf(${emitElems(recv)})")
+      case ("reverseIterator", Nil) if isCollType(recv) => Some(s"_iterOf(_reverse(${emitElems(recv)}))")
+      case ("keysIterator", Nil) if isMapTpe(recv.tpe) => Some(s"_iterOf(_mapKeys(${emitTerm(recv)}))")
+      case ("valuesIterator", Nil) if isMapTpe(recv.tpe) => Some(s"_iterOf(_mapValues(${emitTerm(recv)}))")
+      case ("productIterator", Nil) => Some(s"_iterOf(_productItems(${emitTerm(recv)}))")
+      case ("getKey", Nil) if plainFqn(recv.tpe) == "java.util.Map.Entry" => changing("_mutEntryKey", () => emitTerm(recv))
+      case ("getValue", Nil) if plainFqn(recv.tpe) == "java.util.Map.Entry" => changing("_mutEntryValue", () => emitTerm(recv))
+      // a Map is no array to be counted (it had two items, or as many as its String keys)
+      case ("isEmpty", Nil) if isMapTpe(recv.tpe) => changing("_mutMapNone", () => emitTerm(recv))
+      case ("nonEmpty", Nil) if isMapTpe(recv.tpe) => changing("_mutMapSome", () => emitTerm(recv))
+      case ("sameElements", other :: _) if isCollType(recv) => sameItems(recv, other)
+      // `for ((k, v) <- m if …) yield k -> v`
+      case ("withFilter", List(p)) if isMapTpe(recv.tpe) =>
+        changing("_arrFilter", () => s"_mapToList(${emitTerm(recv)})", () => emitArgVal(p))
+      case ("map" | "flatMap", List(f)) if plainFqn(recv.tpe) == "scala.collection.MapOps.WithFilter" && (isMapTpe(t.tpe) || isChangingMap(t.tpe)) =>
+        val walk = if (op == "map") "_arrMap" else "_arrFlatMap"
+        changing(walk, () => emitTerm(recv), () => emitArgVal(f))
+          .map(pairs => (if (isChangingMap(t.tpe)) "_mutMapOf(" else "_mapOfPairs(") + pairs + ")")
+      case _ => None
+    }
+    /** `m.entrySet()` or `m.keySet()` of a Java map: the map, and which. */
+    def changingView(t: Term): Option[(Term, String)] = unwrap(t) match {
+      case Apply(Select(m, view @ ("entrySet" | "keySet")), Nil) if plainFqn(t.tpe) == "java.util.Set" && isChangingMap(m.tpe) => Some((m, view))
+      case _ => None
     }
 
     // ── library shims (the network module): rapid's Task, fabric's Json and RW, scribe, java.util ──
@@ -1675,6 +2130,8 @@ class RokuEmitter(
         // fabric writes a Map of String keys as an object, and of any other keys as an array of key and value pairs
         if (fqnOf(args.head) == "java.lang.String") s"_rwMap(${rwFor(args(1), site, seen)})"
         else s"_rwMapKV(${rwFor(args.head, site, seen)}, ${rwFor(args(1), site, seen)})"
+      // a tuple is a list of its values
+      else if (fqn.matches("scala\\.Tuple[2-4]") && args.nonEmpty) s"_rwTuple(${rwArr(args.map(a => rwFor(a, site, seen)))})"
       else if (rwPlain(tp)) s"_rw(${brStr(fqn)})"
       else rwGiven(tp, site) match {
         case Some(g) => rwOfGiven(g, seen)
@@ -1685,7 +2142,9 @@ class RokuEmitter(
     def rwOfGiven(g: Symbol, seen: List[Symbol]): String = rwRhs(g) match {
       case Some(rhs) if rwStructural(rhs) => rwOfTerm(rhs, g.owner, seen)
       // the program's own, or a parameter or local (a context bound's `evidence$1`): by its name
-      case _ if allClassDefs.contains(g.owner) || !g.owner.isClassDef => emitTerm(rwMemberRef(g))
+      case _ if allClassDefs.contains(g.owner) || !g.owner.isClassDef =>
+        if (!g.owner.isClassDef) rwOfPlace = true
+        emitTerm(rwMemberRef(g))
       case _ => rwGap(s"${g.owner.name.stripSuffix("$")}.${g.name}, a library's codec whose definition is not readable")
     }
     /** The runtime codec a codec expression `t` written in `site` makes. */
@@ -1736,7 +2195,28 @@ class RokuEmitter(
 
     /** fabric's RW.gen of `tp`: a simple enum by its cases' names, a sealed trait or an enum with class cases by a
       * `type` beside its case's fields, a case class by its fields. */
-    def rwDerive(tp: TypeRepr, site: Symbol, seen: List[Symbol]): String = {
+    def rwDerive(tp: TypeRepr, site: Symbol, seen: List[Symbol]): String = rwShared(rwDeriveHere(tp, site, seen))
+
+    /** Swift's: a codec in a function of its own (`rtCodec7`), made the first time it is asked for and shared by all that
+      * have it in theirs. Written out in each, a protocol's of a few hundred messages was one expression of half a
+      * megabyte, which swiftc had no memory for. One made with what only its place has (a context bound's codec, a
+      * default worked out before it) stays there. */
+    def rwShared(derived: => String): String = if (!onSwift) derived else {
+      val outer = rwOfPlace
+      val before = pendingStack.headOption.map(_.size)
+      rwOfPlace = false
+      val text = derived
+      val here = rwOfPlace || pendingStack.headOption.map(_.size) != before || """\bthis\b""".r.findFirstIn(text).isDefined
+      rwOfPlace = outer || here
+      if (here || text.length < 100) text
+      else sharedCodecs.getOrElseUpdate(text, {
+        val name = s"rtCodec${sharedCodecs.size + 1}"
+        closures.append(s"func $name() throws -> V {\n  if !rtHas(ga, \"$name\") { ga[\"$name\"] = try $text }\n")
+          .append(s"  return ga[\"$name\"]\n}\n\n")
+        name
+      }) + "()"
+    }
+    def rwDeriveHere(tp: TypeRepr, site: Symbol, seen: List[Symbol]): String = {
       val s = tp.typeSymbol
       val comp = try s.companionModule catch case _: Throwable => Symbol.noSymbol
       if (tp.dealias match { case OrType(_, _) => true; case _ => false }) rwGap(s"the union ${tp.show}")
@@ -2116,6 +2596,17 @@ class RokuEmitter(
       else s"RtTodoOpt(${brStr(label)})"
     }
 
+    /** Whether the method called is a collection's, for the cases that go by its name: `recv` is one, or the method is
+      * declared by Scala's collections (a type parameter's `C <: Seq[T]`, a view). A method of the same name of another
+      * library's type is none (java.util.regex.Matcher's `find()`, which has not even an argument). */
+    def isCollCall(recv: Term, fn: Term): Boolean = isCollType(recv) || ownerFqn(fn.symbol).startsWith("scala.collection.")
+    /** Whether the method called is a String's, or one Scala gives a String. */
+    def isStringCall(recv: Term, fn: Term): Boolean =
+      isStringLike(recv.tpe) || Set("java.lang.String", "scala.collection.StringOps").contains(ownerFqn(fn.symbol))
+
+    /** Whether `until` or `to` is a number's (a collection's `to(List)` is not). */
+    def isRangeBound(recv: Term, fn: Term): Boolean = isIntegral(recv.tpe) || ownerFqn(fn.symbol).startsWith("scala.runtime.Rich")
+
     /** Whether a value of this type is a whole number, which BrightScript divides and truncates differently. */
     def isIntegral(tp: TypeRepr): Boolean =
       Set("scala.Int", "scala.Long", "scala.Short", "scala.Byte", "scala.Char").contains(fqnOf(tp))
@@ -2291,6 +2782,628 @@ class RokuEmitter(
       val k = if (!ctor.exists || ctor == cls.primaryConstructor) 0 else secondaryCtors(cls).map(_.symbol).indexOf(ctor) + 1
       if (k <= 0) s"${typeName(cls)}__init" else s"${typeName(cls)}__init__$k"
     }
+    /** What makes one by the constructor `ctor`: `C_new`, or `C_new__k` by its k-th beside the primary. */
+    def newName(cls: Symbol, ctor: Symbol): String =
+      s"${typeName(cls)}_new${initName(cls, ctor).stripPrefix(typeName(cls) + "__init")}"
+    /** `C_new__k` for each of a class's other constructors: `made`, its `C_new` as written, but for its parameters and the
+      * constructor it runs. `new C(…)` by one of them was a call of the primary's, short of its arguments. */
+    def newsBeside(cls: Symbol, made: String, captured: List[String]): String =
+      secondaryCtors(cls).map { dd =>
+        val ps = packParams(termParams(dd.paramss))
+        val given_ = ps.map(p => ", " + p).mkString
+        made.split("\n", -1).zipWithIndex.map { (l, i) =>
+          if (i == 0) {
+            if (onSwift) s"func ${newName(cls, dd.symbol)}(${(captured ++ ps).map(p => s"_ $p: V").mkString(", ")}) throws -> V {"
+            else s"function ${newName(cls, dd.symbol)}(${(captured ++ ps).map(p => s"$p as dynamic").mkString(", ")}) as object"
+          }
+          else if (!l.contains(s" ${typeName(cls)}__init(")) l
+          else if (onSwift) s"  _ = try ${initName(cls, dd.symbol)}(this$given_)"
+          else s"  ${initName(cls, dd.symbol)}(self$given_)"
+        }.mkString("\n")
+      }.mkString
+
+    // ── more of Scala's library: Option, the immutable collections, Either and Try, tuples, partial functions, Future ──
+    // What the cases of emitApply and emitTermU have no part for, found before them by what it is called on. A helper's
+    // name and its arguments are the same text in either language, so one table does for both; a runtime has its helpers
+    // in a part of its own (`libraryShimsBrs`; swift/runtime/CollectionsRuntime.swift).
+
+    /** Whether what is written is Swift (swift-derivation.txt has it answer so): the few things the Roku's runtime has no
+      * part for (a Some of None told from None, a value's hash, a regular expression's groups in a pattern) are asked for
+      * on Apple alone, and stay named gaps on a Roku. */
+    def onSwift: Boolean = false
+
+    def helper(name: String, parts: String*): String = parts.mkString(name + "(", ", ", ")")
+    def intText(i: Int): String = emitConst(IntConstant(i))
+
+    // An Option is its value or null, so a Some of None would be None. On Apple `Some(x)` whose x may be null (an Option,
+    // a Unit, a value of a type parameter) is made by `_someOf`, which wraps a null, and nothing else, in an object of its
+    // own; the runtime's Option functions take the wrapping off again, and what the emitter reads in place (`.get`,
+    // `case Some(x)`) takes it off where the held type is one of those.
+    def isOptionTpe(tp: TypeRepr): Boolean = Set("scala.Option", "scala.Some", "scala.None").contains(fqnOf(tp).stripSuffix("$"))
+    /** Whether a value of type `tp` may be null where the JVM has a value: None, a Unit, or whatever a type parameter is. */
+    def mayBeNull(tp: TypeRepr): Boolean = onSwift && (isOptionTpe(tp) || fqnOf(tp) == "scala.Unit" || {
+      val s = tp.widen.dealias.typeSymbol
+      s.exists && !s.isClassDef && !s.flags.is(Flags.Opaque)
+    })
+    /** Whether `tp` is an Option of what may be null (`Option[Option[Int]]`). */
+    def holdsNull(tp: TypeRepr): Boolean =
+      isOptionTpe(tp) && tp.widen.dealias.typeArgs.headOption.exists(mayBeNull)
+    /** `Some(x)`, `t` being the whole of it. */
+    def emitSome(x: Term, t: Term): String = {
+      // on a Roku a Some of an Option is that Option, and `Some(None)` is None: a gap where the Option may be None, as
+      // nothing after it can tell (Stored.connect, answered with nothing stored, waited for ever); a Some of a Some is its
+      // value either way
+      if (mayBeNull(x.tpe)) helper("_someOf", emitArgVal(x))
+      else {
+        if (Set("scala.Option", "scala.None").contains(fqnOf(x.tpe).stripSuffix("$")))
+          todos += s"unsupported: Some of an Option, which is that Option on a Roku${where(t)}"
+        emitArgVal(x)
+      }
+    }
+    /** What an Option's text `held` holds, where it is there. */
+    def insideSome(tp: TypeRepr, held: String): String = if (mayBeNull(tp)) helper("_someValue", held) else held
+
+    /** `Option.when(c)(x)` and `Option.unless(c)(x)`: the condition, the value, and what the condition is to be. */
+    def optionWhen(t: Term): Option[(Term, Term, Boolean)] = t match {
+      case Apply(inner, List(x)) => stripTypeApply(inner) match {
+        case Apply(f, List(c)) => stripTypeApply(f) match {
+          case Select(q, n @ ("when" | "unless")) if isOptionModule(q) => Some((c, x, n == "when"))
+          case _ => None
+        }
+        case _ => None
+      }
+      case _ => None
+    }
+    /** `Option.when(c)(x)` as the `if` it is, where it is returned, assigned or dropped: no closure for the value. */
+    def whenAsIf(t: Term): Option[If] = optionWhen(t).filter((_, x, _) => !mayBeNull(x.tpe)).map { (c, x, wanted) =>
+      val none = Literal(NullConstant())
+      if (wanted) If(c, x, none) else If(c, none, x)
+    }
+    /** As a value in the middle of an expression: the value a thunk, forced only where the condition holds. */
+    def emitWhen(c: Term, x: Term, wanted: Boolean): String =
+      if (!mayBeNull(x.tpe) && pureValue(x)) {
+        if (wanted) helper("_iif", emitTerm(c), emitArgVal(x), noneValue) else helper("_iif", emitTerm(c), noneValue, emitArgVal(x))
+      }
+      else helper(if (mayBeNull(x.tpe)) "_whenSome" else "_when", emitTerm(c), emitThunk(x), wanted.toString)
+
+    /** A default the call may never use (`fold(ifEmpty)`, `getOrElse(default)`): its value where that costs and does
+      * nothing, else a thunk, given to the helper's twin that forces it. */
+    def withDefault(name: String, before: List[String], default: Term, after: List[String]): String =
+      if (!onSwift || pureValue(default)) helper(name, (before ++ (emitArgVal(default) :: after))*)
+      else helper(name + "Thunk", (before ++ (emitThunk(default) :: after))*)
+
+    // ── partial functions ──
+    /** A partial function's cases written where one is wanted as a value. */
+    def partialLiteral(t: Term): Option[DefDef] = t match {
+      case Inlined(_, Nil, e) => partialLiteral(e)
+      case Typed(e, _) => partialLiteral(e)
+      case Block(Nil, e) => partialLiteral(e)
+      case Block(List(dd: DefDef), Closure(_, Some(tp))) if fqnOf(tp) == "scala.PartialFunction" => Some(dd)
+      case _ => None
+    }
+    /** That value: its closure, which throws a MatchError for what no case takes, and beside it (`_def`) one that says
+      * whether a case takes it, without running the case. */
+    def emitPartialValue(dd: DefDef): String = {
+      val whole = emitClosure(dd)
+      emitPartialClosure(dd, asks = true).fold(whole)(asks => helper("_partial", whole, asks))
+    }
+
+    // ── orderings: a natural one is null, any other a closure that compares two values ──
+    def isOrderingTpe(tp: TypeRepr): Boolean = fqnOf(tp) == "scala.math.Ordering" ||
+      (try tp.widen.dealias.baseClasses.exists(_.fullName == "scala.math.Ordering") catch case _: Throwable => false)
+    def isOrderingLibrary(s: Symbol): Boolean =
+      s.exists && (try s.fullName.startsWith("scala.math.Ordering") || s.fullName.startsWith("scala.math.LowPriorityOrdering")
+      catch case _: Throwable => false)
+    /** Whether the runtime's own comparison is this ordering: a number's, a String's, a flag's, a tuple's of such. */
+    def isNaturalOrdering(o: Term): Boolean = unwrap(o) match {
+      case Apply(f, args) =>
+        val s = stripTypeApply(f).symbol
+        isOrderingLibrary(s) && (s.name.startsWith("Tuple") || s.name == "apply") && args.forall(isNaturalOrdering)
+      case TypeApply(f, _) => isNaturalOrdering(f)
+      case r @ (_: Ident | _: Select) => isOrderingLibrary(r.symbol) && r.symbol.name != "reverse"
+      case _ => false
+    }
+    /** The ordering among a call's arguments that is not the natural one. */
+    def orderingIn(args: List[Term]): Option[Term] = args.lastOption.filter(a => isOrderingTpe(a.tpe) && !isNaturalOrdering(a))
+    /** The same, where the elements are not ordered by their own `compare`, which the plain forms of `sorted`, `max` and
+      * `min` know. */
+    def ownOrdering(args: List[Term]): Option[Term] = orderingIn(args).filterNot { a =>
+      unwrap(a) match {
+        case Apply(f, _) => isOrderingLibrary(stripTypeApply(f).symbol) && stripTypeApply(f).symbol.name == "ordered"
+        case _ => false
+      }
+    }
+    /** A library's own ordering made of others, or asked for a comparison. */
+    def orderingCall(t: Term, fn: Term, args: List[Term]): Option[String] = {
+      def a(i: Int): String = emitArgVal(args(i))
+      def ordAt(i: Int): String = args.lift(i).map(emitArgVal).getOrElse(noneValue)
+      if (!isOrderingLibrary(fn.symbol)) None
+      else fn.symbol.name match {
+        case _ if isOrderingTpe(t.tpe) && isNaturalOrdering(t) => Some(noneValue)
+        case "apply" if args.size == 1 => Some(a(0))
+        case "by" if args.nonEmpty => Some(helper("_ordBy", a(0), ordAt(1)))
+        case "fromLessThan" if args.size == 1 => Some(helper("_ordLess", a(0)))
+        case "Option" if args.size == 1 => Some(helper("_ordOption", a(0)))
+        case "ordered" | "comparatorToOrdering" => Some(noneValue)   // (by the values' own `compare`)
+        case n if n.startsWith("Tuple") => Some(helper("_ordTuple", varargsArray(args)))
+        case n => fn match {
+          case Select(o, _) if isOrderingTpe(o.tpe) => n match {
+            case "compare" if args.size == 2 => Some(helper("_ordWith", emitTerm(o), a(0), a(1)))
+            case "lt" | "lteq" | "gt" | "gteq" | "equiv" if args.size == 2 =>
+              val op = Map("lt" -> "<", "lteq" -> "<=", "gt" -> ">", "gteq" -> ">=", "equiv" -> "==")(n)
+              Some(s"(${helper("_ordWith", emitTerm(o), a(0), a(1))} ${binOps(op)} ${intText(0)})")
+            case "max" | "min" if args.size == 2 => Some(helper("_ordPick", emitTerm(o), a(0), a(1), (n == "max").toString))
+            case "on" if args.size == 1 => Some(helper("_ordBy", a(0), emitTerm(o)))
+            case "orElse" if args.size == 1 => Some(helper("_ordThen", emitTerm(o), a(0)))
+            case "orElseBy" if args.nonEmpty => Some(helper("_ordThen", emitTerm(o), helper("_ordBy", a(0), ordAt(1))))
+            case "reverse" => Some(helper("_ordReverse", emitTerm(o)))
+            case _ => None
+          }
+          case _ => None
+        }
+      }
+    }
+
+    // ── collections ──
+    /** An immutable sequence, a Set, a view or an Array: an array here, which nothing changes behind a result's back. */
+    def isPlainSeq(recv: Term): Boolean = isSeqLike(recv) && !isModuleRef(recv) && {
+      val f = fqnOf(recv.tpe)
+      !f.startsWith("scala.collection.mutable.") && !f.contains("Iterator") && !f.contains("LazyZip") && !f.startsWith("scala.collection.convert")
+    }
+    /** A collection's elements as the runtime's array: a Map's pairs, an Option's value, a String's characters. */
+    def itemsOf(t: Term): String = if (isStringLike(t.tpe)) helper("_rtItems", emitTerm(t)) else emitElems(t)
+    /** What walks an array of its results: an iterator is still the array it would have given. */
+    def asIterator(items: String): String = items
+    /** What `Array.ofDim[T]` starts an element at. */
+    def zeroOf(tp: TypeRepr): String = fqnOf(tp) match {
+      case "scala.Boolean" => emitConst(BooleanConstant(false))
+      case "scala.Double" | "scala.Float" => emitConst(DoubleConstant(0.0))
+      case "scala.Int" | "scala.Long" | "scala.Short" | "scala.Byte" => intText(0)
+      case _ => noneValue
+    }
+    /** `xs.lazyZip(ys)`, bare or as the collection its conversion makes: an array of pairs. */
+    def lazyZip(t: Term): Option[(Term, Term)] = unwrap(t) match {
+      case Apply(f, List(ys)) => stripTypeApply(f) match {
+        case Select(xs, "lazyZip") => Some((xs, ys))
+        case _ => None
+      }
+      case _ => None
+    }
+    /** `LazyList.from(n)`, mapped or not: its start, and the functions each number goes through. Only what asks for part
+      * of it can be written (`find`, `takeWhile`, `take`), since a list here is made whole. */
+    def isLazyLists(q: Term): Boolean = plainFqn(q.tpe) == "scala.collection.immutable.LazyList"   // (`LazyList` is a val's name)
+    def endlessList(t: Term): Option[(Term, List[Term])] = unwrap(t) match {
+      case Apply(f, List(a)) => stripTypeApply(f) match {
+        case Select(q, "from") if isLazyLists(q) &&
+          isIntegral(a.tpe) => Some((a, Nil))
+        case Select(q, "map") if fqnOf(q.tpe) == "scala.collection.immutable.LazyList" => endlessList(q).map((from, fs) => (from, fs :+ a))
+        case _ => None
+      }
+      case _ => None
+    }
+
+    /** What a sequence, or a Map or an Option read as one, is asked: `xs` its elements' array, `t` the call. */
+    def seqCall(t: Term, recv: Term, xs: => String, name: String, args: List[Term]): Option[String] = {
+      def a(i: Int): String = emitArgVal(args(i))
+      // (the collection's text first: what it hoists runs before what an argument does)
+      def on(fn: String)(parts: => List[String]): Option[String] = { val all = xs; Some(helper(fn, (all :: parts)*)) }
+      val isSet = isSetTpe(recv.tpe)
+      val n = args.size
+      name match {
+        case "groupBy" if n == 1 => on("_groupBy")(List(a(0)))
+        case "groupMap" if n == 2 => on("_groupMap")(List(a(0), a(1)))
+        case "groupMapReduce" if n == 3 => on("_groupMapReduce")(List(a(0), a(1), a(2)))
+        case "distinctBy" if n == 1 => on("_distinctBy")(List(a(0)))
+        case "takeRight" if n == 1 => on("_takeRight")(List(a(0)))
+        case "splitAt" if n == 1 => on("_splitAt")(List(a(0)))
+        case "span" if n == 1 => on("_span")(List(a(0)))
+        case "grouped" if n == 1 => Some(asIterator(helper("_grouped", xs, a(0))))
+        case "sliding" if n == 1 => Some(asIterator(helper("_sliding", xs, a(0), intText(1))))
+        case "sliding" if n == 2 => Some(asIterator(helper("_sliding", xs, a(0), a(1))))
+        case "diff" if n == 1 && !isSet => on("_seqDiff")(List(itemsOf(args(0))))
+        case "intersect" if n == 1 && !isSet => on("_seqIntersect")(List(itemsOf(args(0))))
+        case "scanLeft" if n == 2 => on("_scanLeft")(List(a(0), a(1)))
+        case "foldRight" if n == 2 => on("_foldRight")(List(a(0), a(1)))
+        case "reduceOption" | "reduceLeftOption" if n == 1 => on("_reduceOption")(List(a(0)))
+        case "reduceRight" if n == 1 => on("_reduceRight")(List(a(0)))
+        case "zipAll" if n == 3 => on("_zipAll")(List(itemsOf(args(0)), a(1), a(2)))
+        case "padTo" if n == 2 => on("_padTo")(List(a(0), a(1)))
+        case "indexOfSlice" if n == 1 => on("_indexOfSlice")(List(itemsOf(args(0))))
+        case "containsSlice" if n == 1 => Some(s"(${helper("_indexOfSlice", xs, itemsOf(args(0)))} ${binOps(">=")} ${intText(0)})")
+        case "startsWith" if n == 1 || n == 2 => on("_seqStartsWith")(List(itemsOf(args(0)), args.lift(1).filterNot(isDefaultArg).fold(intText(0))(emitArgVal)))
+        case "endsWith" if n == 1 => on("_seqEndsWith")(List(itemsOf(args(0))))
+        case "sameElements" if n == 1 => on("_sameElements")(List(itemsOf(args(0))))
+        case "corresponds" if n == 2 => on("_corresponds")(List(itemsOf(args(0)), a(1)))
+        case "mkString" if n == 3 => on("_mkStringIn")(List(a(0), a(1), a(2)))
+        case "mkString" if n == 0 => on("_mkString")(List(brStr("")))
+        case "unzip" if n == 1 => on("_unzip")(Nil)   // (its argument says that the elements are pairs)
+        case "transpose" if n == 1 => on("_transpose")(Nil)
+        case "product" if n == 1 => on("_product")(Nil)
+        case "tapEach" if n == 1 => on("_tapEach")(List(a(0)))
+        case "appended" if n == 1 => on("_append")(List(a(0)))
+        case "prepended" if n == 1 => { val x = a(0); Some(helper("_prepend", x, xs)) }
+        case "isDefinedAt" if n == 1 && !isSet => on("_isDefinedAt")(List(a(0)))
+        case "sizeCompare" | "lengthCompare" if n == 1 && isIntegral(args(0).tpe) => Some(helper("_cmpNum", helper("_sizeOf", xs), a(0)))
+        case "subsetOf" if n == 1 && isSet => on("_subsetOf")(List(a(0)))
+        // the results of a Set's functions are a Set's: each once
+        case "map" | "flatMap" | "collect" if n == 1 && isSet && isSetTpe(t.tpe) =>
+          Some(helper("_distinct", name match {
+            case "map" => helper("_arrMap", xs, a(0))
+            case "flatMap" => helper("_arrFlatMap", xs, a(0))
+            case _ => collectOf(xs, args(0), false)
+          }))
+        // what orders by an ordering of its own, which the plain forms leave out
+        case "sorted" if ownOrdering(args).isDefined => on("_sortedWith")(List(noneValue, a(n - 1)))
+        case "sortBy" if n == 2 && orderingIn(args).isDefined => on("_sortedWith")(List(a(0), a(1)))
+        case "max" | "min" | "maxOption" | "minOption" if ownOrdering(args).isDefined =>
+          on("_extremeWith")(List(noneValue, a(n - 1), name.startsWith("max").toString))
+        case "maxBy" | "minBy" | "maxByOption" | "minByOption" if n == 2 && orderingIn(args).isDefined =>
+          on("_extremeWith")(List(a(0), a(1), name.startsWith("max").toString))
+        // an element that may be null told from there being none
+        case "find" if n == 1 && holdsNull(t.tpe) => Some(helper("_headSome", helper("_take", helper("_dropUntil", xs, a(0)), intText(1))))
+        case "collectFirst" if n == 1 && holdsNull(t.tpe) => Some(helper("_headSome", collectOf(xs, args(0), false)))
+        case "lift" if n == 1 && holdsNull(t.tpe) => on("_liftSome")(List(a(0)))
+        case _ => None
+      }
+    }
+
+    /** What a Map is asked (its own text `m`), beyond emitApply's cases: what a sequence is too, over its pairs, a Map
+      * again where Scala's answer is one. */
+    def mapCall(t: Term, recv: Term, name: String, args: List[Term]): Option[String] = {
+      def m: String = emitTerm(recv)
+      def pairs: String = helper("_mapToList", m)
+      def a(i: Int): String = emitArgVal(args(i))
+      def again(items: String): String = if (isMapTpe(t.tpe)) helper("_mapOfPairs", items) else items
+      val n = args.size
+      name match {
+        case "collect" if n == 1 => Some(again(collectOf(pairs, args(0), false)))
+        case "collectFirst" if n == 1 && !holdsNull(t.tpe) => Some(collectOf(pairs, args(0), true))
+        case "mapValues" if n == 1 => Some(helper("_mapMapValues", m, a(0)))
+        case "transform" if n == 1 => Some(helper("_mapTransform", m, a(0)))
+        case "filterKeys" if n == 1 => Some(helper("_mapFilterKeys", m, a(0)))
+        case "groupBy" if n == 1 => Some(helper("_mapGroupBy", m, a(0)))
+        case "partition" | "span" | "splitAt" if n == 1 => Some(helper("_mapsOfPairs", helper("_" + name, pairs, a(0))))
+        case "take" | "drop" | "takeRight" | "dropRight" if n == 1 => Some(again(helper("_" + name, pairs, a(0))))
+        case "takeWhile" | "dropWhile" if n == 1 => Some(again(helper("_takeWhile", pairs, a(0), (name == "takeWhile").toString)))
+        case "withFilter" if n == 1 => Some(helper("_arrFilter", pairs, a(0)))
+        case "foldLeft" if n == 2 => Some(helper("_arrFoldLeft", pairs, a(0), a(1)))
+        case "reduce" | "reduceLeft" if n == 1 => Some(helper("_reduce", pairs, a(0)))
+        case "mkString" if n == 1 => Some(helper("_mkString", pairs, a(0)))
+        case "zip" if n == 1 => Some(helper("_zip", pairs, itemsOf(args(0))))
+        case "toArray" => Some(pairs)
+        case "maxBy" | "minBy" | "maxByOption" | "minByOption" if n == 2 && orderingIn(args).isEmpty =>
+          Some(helper("_minBy", pairs, a(0), name.startsWith("min").toString))
+        case "isDefinedAt" if n == 1 => Some(helper("_mapHas", m, a(0)))
+        case "get" if n == 1 && holdsNull(t.tpe) => Some(helper("_mapGetSome", m, a(0)))
+        // no such key throws, as on the JVM
+        case "apply" if n == 1 && onSwift => Some(helper("_mapApply", m, a(0)))
+        case "getOrElse" if n == 2 && onSwift && !pureValue(args(1)) => Some(helper("_mapGetOrElseThunk", m, a(0), emitThunk(args(1))))
+        case "sorted" | "sortBy" | "map" | "flatMap" | "appended" | "prepended" | "padTo" => None
+        case _ => seqCall(t, recv, pairs, name, args)
+      }
+    }
+
+    def optionCall(t: Term, recv: Term, name: String, args: List[Term]): Option[String] = {
+      def o: String = emitTerm(recv)
+      def a(i: Int): String = emitArgVal(args(i))
+      (name, args.size) match {
+        case ("toRight" | "toLeft", 1) =>
+          Some(helper(if (name == "toRight") "_optToRight" else "_optToLeft", o, emitThunk(args(0))))
+        case ("zip", 1) if isOptionType(args(0)) => Some(helper("_optZip", o, emitTerm(args(0))))
+        case ("collect", 1) =>
+          val items = helper("_optToList", o)
+          Some(if (holdsNull(t.tpe)) helper("_headSome", collectOf(items, args(0), false)) else collectOf(items, args(0), true))
+        case ("map", 1) if holdsNull(t.tpe) => Some(helper("_optMapSome", o, a(0)))
+        case _ => None
+      }
+    }
+
+    /** An Either's, a Try's or an Either's left projection's. */
+    def tryCall(t: Term, recv: Term, name: String, args: List[Term]): Option[String] = {
+      def e: String = emitTerm(recv)
+      def a(i: Int): String = emitArgVal(args(i))
+      (name, args.size) match {
+        // what a Try's own functions throw is its Failure
+        case ("map", 1) if onSwift && isTryType(recv) => Some(helper("_tryMapSafe", e, a(0)))
+        case ("flatMap", 1) if onSwift && isTryType(recv) => Some(helper("_tryFlatMapSafe", e, a(0)))
+        case ("filter" | "withFilter", 1) if isTryType(recv) => Some(helper("_tryFilter", e, a(0)))
+        case ("recover", 1) if isTryType(recv) => Some(helper("_tryRecover", e, a(0), false.toString))
+        case ("recoverWith", 1) if isTryType(recv) => Some(helper("_tryRecover", e, a(0), true.toString))
+        case ("transform", 2) if isTryType(recv) => Some(helper("_tryFold", e, a(1), a(0)))
+        case ("getOrElse", 1) if onSwift && !pureValue(args(0)) => Some(helper("_tryGetOrElseThunk", e, emitThunk(args(0))))
+        case _ => None
+      }
+    }
+
+    def futureCall(t: Term, fn: Term, recv: Term, name: String, args: List[Term]): Option[String] = {
+      def f: String = emitTerm(recv)
+      def a(i: Int): String = emitArgVal(args(i))
+      // (an ExecutionContext comes last, and is left out: the program has the one thread)
+      if (ownerIs(fn, "scala.concurrent.Future") && fn.symbol.owner.flags.is(Flags.Module)) name match {
+        case "successful" if args.nonEmpty => Some(helper("_futureOf", a(0)))
+        case "failed" if args.nonEmpty => Some(helper("_futureFailed", a(0)))
+        case "fromTry" if args.nonEmpty => Some(helper("_futureFromTry", a(0)))
+        case "apply" if args.nonEmpty => Some(helper("_futureFromTry", helper("_tryApply", emitThunk(args(0)))))
+        case "sequence" if args.nonEmpty => Some(helper("_futureSequence", itemsOf(args(0))))
+        case _ => None
+      }
+      else if (fqnOf(recv.tpe) == "scala.concurrent.Future") name match {
+        case "foreach" if args.nonEmpty => Some(helper("_futureForeach", f, a(0)))
+        case "onComplete" if args.nonEmpty => Some(helper("_futureOnComplete", f, a(0)))
+        case "flatMap" if args.nonEmpty => Some(helper("_futureFlatMap", f, a(0)))
+        case "recover" if args.nonEmpty => Some(helper("_futureRecover", f, a(0), false.toString))
+        case "recoverWith" if args.nonEmpty => Some(helper("_futureRecover", f, a(0), true.toString))
+        case _ => None
+      }
+      else if (fqnOf(recv.tpe) == "scala.concurrent.Promise") name match {
+        case "trySuccess" if args.size == 1 => Some(helper("_promiseTry", f, helper("Success", a(0))))
+        case "tryFailure" if args.size == 1 => Some(helper("_promiseTry", f, helper("Failure", a(0))))
+        case "tryComplete" if args.size == 1 => Some(helper("_promiseTry", f, a(0)))
+        case "failure" if args.size == 1 => Some(helper("_promiseComplete", f, helper("Failure", a(0))))
+        case "complete" if args.size == 1 => Some(helper("_promiseComplete", f, a(0)))
+        case _ => None
+      }
+      else None
+    }
+
+    def isTupleTpe(tp: TypeRepr): Boolean = fqnOf(tp).matches("scala\\.Tuple\\d+")
+
+    /** A call of Scala's library as a runtime helper's; None where it is not one of these, with nothing written yet. `fn`
+      * and `args` are the call `t` with its argument lists made one. */
+    def libraryCall(t: Term, fn: Term, args0: List[Term]): Option[String] = {
+      val s = fn.symbol
+      if (!s.exists || !(try isBuiltin(s.owner) catch case _: Throwable => false)) None
+      else {
+        val args = args0.map { case NamedArg(_, v) => v; case a => a }
+        def a(i: Int): String = emitArgVal(args(i))
+        def isTag(x: Term): Boolean = fqnOf(x.tpe) == "scala.reflect.ClassTag"
+        val values = args.filterNot(isTag)
+        fn match {
+          case _ if isOrderingLibrary(s) => orderingCall(t, fn, args)
+          case _ if fnIs(fn, "scala.Predef", "require") && args.nonEmpty =>
+            Some(helper("_require", a(0), args.lift(1).fold(noneValue)(emitThunk)))
+          case _ if s.name == "lazyZip2ToIterable" && args.size == 1 => Some(emitTerm(args(0)))
+          case _ if ownerIs(fn, "scala.reflect.ClassTag") && s.name == "apply" && args.size == 1 => Some(classTag(t.tpe))
+          case Select(recv, "apply") if isOptionModule(recv) && args.size == 1 && mayBeNull(args(0).tpe) && isOptionTpe(args(0).tpe) => Some(helper("_someOf", a(0)))
+          case Select(recv, name) if isOptionModule(recv) => optionWhen(t).map((c, x, wanted) => emitWhen(c, x, wanted))
+          case Select(recv, name) if isOptionType(recv) => if (args.isEmpty) libraryGetter(fn) else optionCall(t, recv, name, args)
+          // pairs from two sequences: a function of the two of them takes the pair
+          case Select(xs, "lazyZip") if args.size == 1 => Some(helper("_zip", itemsOf(xs), itemsOf(args(0))))
+          case Select(recv, name @ ("map" | "flatMap" | "filter" | "exists" | "forall" | "foreach")) if lazyZip(recv).isDefined && args.nonEmpty =>
+            Some(helper("_arr" + name.capitalize, emitTerm(recv), helper("_tupled", a(0))))
+          case Select(recv, name @ ("find" | "takeWhile" | "take")) if endlessList(recv).isDefined && args.size == 1 =>
+            val (from, fs) = endlessList(recv).get
+            Some(helper("_lazyFrom", emitTerm(from), varargsArray(fs), a(0), brStr(name)))
+          case Select(q, "range") if isLazyLists(q) && values.size >= 2 =>
+            Some(helper("_until", a(0), a(1)))
+          case Select(q, "ofDim") if ownerIs(fn, "scala.Array") && (values.size == 1 || values.size == 2) =>
+            def innermost(tp: TypeRepr): TypeRepr = if (fqnOf(tp) == "scala.Array") tp.widen.dealias.typeArgs.headOption.fold(tp)(innermost) else tp
+            Some(helper("_arrDim", emitTerm(values(0)), values.lift(1).fold(intText(-1))(emitTerm), zeroOf(innermost(t.tpe))))
+          case Select(recv, "cond") if ownerIs(fn, "scala.util.Either") && args.size == 3 =>
+            Some(helper("_eitherCond", a(0), emitThunk(args(1)), emitThunk(args(2))))
+          case Select(p, "flatMap") if projectionOf(p).isDefined && args.size == 1 =>
+            val (e, left) = projectionOf(p).get
+            Some(helper(if (left) "_leftFlatMap" else "_tryFlatMap", emitTerm(e), a(0)))
+          case Select(recv, name) if isTryType(recv) || isEitherType(recv) => if (args.isEmpty) libraryGetter(fn) else tryCall(t, recv, name, args)
+          case Select(recv, name) if ownerIs(fn, "scala.concurrent.Future") || ownerIs(fn, "scala.concurrent.Promise") =>
+            if (args.isEmpty) libraryGetter(fn) else futureCall(t, fn, recv, name, args)
+          case Select(recv, "copy") if isTupleTpe(recv.tpe) => Some(emitCaseCopy(recv, args0))
+          case Select(recv, "apply" | "productElement") if args.size == 1 && isTupleTpe(recv.tpe) => Some(helper("_tupleAt", emitTerm(recv), a(0)))
+          case Select(recv, "productElement") if args.size == 1 && ownerIs(fn, "scala.Product") =>
+            Some(helper("_lift", helper("_productItems", emitTerm(recv)), a(0)))
+          case Select(recv, name) if fqnOf(recv.tpe) == "scala.PartialFunction" && args.size <= 2 => (name, args.size) match {
+            case ("isDefinedAt", 1) => Some(helper("_pfDefined", emitTerm(recv), a(0)))
+            case ("applyOrElse", 2) => Some(helper("_pfApplyOrElse", emitTerm(recv), a(0), a(1)))
+            case ("orElse", 1) => Some(helper("_pfOrElse", emitTerm(recv), a(0)))
+            case (_, 0) => libraryGetter(fn)
+            case _ => None
+          }
+          case Select(Apply(wrap, List(x)), "tap") if stripTypeApply(wrap).symbol.name == "scalaUtilChainingOps" && args.size == 1 =>
+            Some(helper("_tap", emitTerm(x), a(0)))
+          case Select(Apply(wrap, List(x)), "pipe") if stripTypeApply(wrap).symbol.name == "scalaUtilChainingOps" && args.size == 1 =>
+            Some(helper("_pipe", emitTerm(x), a(0)))
+          case Select(_, "newKeySet") if onSwift && ownerIs(fn, "java.util.concurrent.ConcurrentHashMap") => Some(emptyArray)
+          case Select(recv, name) if onSwift && fqnOf(recv.tpe).endsWith("ConcurrentHashMap$.KeySetView") && args.size == 1 => name match {
+            case "add" => Some(helper("_keySetAdd", emitTerm(recv), a(0)))
+            case "remove" => Some(helper("_keySetRemove", emitTerm(recv), a(0)))
+            case "contains" => Some(helper("_setHas", emitTerm(recv), a(0)))
+            case _ => None
+          }
+          case Select(recv, op @ ("==" | "!=")) if args.size == 1 && isSetTpe(recv.tpe) && isSetTpe(args(0).tpe) =>
+            val same = helper("_setEq", emitTerm(recv), a(0))
+            Some(if (op == "==") same else s"(${same} ${binOps("==")} ${emitConst(BooleanConstant(false))})")
+          case Select(_, _) if args.isEmpty => libraryGetter(fn)
+          // (a Map, not the `Map` of `Map(a -> b)`)
+          case Select(recv, name) if isMapTpe(recv.tpe) && !isModuleRef(recv) => mapCall(t, recv, name, args)
+          case Select(recv, name) if isPlainSeq(recv) => seqCall(t, recv, emitTerm(recv), name, values)   // (an Array's ClassTag left out)
+          case _ => None
+        }
+      }
+    }
+
+    /** What is read of a value of Scala's library without arguments, as libraryCall is what is called. */
+    def libraryGetter(t: Term): Option[String] = t match {
+      // the elements of a varargs argument, handed to what takes them as one collection
+      case Repeated(_, _) => Some(varargsArray(List(t)))
+      case b: Block => partialLiteral(b).map(emitPartialValue)
+      // a class's companion, or an object that is no more than its members' functions, named as a value (`val Preset =
+      // ThemePresets.Preset`, what an `export` makes): nothing is read of it, as each of those is called by its own name
+      case r @ (_: Ident | _: Select) if isValuelessModule(r.symbol) => Some(noneValue)
+      case r @ (_: Ident | _: Select) if isOrderingLibrary(r.symbol) && isOrderingTpe(r.tpe) && isNaturalOrdering(r) => Some(noneValue)
+      case Select(q, name) if t.symbol.exists && (try isBuiltin(t.symbol.owner) catch case _: Throwable => false) => libraryRead(t, q, name)
+      case _ => None
+    }
+    /** (one that extends something, a function or an Ordering of the library's, is a value, and stays the gap it is) */
+    def isValuelessModule(s: Symbol): Boolean =
+      s.exists && s.isTerm && s.flags.is(Flags.Module) && !s.flags.is(Flags.Case) && !s.isPackageDef && !isFacade(s) && !isEnumLike(s) &&
+        modelModuleOf(s).isEmpty && {
+          val c = try s.moduleClass catch case _: Throwable => Symbol.noSymbol
+          c.exists && allClassDefs.contains(c) && !isBuiltin(c) && !isLocalSym(s) &&
+            (try c.typeRef.baseClasses catch case _: Throwable => Nil).forall(b => b == c || universal.contains(b.name) || b.fullName.startsWith("scala.deriving."))
+        }
+
+    def libraryRead(t: Term, q: Term, name: String): Option[String] = name match {
+      case "reverse" if isOrderingTpe(q.tpe) => Some(helper("_ordReverse", emitTerm(q)))
+      // an Option
+      case "flatten" if isOptionType(q) && holdsNull(q.tpe) => Some(helper("_someValue", emitTerm(q)))
+      case "get" | "orNull" if isOptionType(q) && holdsNull(q.tpe) => Some(helper("_someValue", emitTerm(q)))
+      case "toSet" | "toArray" | "toIndexedSeq" if isOptionType(q) => Some(helper("_optToList", emitTerm(q)))
+      case "size" if isOptionType(q) => Some(helper("_sizeOf", helper("_optToList", emitTerm(q))))
+      case "hashCode" | "##" if onSwift && isOptionType(q) => Some(helper("_optHash", emitTerm(q)))
+      case "hashCode" | "##" if onSwift && (isTupleTpe(q.tpe) || isMapTpe(q.tpe) || isPlainSeq(q)) => Some(helper("_hashCode", emitTerm(q)))
+      // an Either, a Try
+      case "toEither" if isTryType(q) => Some(helper("_tryToEither", emitTerm(q)))
+      case "failed" if isTryType(q) => Some(helper("_tryFailed", emitTerm(q)))
+      case "get" if isTryType(q) => Some(helper("_tryGet", emitTerm(q)))
+      case "toSeq" if isEitherType(q) => Some(helper("_optToList", helper("_tryToOption", emitTerm(q))))
+      // a Promise, a Future
+      case "future" if fqnOf(q.tpe) == "scala.concurrent.Promise" => Some(emitTerm(q))
+      case "isCompleted" if Set("scala.concurrent.Promise", "scala.concurrent.Future").contains(fqnOf(q.tpe)) => Some(helper("_promiseDone", emitTerm(q)))
+      case "unit" if ownerFqn(t.symbol) == "scala.concurrent.Future" => Some(helper("_futureOf", noneValue))
+      // a tuple, a product, a function
+      case "swap" if fqnOf(q.tpe) == "scala.Tuple2" => Some(helper("_tupleSwap", emitTerm(q)))
+      case "productIterator" => Some(asIterator(helper("_productItems", emitTerm(q))))
+      case "productArity" => Some(helper("_sizeOf", helper("_productItems", emitTerm(q))))
+      case "tupled" if isFunctionType(q.tpe) => Some(helper("_tupled", emitArgVal(q)))
+      case "empty" if q.symbol.exists && q.symbol.fullName.stripSuffix("$") == "scala.PartialFunction" => Some(helper("_pfEmpty"))
+      case "lift" if fqnOf(q.tpe) == "scala.PartialFunction" => Some(helper("_pfLift", emitTerm(q)))
+      // a collection: a view is what it is of, since nothing here changes behind it
+      case "view" if isMapTpe(q.tpe) || isPlainSeq(q) => Some(emitTerm(q))
+      case "sizeIs" | "lengthIs" if isMapTpe(q.tpe) => Some(helper("_mapSize", emitTerm(q)))
+      case "sizeIs" | "lengthIs" if isPlainSeq(q) => Some(helper("_sizeOf", emitTerm(q)))
+      case "toMap" if isMapTpe(q.tpe) => Some(emitTerm(q))
+      case "headOption" | "lastOption" if isMapTpe(q.tpe) => Some(helper("_" + name, helper("_mapToList", emitTerm(q))))
+      case "head" if isMapTpe(q.tpe) => Some(helper("_headOption", helper("_mapToList", emitTerm(q))))
+      case "last" if isMapTpe(q.tpe) => Some(helper("_last", helper("_mapToList", emitTerm(q))))
+      case "tail" if isMapTpe(q.tpe) => Some(helper("_mapOfPairs", helper("_drop", helper("_mapToList", emitTerm(q)), intText(1))))
+      case "zipWithIndex" if isMapTpe(q.tpe) => Some(helper("_zipWithIndex", helper("_mapToList", emitTerm(q))))
+      case "toIndexedSeq" | "toIterable" if isMapTpe(q.tpe) => Some(helper("_mapToList", emitTerm(q)))
+      case "toIterable" if isPlainSeq(q) => Some(emitTerm(q))
+      case "headOption" | "lastOption" if isPlainSeq(q) && holdsNull(t.tpe) =>
+        Some(helper("_headSome", if (name == "headOption") emitTerm(q) else helper("_takeRight", emitTerm(q), intText(1))))
+      case "clone" if fqnOf(q.tpe) == "scala.Array" => Some(helper("_drop", emitTerm(q), intText(0)))   // (an array of its own)
+      case "tails" | "inits" if isPlainSeq(q) => Some(asIterator(helper("_" + name, emitTerm(q))))
+      // (a process's environment; a Roku's channel has none)
+      case "env" if ownerFqn(t.symbol) == "scala.sys.package" => Some(if (onSwift) helper("_sysEnv") else helper("_mapEmpty"))
+      // no stack is kept with an exception here
+      case _ if ownerFqn(t.symbol) == "scala.reflect.ClassTag" && fqnOf(t.tpe) == "scala.reflect.ClassTag" => Some(classTag(t.tpe))
+      case "getStackTrace" if ownerFqn(t.symbol) == "java.lang.Throwable" => Some(emptyArray)
+      case _ => None
+    }
+
+    // ── patterns ──
+    /** What tells one of fabric's Json classes from the rest: a Json is the value itself here, not an object of a class. */
+    def jsonTest(c: Symbol, subj: String): Option[String] =
+      if (!c.exists) None
+      else c.fullName match {
+        case "fabric.Str" => Some(helper("_json_isStr", subj))
+        case "fabric.Arr" => Some(helper("_json_isArr", subj))
+        case "fabric.Obj" => Some(helper("_json_isObj", subj))
+        case "fabric.Bool" => Some(helper("_json_isBoolean", subj))
+        case "fabric.Num" => Some(helper("_json_isNum", subj))
+        case "fabric.NumInt" => Some(helper("_json_isInt", subj))
+        case "fabric.NumDec" => Some(helper("_json_isDec", subj))
+        case _ => None
+      }
+    /** The value a ClassTag stands for: what `case tag(x)` asks of a value (`_tagHas`). */
+    def classTag(tp: TypeRepr): String = {
+      val ts = tp.widen.dealias.typeArgs.headOption.map(_.dealias.typeSymbol).getOrElse(Symbol.noSymbol)
+      val test = if (ts.exists) jsonTest(ts, "").orElse(Some(classTest(ts, ""))).get else "true"
+      val kind =
+        if (test == "true") "any"
+        else if (test.startsWith("RtIsA(")) "isa"
+        else List("s", "i", "d", "b").find(k => test.contains(brStr(k))).getOrElse("there")
+      helper("_classTag", brStr(if (kind == "isa") "|" + ts.name + "|" else ""), brStr(kind))
+    }
+    def andTests(tests: List[String]): String = {
+      val asked = tests.filter(_ != "true")
+      if (asked.isEmpty) "true" else asked.mkString(s" ${binOps("&&")} ")
+    }
+    def presentTest(subj: String): String = s"($subj ${binOps("!=")} $noneValue)"
+    /** `subs` matched against the elements of `items`, an array's text, the last taking the rest where it is `rest*`. */
+    def elementsPattern(subs: List[Tree], items: String): (String, List[String]) = {
+      def starred(p: Tree): Boolean = p match {
+        case Bind(_, inner) => starred(inner)
+        case Typed(_, tpt) => tpt.tpe.typeSymbol.name == "<repeated>" || tpt.tpe.show.endsWith("*")
+        case _ => false
+      }
+      val star = subs.lastOption.exists(starred)
+      val fixed = if (star) subs.init else subs
+      val elems = fixed.zipWithIndex.map { case (sp, i) => patternTest(sp, s"$items[${intText(i)}]") }
+      val rest = subs.lastOption.filter(_ => star).toList.collect { case Bind(name, _) =>
+        s"${brLocal(name)} = ${helper("_drop", items, intText(fixed.size))}" }
+      (andTests(helper("_isSeqOf", items, intText(fixed.size), star.toString) :: elems.map(_._1)), elems.flatMap(_._2) ++ rest)
+    }
+
+    /** A pattern of the library's, or an extractor of the program's own: what tests `subj` and what it binds. Read as a
+      * case class's, each looked for a class name no such value has, and never matched. */
+    def libraryPattern(p: Tree, subj: String): Option[(String, List[String])] = p match {
+      case Typed(inner, tpt) if jsonTest(tpt.tpe.dealias.typeSymbol, subj).isDefined =>
+        val (it, ib) = patternTest(inner, subj)
+        Some((andTests(List(jsonTest(tpt.tpe.dealias.typeSymbol, subj).get, it)), ib))
+      case TypedOrTest(inner, tpt) if jsonTest(tpt.tpe.dealias.typeSymbol, subj).isDefined =>
+        val (it, ib) = patternTest(inner, subj)
+        Some((andTests(List(jsonTest(tpt.tpe.dealias.typeSymbol, subj).get, it)), ib))
+      case u @ Unapply(fun, implicits, subs) if fun.symbol.exists =>
+        val f = stripTypeApply(fun)
+        val s = f.symbol
+        val owner = ownerFqn(s)
+        val ownerName = if (s.owner.exists) s.owner.name.stripSuffix("$") else ""
+        val c = patternClass(u)
+        def held: TypeRepr = fun match { case TypeApply(_, List(a)) => a.tpe; case _ => TypeRepr.of[String] }
+        if (jsonTest(c, subj).isDefined) {
+          val inner = subs.headOption.map(patternTest(_, if (c.name == "Obj") helper("_json_value", subj) else subj))
+          Some((andTests(jsonTest(c, subj).get :: inner.map(_._1).toList), inner.map(_._2).getOrElse(Nil)))
+        }
+        else if (owner == "scala.reflect.ClassTag" && subs.size == 1) f match {
+          case Select(tag, _) =>
+            val (it, ib) = patternTest(subs.head, subj)
+            Some((andTests(List(helper("_tagHas", emitTerm(tag), subj), it)), ib))
+          case _ => None
+        }
+        // a Some of what may be null: its value out of the wrapping
+        else if (c.exists && c.fullName == "scala.Some" && subs.size == 1 && mayBeNull(held)) {
+          val (it, ib) = patternTest(subs.head, insideSome(held, subj))
+          Some((andTests(List(presentTest(subj), it)), ib))
+        }
+        // `case NonFatal(e)`: every exception a program's `try` sees (a device's own failure never comes to one)
+        else if (owner == "scala.util.control.NonFatal" && subs.size == 1) Some(patternTest(subs.head, subj))
+        else if (onSwift && s.name == "unapplySeq" && (owner.startsWith("scala.collection") || owner == "scala.Array"))
+          Some(elementsPattern(subs, subj))
+        // `first +: rest` and `start :+ last`
+        else if (subs.size == 2 && Set("+:", "$plus$colon", ":+", "$colon$plus").contains(ownerName) && isBuiltin(s.owner)) {
+          val front = ownerName == "+:" || ownerName == "$plus$colon"
+          val one = patternTest(if (front) subs(0) else subs(1), if (front) s"$subj[${intText(0)}]" else helper("_last", subj))
+          val others = patternTest(if (front) subs(1) else subs(0), helper(if (front) "_drop" else "_dropRight", subj, intText(1)))
+          val (first, second) = if (front) (one, others) else (others, one)
+          Some((andTests(List(helper("_isSeqOf", subj, intText(1), true.toString), first._1, second._1)), first._2 ++ second._2))
+        }
+        // an extractor of the program's own (`object Part { def unapply(asked: String): Option[Int] }`); a case class's
+        // companion has the one made for it, which the fields are read in place of
+        else if (!isBuiltin(s.owner) && s.owner.flags.is(Flags.Module) && !hasNative(s.owner) && !(c.exists && c.flags.is(Flags.Case)) &&
+            allClassDefs.contains(s.owner))
+          if (s.name != "unapply" || implicits.nonEmpty || !moduleSyms.contains(s.owner)) patternGap(p, s"${ownerName}.${s.name}")
+          else {
+            val found = helper(s"${moduleSyms(s.owner)}_${memberName(s, s.name)}", subj)
+            if (subs.isEmpty) Some((found, Nil))
+            else {
+              val inner = if (subs.size == 1) List(patternTest(subs.head, found))
+                else subs.zipWithIndex.map((sp, i) => patternTest(sp, helper("_tupleAt", found, intText(i))))
+              Some((andTests(presentTest(found) :: inner.map(_._1)), inner.flatMap(_._2)))
+            }
+          }
+        // (`case k -> v` is a pair's two fields, as a Tuple2's pattern is)
+        else if (isBuiltin(s.owner) && s.name != "unapplySeq" && !(c.exists && c.flags.is(Flags.Case)) &&
+            !Set("->", "$minus$greater").contains(ownerName)) patternGap(p, s"$owner.${s.name}")
+        else if (isBuiltin(s.owner) && s.name == "unapplySeq" && !owner.startsWith("scala.collection")) patternGap(p, s"$owner.${s.name}")
+        else None
+      case _ => None
+    }
+    /** A pattern neither runtime can test: named, and matched by nothing. */
+    def patternGap(p: Tree, what: String): Option[(String, List[String])] = {
+      todos += s"unsupported: the pattern $what${where(p)}"
+      Some((helper("_never"), Nil))
+    }
 
     /** The singleton instance a model module's term or class refers to, if any. */
     def modelModuleOf(sy: Symbol): Option[Symbol] =
@@ -2310,13 +3423,7 @@ class RokuEmitter(
 
     def emitApply(t: Term): String = {
       someArg(t) match {
-        case Some(x) =>
-          // an Option is its value or `invalid` here, so a Some of an Option is that Option, and `Some(None)` is None:
-          // a gap where the Option may be None, as nothing after it can tell (Stored.connect, answered with nothing
-          // stored, waited for ever); a Some of a Some is its value either way
-          if (Set("scala.Option", "scala.None").contains(fqnOf(x.tpe).stripSuffix("$")))
-            todos += s"unsupported: Some of an Option, which is that Option on a Roku${where(t)}"
-          return emitArgVal(x)
+        case Some(x) => return emitSome(x, t)
         case None    =>
       }
       emitStringInterp(t) match {
@@ -2326,18 +3433,32 @@ class RokuEmitter(
       // `opt.fold(ifEmpty)(f)` → runtime invalid-check helper.
       optionFold(t) match {
         case Some((recv, ifEmpty, f)) =>
-          return s"_optFold(${emitTerm(recv)}, ${emitArgVal(ifEmpty)}, ${emitArgVal(f)})"
+          return withDefault("_optFold", List(emitTerm(recv)), ifEmpty, List(emitArgVal(f)))
         case None =>
+      }
+      // a collection that changes in place, or an iterator
+      t match {
+        case Apply(called, given_) =>
+          val (inner, all) = uncurry(called, given_)
+          changingCall(t, stripTypeApply(inner), all) match {
+            case Some(s) => return s
+            case None =>
+          }
+        case _ =>
       }
       t match {
         case Apply(fn00, args00) =>
           val (fn0, args) = uncurry(fn00, args00)
           val fn = stripTypeApply(fn0)
+          libraryCall(t, fn, args) match {
+            case Some(s) => return s
+            case None    =>
+          }
           if (isListApply(fn))
             return "[" + flattenVarargs(args).filterNot(a => fqnOf(a.tpe) == "scala.reflect.ClassTag").map(emitArgVal).mkString(", ") + "]"
           caseApply(t.tpe) match {
             case Some(_) if isCaseCtor(fn, t.tpe) && isModel(t.tpe.typeSymbol) =>
-              return s"${typeName(t.tpe.typeSymbol)}_new(${emitArgs(args, fn.symbol)})"
+              return s"${newName(t.tpe.typeSymbol, fn.symbol)}(${emitArgs(args, fn.symbol)})"
             case Some(fields) if isCaseCtor(fn, t.tpe) =>
               val flat = caseLiteralArgs(fields, flattenVarargs(args))
               // each field under the key its reads use: `stop.pos` reads `pos_` (brSafe), so it is stored there, not at `pos`
@@ -2376,6 +3497,11 @@ class RokuEmitter(
                 case "guarantee" if ea.size == 1 => s"RapidTask_guarantee(${emitTerm(recv)}, ${emitThunk(ea.head)})"
                 case _                           => shimCall(s"RapidTask_$m", Some(recv), ea)
               }
+            // fabric's own cases, made by name: an object of a Map, a list, and a plain value, which is itself
+            case _ if fnIs(fn, "fabric.Obj", "apply") && args.size == 1 && isMapTpe(args.head.tpe) => s"_jsonObj(_mapToList(${emitArgVal(args.head)}))"
+            case _ if fnIs(fn, "fabric.Obj", "apply") => s"_jsonObj(${varargsArray(args)})"
+            case _ if fnIs(fn, "fabric.Arr", "apply") && args.nonEmpty && isCollType(args.head) => emitArgVal(args.head)
+            case _ if List("Str", "NumInt", "Bool").exists(c => fnIs(fn, "fabric." + c, "apply")) && args.nonEmpty => emitArgVal(args.head)
             // ── fabric.Json, its builders, the parser and formatter, RW ──
             // `RW.gen[T]`, `RW.poly(…)(…)` … reach here as plain calls (the macro's expansion is not in the TASTy the emitter
             // reads): the codec is decided as fabric would (see "fabric's codecs")
@@ -2421,7 +3547,8 @@ class RokuEmitter(
             // a string here is read by character, never by UTF-16 unit, so no character is half of a surrogate pair
             case _ if (fnIs(fn, "java.lang.Character", "isHighSurrogate") || fnIs(fn, "java.lang.Character", "isLowSurrogate"))
                 && args.size == 1 => "false"
-            case _ if fn.symbol.exists && ownerFqn(fn.symbol) == "java.lang.Math" => emitMath(fn.symbol.name, args)
+            // (one of Math's that emitMath has none of came out rounded: `floorMod(h, n)` was `h`)
+            case _ if fn.symbol.exists && ownerFqn(fn.symbol) == "java.lang.Math" && mathNames(fn.symbol.name) => emitMath(fn.symbol.name, args)
             // a whole number or a fraction read from a String (in tens), and a Char's case, as Java's boxes give them
             case _ if (fnIs(fn, "java.lang.Integer", "parseInt") || fnIs(fn, "java.lang.Long", "parseLong")) && args.size == 1 =>
               s"_strToInt(${emitArgVal(args.head)})"
@@ -2479,7 +3606,7 @@ class RokuEmitter(
               s"RtAssert(${emitArgVal(args.head)}${if (args.size > 1) ", " + emitThunk(args(1)) else ""})"
             case _ if fn.symbol.exists && fn.symbol.name == "synchronized" && args.size == 1 =>
               s"RtSynchronized(${emitThunk(args.head)})"
-            case Select(recv, "getOrElse") if isOptionType(recv) =>
+            case Select(recv, "getOrElse") if isOptionType(recv) && args.nonEmpty =>
               val d = args.head match { case NamedArg(_, x) => x; case o => o }
               if (pureValue(d)) s"_getOrElse(${emitTerm(recv)}, ${emitArgVal(d)})"
               else s"_getOrElseThunk(${emitTerm(recv)}, ${emitThunk(d)})"
@@ -2549,7 +3676,7 @@ class RokuEmitter(
             case Select(recv, "indexWhere") if (isSeqLike(recv) || isStringLike(recv.tpe)) && args.size == 2 =>
               s"_arrIndexWhereFrom(${emitTerm(recv)}, ${emitArgVal(args(0))}, ${orZero(args(1))})"
             case Select(q, name @ ("range" | "fill" | "tabulate")) if isSeqTpe(t.tpe) && isModuleRef(q) =>
-              val passed = args.filterNot(a => fqnOf(a.tpe).startsWith("scala.math."))   // (a range's Integral)
+              val passed = args.filterNot(a => fqnOf(a.tpe).startsWith("scala.math.") || fqnOf(a.tpe) == "scala.reflect.ClassTag")   // (a range's Integral, an Array's ClassTag)
               name match {
                 case "range" if passed.size == 2 => s"_rangeBy(${emitTerm(passed(0))}, ${emitTerm(passed(1))}, 1, false)"
                 case "range" if passed.size == 3 =>
@@ -2590,6 +3717,18 @@ class RokuEmitter(
               else s"_mapPut(${emitTerm(recv)}, ${emitArgVal(args(0))}, ${emitArgVal(args(1))})"
             case Select(recv, "-" | "removed") if isMapTpe(recv.tpe) && args.size == 1 =>
               s"_mapRemove(${emitTerm(recv)}, ${emitArgVal(args.head)})"
+            case _ => emitCall(t, fn00, fn, args)
+          }
+        case _ => emitTerm(t)
+      }
+    }
+
+    /** The calls emitApply comes to after its own, `fn` with its arguments: a method of its own, as the JVM takes none of
+      * more than 64 KB. */
+    def emitCall(t: Term, fn00: Term, fn: Term, args: List[Term]): String = {
+      t match {
+        case _: Apply =>
+          fn match {
             // a String taken as a sequence of its characters
             case Select(recv, op) if isStringSeqCall(recv, op, args.size) => emitStringSeqCall(recv, op, args, isStringLike(t.tpe))
             // a Map walked as its entries, as pairs: going over the map itself went over an assoc array's keys alone. A
@@ -2646,11 +3785,13 @@ class RokuEmitter(
               todos += s"unsupported: $label${where(t)}"
               s"RtTodoOpt(${brStr(label)})"
             case Select(New(tpt), _) if isUserClassSym(tpt.tpe.typeSymbol) =>
-              s"${typeName(tpt.tpe.typeSymbol)}_new(${emitArgs(args, fn.symbol)})"
+              s"${newName(tpt.tpe.typeSymbol, fn.symbol)}(${emitArgs(args, fn.symbol)})"
             case Select(New(tpt), _) =>
-              s"${typeName(tpt.tpe.typeSymbol)}_new(${emitArgs(args, fn.symbol)})"
+              s"${newName(tpt.tpe.typeSymbol, fn.symbol)}(${emitArgs(args, fn.symbol)})"
             // var setter x.p_=(v) → assignment
-            case Select(recv, setter) if setter.endsWith("_=") && args.length == 1 && !userMethodSyms.contains(fn.symbol) =>
+            // (not one the program writes in an object, `def level_=(v: Int)`, which is that object's function)
+            case Select(recv, setter) if setter.endsWith("_=") && args.length == 1 && !userMethodSyms.contains(fn.symbol) &&
+                (!moduleSyms.contains(fn.symbol.owner) || fn.symbol.flags.is(Flags.FieldAccessor)) =>
               s"${emitTerm(recv)}.${setter.dropRight(2)} = ${emitTerm(args.head)}"
             case _ if isSuperAccessor(fn.symbol) =>
               superAccessorImpl(fn.symbol) match {
@@ -2660,6 +3801,7 @@ class RokuEmitter(
             // Object-model dispatch (see "object model" above).
             case Select(recv, _) if isModelMember(fn.symbol) && !isFacade(fn.symbol) && !isSuper(recv) =>
               emitModelCall(Some(recv), fn.symbol, args)
+            case id: Ident if isModelMember(fn.symbol) && importedOf(id).isDefined => emitModelCall(importedOf(id), fn.symbol, args)
             case Ident(_) if isModelMember(fn.symbol) && outsideModelModule(fn.symbol.owner) =>
               emitModelCall(Some(This(fn.symbol.owner)), fn.symbol, args)
             case Ident(_) if isModelMember(fn.symbol) && !isFacade(fn.symbol) =>
@@ -2709,41 +3851,41 @@ class RokuEmitter(
             case _ if fn.symbol.exists && fn.symbol.isDefDef && fn.symbol.flags.is(Flags.Method)
                       && moduleSyms.contains(fn.symbol.owner) =>
               s"${moduleSyms(fn.symbol.owner)}_${memberName(fn.symbol, fn.symbol.name)}(${emitArgs(args, fn.symbol)})"
-            case Select(recv, ":+" | "$colon$plus") =>
+            case Select(recv, ":+" | "$colon$plus") if isCollCall(recv, fn) && args.nonEmpty =>
               s"_append(${emitTerm(recv)}, ${emitTerm(args.head)})"
-            case Select(recv, "+:" | "$plus$colon") =>  // x +: xs (prepend)
+            case Select(recv, "+:" | "$plus$colon") if isCollCall(recv, fn) && args.nonEmpty =>  // x +: xs (prepend)
               s"_prepend(${emitTerm(args.head)}, ${emitTerm(recv)})"
-            case Select(recv, "::") =>  // x :: xs (cons/prepend); recv is xs
+            case Select(recv, "::") if isCollCall(recv, fn) && args.nonEmpty =>  // x :: xs (cons/prepend); recv is xs
               s"_prepend(${emitTerm(args.head)}, ${emitTerm(recv)})"
             // `xs ::: ys` is RIGHT-associative: it desugars to `ys.:::(xs)`, so
             // the RECEIVER is the suffix. Concatenating receiver-first turned
             // every `list ::: List(x)` append into a prepend.
-            case Select(recv, ":::") =>
+            case Select(recv, ":::") if isCollCall(recv, fn) && args.nonEmpty =>
               s"_concat(${emitTerm(args.head)}, ${emitTerm(recv)})"
-            case Select(recv, "++") =>  // xs ++ ys (left-associative)
+            case Select(recv, "++") if isCollCall(recv, fn) && args.nonEmpty =>  // xs ++ ys (left-associative)
               s"_concat(${emitElems(recv)}, ${emitElems(args.head)})"
             case Select(recv, "concat" | ":++" | "$colon$plus$plus" | "appendedAll") if isCollType(recv) && args.size == 1 =>
               s"_concat(${emitElems(recv)}, ${emitElems(args.head)})"
             // ── String methods → BrightScript string builtins/helpers ──
-            case Select(recv, "substring") if args.length == 2 =>
+            case Select(recv, "substring") if isStringCall(recv, fn) && args.length == 2 =>
               s"_substr(${emitTerm(recv)}, ${emitTerm(args(0))}, ${emitTerm(args(1))})"
-            case Select(recv, "substring") if args.length == 1 =>
+            case Select(recv, "substring") if isStringCall(recv, fn) && args.length == 1 =>
               s"_substr1(${emitTerm(recv)}, ${emitTerm(args.head)})"
-            case Select(recv, "toLowerCase") => s"LCase(${emitTerm(recv)})"
-            case Select(recv, "toUpperCase") => s"UCase(${emitTerm(recv)})"
-            case Select(recv, "trim")        => s"_trim(${emitTerm(recv)})"
-            case Select(recv, "split") if fqnOf(args.head.tpe) == "scala.Char" =>
+            case Select(recv, "toLowerCase") if isStringCall(recv, fn) => s"LCase(${emitTerm(recv)})"
+            case Select(recv, "toUpperCase") if isStringCall(recv, fn) => s"UCase(${emitTerm(recv)})"
+            case Select(recv, "trim") if isStringCall(recv, fn) => s"_trim(${emitTerm(recv)})"
+            case Select(recv, "split") if isStringCall(recv, fn) && args.headOption.exists(a => fqnOf(a.tpe) == "scala.Char") =>
               s"_split(${emitTerm(recv)}, ${emitTerm(args.head)})"
-            case Select(recv, "split") => s"_splitString(${(recv :: args).map(emitTerm(_)).mkString(", ")})"
-            case Select(recv, "startsWith")  => s"_startsWith(${emitTerm(recv)}, ${emitTerm(args.head)})"
-            case Select(recv, "endsWith")    => s"_endsWith(${emitTerm(recv)}, ${emitTerm(args.head)})"
-            case Select(recv, "stripPrefix") if args.size == 1 => s"_stripPrefix(${emitTerm(recv)}, ${emitTerm(args.head)})"
-            case Select(recv, "stripSuffix") if args.size == 1 => s"_stripSuffix(${emitTerm(recv)}, ${emitTerm(args.head)})"
+            case Select(recv, "split") if isStringCall(recv, fn) && args.nonEmpty => s"_splitString(${(recv :: args).map(emitTerm(_)).mkString(", ")})"
+            case Select(recv, "startsWith") if isStringCall(recv, fn) && args.nonEmpty => s"_startsWith(${emitTerm(recv)}, ${emitTerm(args.head)})"
+            case Select(recv, "endsWith") if isStringCall(recv, fn) && args.nonEmpty => s"_endsWith(${emitTerm(recv)}, ${emitTerm(args.head)})"
+            case Select(recv, "stripPrefix") if isStringCall(recv, fn) && args.size == 1 => s"_stripPrefix(${emitTerm(recv)}, ${emitTerm(args.head)})"
+            case Select(recv, "stripSuffix") if isStringCall(recv, fn) && args.size == 1 => s"_stripSuffix(${emitTerm(recv)}, ${emitTerm(args.head)})"
             // String ordering: BrightScript strings have no `.compareTo` member, so lower it to a three-way
             // helper. The app compares `yyyy-MM-dd` dates this way (Dates.past, TheaterGuide.events).
             case Select(recv, "compareTo") if isStringLike(recv.tpe) && args.length == 1 =>
               s"_strCompare(${emitTerm(recv)}, ${emitTerm(args.head)})"
-            case Select(recv, "replace") if args.length == 2 =>
+            case Select(recv, "replace") if isStringCall(recv, fn) && args.length == 2 =>
               s"_replace(${emitTerm(recv)}, ${emitTerm(args(0))}, ${emitTerm(args(1))})"
             // FiniteDuration arithmetic and ordering, on the runtime's millisecond representation: a sum or a
             // difference of two as well (spice's DurableSocketClient.waitForActive counts `waited + 50.millis`), which
@@ -2850,26 +3992,26 @@ class RokuEmitter(
             // collections' cases below go by the name alone, and would take `e.exists(p)` for a list's
             case Select(recv, name) if isOtherLibraryCall(recv, fn.symbol) => libraryGap(recv, name)
             // ── collection ops → runtime helpers (roArray has none of these) ──
-            case Select(recv, "map") =>
+            case Select(recv, "map") if isCollCall(recv, fn) && args.nonEmpty =>
               s"_arrMap(${emitTerm(recv)}, ${emitArgVal(args.head)})"
-            case Select(recv, "flatMap") =>
+            case Select(recv, "flatMap") if isCollCall(recv, fn) && args.nonEmpty =>
               s"_arrFlatMap(${emitTerm(recv)}, ${emitArgVal(args.head)})"
             // a String's characters kept or dropped: a String again, not an array of its characters
             case Select(recv, "filter") if isStringLike(recv.tpe) =>
               s"_strFilter(${emitTerm(recv)}, ${emitArgVal(args.head)}, true)"
             case Select(recv, "filterNot") if isStringLike(recv.tpe) =>
               s"_strFilter(${emitTerm(recv)}, ${emitArgVal(args.head)}, false)"
-            case Select(recv, "filter" | "withFilter") =>
+            case Select(recv, "filter" | "withFilter") if isCollCall(recv, fn) && args.nonEmpty =>
               s"_arrFilter(${emitTerm(recv)}, ${emitArgVal(args.head)})"
-            case Select(recv, "filterNot") =>
+            case Select(recv, "filterNot") if isCollCall(recv, fn) && args.nonEmpty =>
               s"_arrFilterNot(${emitTerm(recv)}, ${emitArgVal(args.head)})"
-            case Select(recv, "foreach") =>
+            case Select(recv, "foreach") if isCollCall(recv, fn) && args.nonEmpty =>
               s"_arrForeach(${emitTerm(recv)}, ${emitArgVal(args.head)})"
-            case Select(recv, "exists") =>
+            case Select(recv, "exists") if isCollCall(recv, fn) && args.nonEmpty =>
               s"_arrExists(${emitTerm(recv)}, ${emitArgVal(args.head)})"
-            case Select(recv, "forall") =>
+            case Select(recv, "forall") if isCollCall(recv, fn) && args.nonEmpty =>
               s"_arrForall(${emitTerm(recv)}, ${emitArgVal(args.head)})"
-            case Select(recv, "find") =>
+            case Select(recv, "find") if isCollCall(recv, fn) && args.nonEmpty =>
               s"_arrFind(${emitTerm(recv)}, ${emitArgVal(args.head)})"
             // an Array written in place (`xs(i) = v`): a BrightScript array is a reference, as a JVM one is
             case Select(recv, "update") if fqnOf(recv.tpe) == "scala.Array" && args.size == 2 =>
@@ -2889,13 +4031,13 @@ class RokuEmitter(
               s"_mapFromPairs(${emitTerm(recv)})"
             case Select(recv, "contains") if fqnOf(recv.tpe) == "java.lang.String" && args.size == 1 =>
               s"_strContains(${emitTerm(recv)}, ${emitArgVal(args.head)})"
-            case Select(recv, "contains") =>
+            case Select(recv, "contains") if isCollCall(recv, fn) && args.nonEmpty =>
               s"_contains(${emitTerm(recv)}, ${emitArgVal(args.head)})"
-            case Select(recv, "mkString") if args.length == 1 =>
+            case Select(recv, "mkString") if isCollCall(recv, fn) && args.length == 1 =>
               s"_mkString(${emitTerm(recv)}, ${emitArgVal(args.head)})"
-            case Select(recv, "take") =>
+            case Select(recv, "take") if isCollCall(recv, fn) && args.nonEmpty =>
               s"_take(${emitTerm(recv)}, ${emitTerm(args.head)})"
-            case Select(recv, "drop") =>
+            case Select(recv, "drop") if isCollCall(recv, fn) && args.nonEmpty =>
               s"_drop(${emitTerm(recv)}, ${emitTerm(args.head)})"
             case Select(recv, "slice") if isCollType(recv) && args.size == 2 =>
               s"_slice(${emitTerm(recv)}, ${emitTerm(args(0))}, ${emitTerm(args(1))})"
@@ -2909,11 +4051,6 @@ class RokuEmitter(
               s"_strTakeWhile(${emitTerm(recv)}, ${emitArgVal(args.head)}, true)"
             case Select(recv, "dropWhile") if isStringLike(recv.tpe) && args.size == 1 =>
               s"_strTakeWhile(${emitTerm(recv)}, ${emitArgVal(args.head)}, false)"
-            // `Iterator.iterate(z)(f).takeWhile(p)`: the values from z on while p holds, gathered at once, since an
-            // iterator here is the array it would have given
-            case Select(recv, "takeWhile") if iterateCall(recv).isDefined && args.size == 1 =>
-              val (z, f) = iterateCall(recv).get
-              s"_iterateWhile(${emitArgVal(z)}, ${emitArgVal(f)}, ${emitArgVal(args.head)})"
             case Select(recv, "takeWhile") if isCollType(recv) && args.size == 1 =>
               s"_takeWhile(${emitTerm(recv)}, ${emitArgVal(args.head)}, true)"
             case Select(recv, "dropWhile") if isCollType(recv) && args.size == 1 =>
@@ -2927,7 +4064,7 @@ class RokuEmitter(
             case Select(recv, "minOption") if isCollType(recv) => s"_minOption(${emitTerm(recv)}, true)"
             case Select(recv, "maxOption") if isCollType(recv) => s"_minOption(${emitTerm(recv)}, false)"
             case Select(recv, "capitalize") if isStringLike(recv.tpe) => s"_strCapitalize(${emitTerm(recv)})"
-            case Select(recv, "sortBy") =>
+            case Select(recv, "sortBy") if isCollCall(recv, fn) && args.nonEmpty =>
               s"_sortBy(${emitTerm(recv)}, ${emitArgVal(args.head)})"
             // `xs.foldLeft(z)(op)`, uncurried to its two arguments
             case Select(recv, "foldLeft") if isCollType(recv) && args.size == 2 =>
@@ -2941,11 +4078,11 @@ class RokuEmitter(
               s"_extremeOrdered(${emitTerm(recv)}, ${m == "max"})"
             case Select(recv, "min") if isCollType(recv) => s"_minList(${emitTerm(recv)})"
             case Select(recv, "max") if isCollType(recv) => s"_maxList(${emitTerm(recv)})"
-            case Select(recv, "getOrElse") =>
+            case Select(recv, "getOrElse") if args.size == 1 =>
               s"_getOrElse(${emitTerm(recv)}, ${emitArgVal(args.head)})"
-            case Select(recv, "until") =>
+            case Select(recv, "until") if isRangeBound(recv, fn) && args.nonEmpty =>
               s"_until(${emitTerm(recv)}, ${emitTerm(args.head)})"
-            case Select(recv, "to") if args.length == 1 =>
+            case Select(recv, "to") if isRangeBound(recv, fn) && args.length == 1 =>
               s"_toIncl(${emitTerm(recv)}, ${emitTerm(args.head)})"
             // Either's constructors: BrightScript's own Left and Right are string functions, so the runtime's are named apart
             case Select(_, "apply") if ownerIs(fn, "scala.util.Left") && args.size == 1 => s"RtLeft(${emitArgVal(args.head)})"
@@ -2995,25 +4132,798 @@ class RokuEmitter(
       }
     }
 
+    // ── text, numbers and bytes ──────────────────────────────────────────────
+    // What Java's and Scala's own types of these do, asked before anything else reads the call: String and StringOps,
+    // StringBuilder, `f"…"`, Regex and java.util.regex, the boxes' and Character's functions, scala.math, BigDecimal and
+    // BigInt, Random, Base64, URI, byte arrays, streams and buffers. A member that is not here goes on to the cases of
+    // `emitTermU` and `emitApply`, and one that none of them has is named as a gap there. An Apple device has them all
+    // (swift/runtime/TextRuntime.swift); a Roku the text and the plain arithmetic (`textShimsBrs`), and the rest is a gap.
+    def onApple: Boolean = false
+
+    def intV(i: Int): String = emitConst(IntConstant(i))
+    def flagV(b: Boolean): String = emitConst(BooleanConstant(b))
+    def nullV: String = emitConst(NullConstant())
+    /** A call of the runtime's `fn` with the terms `parts` in their order, then what is written in `more`. */
+    def callOf(fn: String, parts: List[Term], more: String*): String =
+      s"$fn(${(emitOrdered(parts.map(p => () => emitArgVal(p))) ++ more).mkString(", ")})"
+
+    /** A member of a library's type or object, called or read: what it is a member of (nothing where it is named bare, by an
+      * import), the member, and the arguments of all its clauses. */
+    def libraryMember(t: Term): Option[(Option[Term], Symbol, List[Term])] = {
+      def peel(x: Term, args: List[Term]): Option[(Option[Term], Symbol, List[Term])] = x match {
+        case Apply(f, as) => peel(f, as ::: args)
+        case TypeApply(f, _) => peel(f, args)
+        case s @ Select(q, _) => Some((Some(q), s.symbol, args))
+        case i: Ident => Some((None, i.symbol, args))
+        case _ => None
+      }
+      peel(t, Nil).filter((_, sy, _) => sy.exists && sy.isTerm && sy.owner.exists && !sy.isClassConstructor &&
+        libraryOwners.getOrElseUpdate(sy.owner, isBuiltin(sy.owner)) && !isFacade(sy))
+    }
+    /** Whether what has members named in the program is a library's, asked once each: every term is looked at here. */
+    lazy val libraryOwners: mutable.HashMap[Symbol, Boolean] = mutable.HashMap[Symbol, Boolean]()
+    /** An argument the compiler put in: how elements are ordered, added or kept in an Array. */
+    def isEvidence(a: Term): Boolean = {
+      val f = fqnOf(a.tpe)
+      f == "scala.reflect.ClassTag" || Set("scala.math.Ordering", "scala.math.Numeric", "scala.math.Integral",
+        "scala.math.Fractional").contains(f)
+    }
+    def isTextBuilder(f: String): Boolean =
+      Set("scala.collection.mutable.StringBuilder", "java.lang.StringBuilder", "java.lang.StringBuffer").contains(f)
+    def isDecimalTpe(f: String): Boolean = f == "scala.math.BigDecimal" || f == "java.math.BigDecimal"
+    def isBigIntTpe(f: String): Boolean = f == "scala.math.BigInt" || f == "java.math.BigInteger"
+    def isRandomTpe(f: String): Boolean =
+      Set("scala.util.Random", "java.util.Random", "java.security.SecureRandom").contains(f.stripSuffix("$"))
+    def isRegexTpe(f: String): Boolean =
+      Set("scala.util.matching.Regex", "scala.util.matching.UnanchoredRegex", "java.util.regex.Pattern").contains(f)
+    def isMatchTpe(f: String): Boolean = f.startsWith("scala.util.matching.Regex") && (f.endsWith(".Match") || f.endsWith(".MatchData")) ||
+      f == "java.util.regex.Matcher" || f == "java.util.regex.MatchResult"
+    /** What Java starts an array's elements at, for an Array of the type of `t`. */
+    def arrayZero(t: Term): String = zeroOfNamed(t.tpe.widen.dealias.typeArgs.headOption.map(fqnOf).getOrElse(""))
+    def zeroOfNamed(elem: String): String = elem match {
+      case "scala.Boolean" => flagV(false)
+      case "scala.Double" | "scala.Float" => emitConst(DoubleConstant(0.0))
+      case "scala.Int" | "scala.Long" | "scala.Short" | "scala.Byte" => intV(0)
+      case _ => nullV
+    }
+
+    /** `t` where it is one of these, as the runtime's call. */
+    def textCall(t0: Term): Option[String] = {
+      val t = unwrap(t0)
+      t match {
+        case Apply(Select(New(tpt), _), args) => newOfText(fqnOf(tpt.tpe.dealias), args)
+        // a BigDecimal made JSON
+        case Apply(fn, List(a)) if onApple && isFabricBuilder(fn) && fn.symbol.name == "num" && isDecimalTpe(fqnOf(a.tpe)) =>
+          Some(callOf("_decJson", List(a)))
+        case _: Apply | _: TypeApply | _: Select | _: Ident =>
+          libraryMember(t).flatMap { (recv, sym, all) =>
+            val args = all.filterNot(isEvidence)
+            val name = scala.reflect.NameTransformer.decode(sym.name)
+            val owner = ownerFqn(sym)
+            val ofObject = sym.owner.flags.is(Flags.Module)
+            val of = recv.map(r => fqnOf(r.tpe)).getOrElse("")
+            recv match {
+              case _ if ofObject => objectMember(owner, name, sym, args, t)
+              case Some(r) if name == "f" && of == "scala.StringContext" => unwrap(r) match {
+                case Apply(_, List(parts)) => formatInterpolated(rep(parts), args.headOption.toList.flatMap(rep))
+                case _ => None
+              }
+              case Some(r) if isStringLike(r.tpe) => stringMember(r, name, args)
+              case Some(r) if isTextBuilder(of) => builderMember(r, name, args)
+              case Some(r) if owner.startsWith("scala.runtime.Rich") || Set("java.lang.Double", "java.lang.Float").contains(of) =>
+                numberMember(unboxed(r), name, args)
+              case Some(r) if owner == "java.lang.Throwable" && name == "getStackTrace" => Some(rwArr(Nil))
+              case Some(r) if of == "scala.Array" || of == "scala.collection.ArrayOps" => arrayMember(r, name, args)
+              case Some(r) if onApple => appleMember(r, of, name, args, t)
+              case _ => None
+            }
+          }
+        case _ => None
+      }
+    }
+
+    /** `new` of one of these types. */
+    def newOfText(of: String, args: List[Term]): Option[String] =
+      if (isTextBuilder(of))
+        args.lastOption.filterNot(a => isIntegral(a.tpe)).map(a => callOf("_sb", List(a))).orElse(Some(s"_sb($nullV)"))
+      else if (!onApple) None
+      else (of, args) match {
+        case ("scala.util.matching.Regex", p :: _) => Some(callOf("_regex", List(p)))
+        case ("scala.util.Random" | "java.util.Random", List(seed)) if isIntegral(seed.tpe) => Some(callOf("_random", List(seed)))
+        case ("scala.util.Random", List(r)) => Some(emitArgVal(r))
+        case (r, Nil) if isRandomTpe(r) => Some(s"_random($nullV)")
+        case ("java.io.ByteArrayOutputStream", _) => Some("_bytesOut()")
+        case ("java.util.BitSet", _) => Some("_bitSet()")
+        case ("java.util.Date", Nil) => Some(s"_date($nullV)")
+        case ("java.util.Date", List(ms)) => Some(callOf("_date", List(ms)))
+        case ("java.util.UUID", List(a, b)) => Some(callOf("_uuidOf", List(a, b)))
+        case ("java.net.URI", List(s)) => Some(callOf("_uri", List(s)))
+        case ("java.math.BigDecimal" | "scala.math.BigDecimal", List(x)) => decimalOf(x)
+        case ("java.math.BigInteger" | "scala.math.BigInt", _) => bigIntOf(args)
+        case _ => None
+      }
+
+    /** A String's own methods, and StringOps'. */
+    def stringMember(recv: Term, name: String, args: List[Term]): Option[String] = {
+      def call(fn: String, more: String*): Option[String] = Some(callOf(fn, recv :: args, more*))
+      def chars: String = s"_rtItems(${emitTerm(recv)})"
+      (name, args.size) match {
+        case ("equalsIgnoreCase", 1) => call("_strSameCase")
+        case ("linesIterator", 0) => call("_strLines")
+        case ("linesWithSeparators", 0) => call("_strLinesKept")
+        case ("stripMargin", _) =>
+          val margin = args.headOption.map(unwrap) match {
+            case None => Some('|')
+            case Some(Literal(CharConstant(c))) => Some(c)
+            case _ => None
+          }
+          literalText(recv).zip(margin) match {
+            case Some((s, c)) => Some(brStr(s.stripMargin(c)))
+            case None => Some(callOf("_stripMargin", recv :: args, (if (args.isEmpty) List(brStr("|")) else Nil)*))
+          }
+        case ("stripLineEnd", 0) => call("_stripLineEnd")
+        case ("grouped", 1) => call("_strGrouped")
+        case ("span", 1) => call("_strSpan")
+        case ("partition", 1) => call("_strPartition")
+        case ("splitAt", 1) => call("_strSplitAt")
+        case ("takeRight", 1) => call("_strTakeRight")
+        case ("lastIndexWhere", 1) => call("_strLastIndexWhere", intV(Int.MaxValue))
+        case ("lastIndexWhere", 2) =>
+          if (isDefaultArg(args(1))) Some(callOf("_strLastIndexWhere", List(recv, args.head), intV(Int.MaxValue)))
+          else call("_strLastIndexWhere")
+        case ("padTo", 2) if fqnOf(args(1).tpe) == "scala.Char" => call("_strPadTo")
+        case ("updated", 2) => Some(s"_strJoin(_seqUpdated($chars, ${emitArgVal(args(0))}, ${emitArgVal(args(1))}))")
+        case ("strip", 0) => call("_strStrip", flagV(true), flagV(true))
+        case ("stripLeading", 0) => call("_strStrip", flagV(true), flagV(false))
+        case ("stripTrailing", 0) => call("_strStrip", flagV(false), flagV(true))
+        case ("isBlank", 0) => call("_strBlank")
+        case ("repeat", 1) => call("_strRepeat")
+        case ("toCharArray" | "iterator", 0) => Some(chars)
+        case ("reverseIterator", 0) => Some(s"_reverse($chars)")
+        // the pairs of two Strings' characters, walked as one collection
+        case ("lazyZip", 1) => Some(s"_zip($chars, _rtItems(${emitArgVal(args.head)}))")
+        case ("compare", 1) => call("_strCompare")
+        case ("compareToIgnoreCase", 1) => call("_strCompareCase")
+        case ("hashCode" | "##", 0) => call("_strHash")
+        case ("intern", 0) => Some(emitTerm(recv))
+        case ("codePointAt", 1) => call("_codePointAt")
+        case ("codePointCount", 2) => call("_codePointCount")
+        case ("regionMatches", 4) => Some(s"_regionMatches(${flagV(false)}, ${emitOrdered((recv :: args).map(a => () => emitArgVal(a))).mkString(", ")})")
+        case ("regionMatches", 5) => Some(callOf("_regionMatches", args.head :: recv :: args.tail))
+        case ("toBoolean", 0) => call("_strToBool")
+        case ("toBooleanOption", 0) => call("_strToBoolOpt")
+        case ("format", _) => Some(formatCall(recv, args))
+        case ("replaceAll", 2) if onApple => call("_strReplaceAll", flagV(true))
+        case ("replaceFirst", 2) if onApple => call("_strReplaceAll", flagV(false))
+        case _ => None
+      }
+    }
+
+    /** `s.format(args)`: the format string (a literal's conversions known here) and its arguments. */
+    def formatCall(format: Term, args: List[Term]): String = {
+      val f = emitTerm(format)
+      s"_format($f, ${formatArgs(literalText(format), args)})"
+    }
+    /** What a String written in the program says, seen through StringOps or as it is. */
+    def literalText(t: Term): Option[String] = t match {
+      case Apply(f, List(s)) => if (stripTypeApply(f).symbol.name == "augmentString") literalPart(s) else None
+      case s => literalPart(s)
+    }
+    /** What is formatted, as an array. An Int written in hex or octal is its own 32 bits' unsigned number (a Byte's 8): a
+      * number here does not know how wide it is, and a Long's would be written. */
+    def formatArgs(format: Option[String], args: List[Term]): String =
+      if (args.size == 1 && isSplice(args.head)) emitTerm(unwrap(args.head))
+      else {
+        val conversions = format.toList.flatMap(f => RokuEmitter.conversions(f))
+        rwArr(emitOrdered(flattenVarargs(args).zipWithIndex.map { (a, i) => () =>
+          val width = fqnOf(a.tpe) match {
+            case "scala.Int" => 32
+            case "scala.Short" => 16
+            case "scala.Byte" => 8
+            case _ => 64
+          }
+          if (width < 64 && conversions.lift(i).exists("xXo".contains(_))) s"_unsignedOf(${emitArgVal(a)}, ${intV(width)})"
+          else emitArgVal(a)
+        }))
+      }
+    /** `f"…"`: its parts as one format string, a `%s` where an argument is given no conversion of its own. */
+    def formatInterpolated(parts: List[Term], args: List[Term]): Option[String] =
+      if (!parts.forall(literalPart(_).isDefined)) None
+      else {
+        val texts = parts.flatMap(literalPart).map(RokuEmitter.interpolated("f", _))
+        val format = texts.headOption.getOrElse("") + texts.drop(1).map { p =>
+          if (p.startsWith("%") && !p.startsWith("%%") && !p.startsWith("%n")) p else "%s" + p
+        }.mkString
+        Some(s"_format(${brStr(format)}, ${formatArgs(Some(format), args)})")
+      }
+
+    /** A StringBuilder's, Scala's or Java's. */
+    def builderMember(recv: Term, name: String, args: List[Term]): Option[String] = {
+      def sb: String = emitTerm(recv)
+      def call(fn: String, more: String*): Option[String] = Some(callOf(fn, recv :: args, more*))
+      def text: String = s"_sbText($sb)"
+      (name, args.size) match {
+        // (a collection put in as a value is its text; an Array of Chars, and what `++=` takes, the Chars it holds)
+        case ("append", 1) if isCollType(args.head) && !isStringLike(args.head.tpe) && fqnOf(args.head.tpe) != "scala.Array" &&
+            !isTextBuilder(fqnOf(args.head.tpe)) =>
+          Some(s"_sbAppend($sb, _str(${emitArgVal(args.head)}))")
+        case ("append" | "addOne" | "+=" | "++=" | "addAll" | "appendAll", 1) => call("_sbAppend")
+        case ("append", 3) if isStringLike(args.head.tpe) =>
+          Some(s"_sbAppend($sb, _substr(${args.map(emitArgVal).mkString(", ")}))")
+        case ("appendCodePoint", 1) => Some(s"_sbAppend($sb, _cpText(${emitArgVal(args.head)}))")
+        case ("toString" | "result" | "mkString", 0) => Some(text)
+        case ("clear", 0) => call("_sbClear")
+        case ("setLength", 1) => call("_sbSetLength")
+        case ("length" | "size", 0) => Some(s"_strLen($text)")
+        case ("isEmpty", 0) => Some(s"(_strLen($text) ${binOps("==")} ${intV(0)})")
+        case ("nonEmpty", 0) => Some(s"(_strLen($text) > ${intV(0)})")
+        case ("charAt" | "apply", 1) => Some(s"_strCharAt($text, ${emitArgVal(args.head)})")
+        case ("last", 0) => Some(s"_last(_rtItems($text))")
+        case ("substring", 2) => Some(s"_substr($text, ${args.map(emitArgVal).mkString(", ")})")
+        case ("substring", 1) => Some(s"_substr1($text, ${emitArgVal(args.head)})")
+        case ("indexOf", 1) => Some(s"_strIndexOf($text, ${emitArgVal(args.head)})")
+        case ("lastIndexOf", 1) => Some(s"_strLastIndexOf($text, ${emitArgVal(args.head)})")
+        case ("insert", 2) => Some(s"_sbReplace($sb, ${emitArgVal(args(0))}, ${emitArgVal(args(0))}, _str(${emitArgVal(args(1))}))")
+        case ("delete", 2) => call("_sbReplace", brStr(""))
+        case ("replace", 3) => call("_sbReplace")
+        case ("deleteCharAt", 1) =>
+          val at = emitArgVal(args.head)
+          Some(s"_sbReplace($sb, $at, ($at + ${intV(1)}), ${brStr("")})")
+        case ("setCharAt" | "update", 2) =>
+          val at = emitArgVal(args(0))
+          Some(s"_sbReplace($sb, $at, ($at + ${intV(1)}), ${emitArgVal(args(1))})")
+        case ("reverse" | "reverseInPlace", 0) => call("_sbReverse")
+        case ("ensureCapacity" | "sizeHint", _) => Some(nullV)
+        case _ => None
+      }
+    }
+
+    /** A member the numbers and a Char have by an extension or a wrapper (`c.isControl`, `d.isInfinity`, `n.toBinaryString`). */
+    def numberMember(q: Term, name: String, args: List[Term]): Option[String] = {
+      val width = if (fqnOf(q.tpe) == "scala.Long") 64 else 32
+      def x: String = emitTerm(q)
+      (name, args.size) match {
+        case ("isControl", 0) => Some(s"_ch_isControl($x)")
+        case ("isSurrogate", 0) => Some(s"_ch_isSurrogate($x)")
+        // no character here is half of a surrogate pair
+        case ("isHighSurrogate" | "isLowSurrogate", 0) => Some(flagV(false))
+        case ("asDigit", 0) => Some(s"_chDigit($x, ${intV(36)})")
+        case ("isInfinite" | "isInfinity", 0) => Some(s"_isInfinite($x)")
+        case ("isPosInfinity", 0) => Some(s"(_isInfinite($x) ${binOps("&&")} ($x > ${intV(0)}))")
+        case ("isNegInfinity", 0) => Some(s"(_isInfinite($x) ${binOps("&&")} ($x < ${intV(0)}))")
+        case ("signum" | "sign", 0) if !isDecimalTpe(fqnOf(q.tpe)) => Some(s"_signum($x)")
+        case ("box" | "unbox", 0) => Some(x)
+        case ("toRadians", 0) => Some(s"_toRadians($x)")
+        case ("toDegrees", 0) => Some(s"_toDegrees($x)")
+        case ("toBinaryString", 0) => Some(s"_wholeText($x, ${intV(2)}, ${intV(width)}, ${flagV(true)})")
+        case ("toOctalString", 0) => Some(s"_wholeText($x, ${intV(8)}, ${intV(width)}, ${flagV(true)})")
+        case ("toHexString", 0) => Some(if (width == 64) s"_hexOfL($x)" else s"_hexOf($x)")
+        case _ => None
+      }
+    }
+
+    /** An Array's own, where a sequence's cases have none: a copy, pieces of it, its end. */
+    def arrayMember(recv: Term, name: String, args: List[Term]): Option[String] = (name, args.size) match {
+      case ("clone", 0) => Some(s"_concat($emptyArray, ${emitTerm(recv)})")
+      case ("iterator", 0) => Some(emitTerm(recv))
+      case ("grouped", 1) => Some(callOf("_arrayGrouped", recv :: args))
+      case ("takeRight", 1) => Some(callOf("_arrayTakeRight", recv :: args))
+      case ("padTo", 2) => Some(callOf("_arrayPadTo", recv :: args))
+      case _ => None
+    }
+
+    /** A Char as the runtime's tests of one take it: a character by its code made one. */
+    def charV(a: Term): String = if (fqnOf(a.tpe) == "scala.Char") emitArgVal(a) else s"_chOf(${emitArgVal(a)})"
+
+    /** A function or a constant of a library's object (`Integer.rotateRight`, `math.rint`, `Character.FORMAT`). */
+    def objectMember(owner: String, name: String, sym: Symbol, args: List[Term], t: Term): Option[String] = {
+      def call(fn: String, more: String*): Option[String] = Some(callOf(fn, args, more*))
+      val n = args.size
+      def width: String = intV(if (args.headOption.exists(a => fqnOf(a.tpe) == "scala.Long")) 64 else 32)
+      owner match {
+        case "java.lang.String" => name match {
+          case "valueOf" | "copyValueOf" if n == 1 =>
+            if (fqnOf(args.head.tpe) == "scala.Array") Some(s"_mkString(${emitArgVal(args.head)}, ${brStr("")})")
+            else Some(s"_str(${emitArgVal(args.head)})")
+          case "format" if n >= 1 =>
+            // (whatever the language: a Roku and an Apple device write numbers as Locale.ROOT does here)
+            val as = if (fqnOf(args.head.tpe) == "java.util.Locale") args.tail else args
+            as.headOption.map(formatCall(_, as.tail))
+          case "join" if n >= 2 =>
+            val parts = if (n == 2 && isCollType(args(1))) emitArgVal(args(1)) else varargsArray(args.tail)
+            Some(s"_mkString($parts, ${emitArgVal(args.head)})")
+          case _ => None
+        }
+        case "java.lang.Integer" | "java.lang.Long" | "java.lang.Short" | "java.lang.Byte" =>
+          val w = intV(if (owner == "java.lang.Long") 64 else 32)
+          (name, n) match {
+            case ("parseInt" | "parseLong" | "valueOf", 2) => call("_parseWhole", w)
+            // (one text alone is read as Java reads it where the runtime can say how wide the number may be)
+            case ("parseInt" | "parseLong", 1) if onApple => call("_parseWhole", intV(10), w)
+            case ("valueOf", 1) if isStringLike(args.head.tpe) => call("_parseWhole", intV(10), w)
+            case ("toString", 1) => Some(s"_str(${emitArgVal(args.head)})")
+            case ("toString", 2) => call("_wholeText", w, flagV(false))
+            case ("toUnsignedString", 1) => call("_wholeText", intV(10), w, flagV(true))
+            case ("toUnsignedString", 2) => call("_wholeText", w, flagV(true))
+            case ("toBinaryString", 1) => call("_wholeText", intV(2), w, flagV(true))
+            case ("toOctalString", 1) => call("_wholeText", intV(8), w, flagV(true))
+            case ("toUnsignedInt" | "toUnsignedLong", 1) =>
+              call("_unsignedOf", intV(owner match { case "java.lang.Byte" => 8; case "java.lang.Short" => 16; case _ => 32 }))
+            case ("highestOneBit", 1) => call("_highestBit", w)
+            case ("lowestOneBit", 1) => call("_lowestBit", w)
+            case ("numberOfLeadingZeros", 1) => call("_leadingZeros", w)
+            case ("numberOfTrailingZeros", 1) => call("_trailingZeros", w)
+            case ("bitCount", 1) => call("_bitCount", w)
+            case ("rotateRight", 2) => call("_rotateRight", w)
+            case ("rotateLeft", 2) => call("_rotateLeft", w)
+            case ("signum", 1) => call("_signum")
+            case ("compare", 2) => call("_cmpNum")
+            case ("max" | "min", 2) => Some(emitMath(name, args))
+            case ("valueOf", 1) if isIntegral(args.head.tpe) => Some(emitArgVal(args.head))
+            case ("divideUnsigned", 2) if onApple => call("_unsignedQuot", w)
+            case ("remainderUnsigned", 2) if onApple => call("_unsignedRem", w)
+            case ("compareUnsigned", 2) if onApple => call("_unsignedCompare", w)
+            case _ => None
+          }
+        case "java.lang.Double" | "java.lang.Float" => (name, n) match {
+          case ("compare", 2) => call("_dblCompare")
+          case ("isInfinite", 1) => call("_isInfinite")
+          case ("isFinite", 1) => call("_isFinite")
+          case ("toString", 1) => Some(s"_str(${emitArgVal(args.head)})")
+          case ("max" | "min", 2) => Some(emitMath(name, args))
+          case ("valueOf", 1) if !isStringLike(args.head.tpe) => Some(emitArgVal(args.head))
+          case ("doubleToLongBits" | "doubleToRawLongBits", 1) if onApple => call("_doubleBits")
+          case ("longBitsToDouble", 1) if onApple => call("_bitsDouble")
+          case _ => None
+        }
+        case "java.lang.Boolean" => (name, n) match {
+          case ("parseBoolean", 1) => Some(s"_strSameCase(${emitArgVal(args.head)}, ${brStr("true")})")
+          case ("toString", 1) => Some(s"_str(${emitArgVal(args.head)})")
+          case _ => None
+        }
+        case "java.lang.Character" => (name, n) match {
+          case ("isLetter" | "isLetterOrDigit" | "isDigit" | "isWhitespace" | "isSpaceChar" | "isISOControl" | "isSurrogate", 1) =>
+            Some(s"_ch_$name(${charV(args.head)})")
+          case ("isUpperCase", 1) => Some(s"_ch_isUpper(${charV(args.head)})")
+          case ("isLowerCase", 1) => Some(s"_ch_isLower(${charV(args.head)})")
+          case ("isAlphabetic", 1) => Some(s"_ch_isLetter(${charV(args.head)})")
+          case ("digit", 2) => Some(s"_chDigit(${charV(args.head)}, ${emitArgVal(args(1))})")
+          case ("getNumericValue", 1) => Some(s"_chDigit(${charV(args.head)}, ${intV(36)})")
+          case ("forDigit", 2) => call("_chForDigit")
+          case ("charCount", 1) => call("_cpWidth")
+          case ("toChars", 1) => call("_cpChars")
+          case ("toString" | "valueOf", 1) => call("_cpText")
+          case ("getType", 1) if onApple => call("_chType")
+          case (_, 0) => javaConstant(classOf[java.lang.Character], name)
+          case _ => None
+        }
+        case "java.lang.System" => (name, n) match {
+          case ("nanoTime", 0) => Some("_nanoTime()")
+          case ("arraycopy", 5) => call("_arrayCopy")
+          case ("lineSeparator", 0) => Some(brStr("\n"))
+          case _ => None
+        }
+        case "scala.math.package" | "java.lang.Math" | "java.lang.StrictMath" => (name, n) match {
+          case ("rint", 1) => call("_rint")
+          case ("toRadians", 1) => call("_toRadians")
+          case ("toDegrees", 1) => call("_toDegrees")
+          case ("signum", 1) => call("_signum")
+          case ("floorMod", 2) => call("_floorMod", width)
+          case ("floorDiv", 2) => call("_floorDiv", width)
+          case ("asin" | "acos" | "sinh" | "cosh" | "tanh" | "cbrt" | "log10" | "log1p" | "expm1" | "ulp", 1) if onApple =>
+            Some(s"_math(${brStr(name)}, ${emitArgVal(args.head)})")
+          case ("hypot", 2) if onApple => call("_hypot")
+          case _ => None
+        }
+        case "scala.Array" => (name, n) match {
+          case (empty, 0) if empty.startsWith("empty") => Some(emptyArray)
+          case ("fill", 2) => Some(s"_fill(${emitTerm(args(0))}, ${emitThunk(args(1))})")
+          case ("tabulate", 2) => call("_tabulate")
+          case ("ofDim", _) if n > 0 =>
+            def elem(tp: TypeRepr): String = {
+              val w = tp.widen.dealias
+              if (fqnOf(w) == "scala.Array") w.typeArgs.headOption.map(elem).getOrElse("") else fqnOf(w)
+            }
+            Some(s"_arrayOfDim(${rwArr(emitOrdered(args.map(a => () => emitArgVal(a))))}, ${zeroOfNamed(elem(t.tpe))})")
+          case ("copyOf", 2) => Some(s"_arrayCopyOf(${emitArgVal(args(0))}, ${intV(0)}, ${emitArgVal(args(1))}, ${arrayZero(args(0))})")
+          case _ => None
+        }
+        case "java.util.Arrays" => (name, n) match {
+          case ("equals", 2) => call("_eq")
+          case ("copyOf", 2) => Some(s"_arrayCopyOf(${emitArgVal(args(0))}, ${intV(0)}, ${emitArgVal(args(1))}, ${arrayZero(args(0))})")
+          case ("copyOfRange", 3) => call("_arrayCopyOf", arrayZero(args(0)))
+          case ("fill", 2) =>
+            Some(s"_arrayFill(${emitArgVal(args(0))}, ${intV(0)}, ${intV(Int.MaxValue)}, ${emitArgVal(args(1))})")
+          case ("fill", 4) => call("_arrayFill")
+          case _ => None
+        }
+        // a Char's and a number's own, as 3.10's TASTy has them: extensions in their companions
+        case _ if primitiveCompanions.contains(owner) && n >= 1 && !primitiveExtensionNames.contains(name) =>
+          numberMember(args.head, name, args.tail)
+        case "scala.collection.LazyZip2" if name == "lazyZip2ToIterable" && n == 1 => Some(emitArgVal(args.head))   // (its pairs already)
+        case "scala.StringContext" => None
+        case _ if onApple => appleObjectMember(owner, name, sym, args, t)
+        case _ => None
+      }
+    }
+    /** A constant of a Java class, by its name, as the number it is. */
+    def javaConstant(of: Class[?], name: String): Option[String] =
+      try of.getField(name).get(null) match {
+        case n: java.lang.Long => Some(emitConst(LongConstant(n.longValue)))
+        case n: java.lang.Number => Some(intV(n.intValue))
+        case _ => None
+      }
+      catch { case _: ReflectiveOperationException => None }
+
+    /** What only the Swift runtime has: a member of a library's object. */
+    def appleObjectMember(owner: String, name: String, sym: Symbol, args: List[Term], t: Term): Option[String] = {
+      def call(fn: String, more: String*): Option[String] = Some(callOf(fn, args, more*))
+      val n = args.size
+      owner match {
+        case "scala.math.BigDecimal" => name match {
+          case "apply" | "exact" | "decimal" | "valueOf" | "int2bigDecimal" | "long2bigDecimal" | "double2bigDecimal" |
+              "javaBigDecimal2bigDecimal" if n >= 1 && (n == 1 || fqnOf(args(1).tpe) == "java.math.MathContext") => decimalOf(args.head)
+          case _ => None
+        }
+        case "java.math.BigDecimal" if name == "valueOf" && n == 1 => decimalOf(args.head)
+        case "scala.math.BigInt" => name match {
+          case "apply" | "int2bigInt" | "long2bigInt" | "javaBigInteger2bigInt" => bigIntOf(args)
+          case _ => None
+        }
+        case "java.math.BigInteger" if name == "valueOf" => bigIntOf(args)
+        case o if o.contains("RoundingMode") && n == 0 && RokuEmitter.roundings(name) => Some(brStr(name))
+        case "scala.util.matching.Regex" | "java.util.regex.Pattern" | "java.util.regex.Matcher" => (name, n) match {
+          case ("quoteReplacement", 1) => call("_regexQuoteReplacement")
+          case ("quote", 1) => call("_regexQuote")
+          case ("compile", 1) => call("_regex")
+          case ("compile", 2) => call("_regexFlags")
+          case ("matches", 2) => Some(s"_strMatches(${emitArgVal(args(1))}, ${emitArgVal(args(0))})")
+          case (_, 0) if owner == "java.util.regex.Pattern" => javaConstant(classOf[java.util.regex.Pattern], name)
+          case _ => None
+        }
+        case "java.util.Base64" => name match {
+          case "getEncoder" | "getDecoder" => Some(brStr("basic"))
+          case "getUrlEncoder" | "getUrlDecoder" => Some(brStr("url"))
+          case "getMimeEncoder" | "getMimeDecoder" if n == 0 => Some(brStr("mime"))
+          case _ => None
+        }
+        // (whatever charset is named: an address's is UTF-8)
+        case "java.net.URLDecoder" if name == "decode" => Some(callOf("_urlDecode", args.take(1)))
+        case "java.net.URLEncoder" if name == "encode" => Some(callOf("_urlEncode", args.take(1)))
+        case "java.net.URI" if name == "create" => call("_uri")
+        case "java.nio.ByteBuffer" => (name, n) match {
+          case ("allocate" | "allocateDirect", 1) => call("_bufferOf")
+          case ("wrap", 1) => call("_bufferWrap", intV(0), nullV)
+          case ("wrap", 3) => call("_bufferWrap")
+          case _ => None
+        }
+        case "java.nio.ByteOrder" if n == 0 && Set("BIG_ENDIAN", "LITTLE_ENDIAN").contains(name) => Some(brStr(name))
+        case "scala.sys.package" if name == "env" => Some("_sysEnv()")
+        case "scala.concurrent.duration.FiniteDuration" | "scala.concurrent.duration.Duration" if name == "apply" && n == 2 =>
+          val ms = args(1).symbol.name match {
+            case "MILLISECONDS" => Some(1)
+            case "SECONDS" => Some(1000)
+            case "MINUTES" => Some(60000)
+            case "HOURS" => Some(3600000)
+            case "DAYS" => Some(86400000)
+            case _ => None
+          }
+          ms.filter(_ => ownerFqn(args(1).symbol) == "java.util.concurrent.TimeUnit" && isIntegral(args.head.tpe))
+            .map(m => s"RtDuration((${emitArgVal(args.head)} * ${intV(m)}))")
+        case _ => None
+      }
+    }
+    /** A BigDecimal of a number or of text: a fraction always as one, `BigDecimal(5.0)` being "5.0". */
+    def decimalOf(x: Term): Option[String] =
+      Some(if (isFraction(x)) s"_dec(rtToDbl(${emitArgVal(x)}))" else callOf("_dec", List(x)))
+    def bigIntOf(args: List[Term]): Option[String] = args match {
+      case List(x) if fqnOf(x.tpe) == "scala.Array" => Some(s"_bigBytes($nullV, ${emitArgVal(x)})")
+      case List(x) => Some(callOf("_big", List(x)))
+      case List(s, _) if isStringLike(s.tpe) => Some(callOf("_bigIn", args))
+      case List(_, b) if fqnOf(b.tpe) == "scala.Array" => Some(callOf("_bigBytes", args))
+      case _ => None
+    }
+
+    /** What only the Swift runtime has: a member of a value of the library's type `of`. */
+    def appleMember(recv: Term, of: String, name: String, args: List[Term], t: Term): Option[String] = {
+      def call(fn: String, more: String*): Option[String] = Some(callOf(fn, recv :: args, more*))
+      val n = args.size
+      if (isDecimalTpe(of) || isBigIntTpe(of)) numberTypeMember(recv, of, name, args)
+      else if (isRegexTpe(of)) (name, n) match {
+        case ("findFirstMatchIn", 1) => call("_regexFirstMatch")
+        case ("findFirstIn", 1) => call("_regexFind")
+        case ("findPrefixMatchOf", 1) => call("_regexPrefixMatch")
+        case ("findPrefixOf", 1) => call("_regexPrefix")
+        case ("findAllMatchIn", 1) => call("_regexAllMatches")
+        case ("findAllIn", 1) => call("_regexAll")
+        case ("matches", 1) => call("_regexIs")
+        case ("replaceAllIn" | "replaceSomeIn", 2) => call("_regexReplace", flagV(true))
+        case ("replaceFirstIn", 2) => call("_regexReplace", flagV(false))
+        case ("split", 1) => call("_regexSplit", intV(0))
+        case ("split", 2) => call("_regexSplit")
+        case ("unanchored", 0) => call("_regexAnchored", flagV(false))
+        case ("anchored", 0) => call("_regexAnchored", flagV(true))
+        case ("pattern", 0) if of == "java.util.regex.Pattern" => call("_regexText")
+        case ("pattern", 0) => Some(emitTerm(recv))   // a Regex's Pattern, which is the Regex itself here
+        case ("regex" | "toString", 0) => call("_regexText")
+        case ("matcher", 1) => call("_matcher")
+        case _ => None
+      }
+      else if (isMatchTpe(of)) (name, n) match {
+        case ("matched" | "group" | "toString", 0) => call("_matchGroup", intV(0))
+        case ("group", 1) => call("_matchGroup")
+        case ("start", 0) => call("_matchStart", intV(0))
+        case ("start", 1) => call("_matchStart")
+        case ("end", 0) => call("_matchEnd", intV(0))
+        case ("end", 1) => call("_matchEnd")
+        case ("groupCount", 0) => call("_matchCount")
+        case ("subgroups", 0) => call("_matchGroups")
+        case ("before", 0) => call("_matchBefore")
+        case ("after", 0) => call("_matchAfter")
+        case ("find", 0) => call("_matcherFind")
+        case ("find", 1) => call("_matcherFindFrom")
+        case ("matches", 0) => call("_matcherIs", flagV(false))
+        case ("lookingAt", 0) => call("_matcherIs", flagV(true))
+        case ("reset", 0) => call("_matcherReset", nullV)
+        case ("reset", 1) => call("_matcherReset")
+        case ("replaceAll", 1) => call("_matcherReplace", flagV(true))
+        case ("replaceFirst", 1) => call("_matcherReplace", flagV(false))
+        case _ => None
+      }
+      else if (isRandomTpe(of)) randomMember(randomOf(recv), name, args)
+      else (of, name, n) match {
+        // so many letters and digits at random: `alphanumeric` alone has no end
+        case (_, "take", 1) => unwrap(recv) match {
+          case a @ Select(r, "alphanumeric") if isRandomTpe(ownerFqn(a.symbol)) =>
+            Some(s"_randomAlphanumeric(${randomOf(r)}, ${emitArgVal(args.head)})")
+          case _ => None
+        }
+        case (e, "encodeToString", 1) if e.startsWith("java.util.Base64") => call("_base64Text")
+        case (e, "encode", 1) if e.startsWith("java.util.Base64") => call("_base64Encode")
+        case (e, "withoutPadding", 0) if e.startsWith("java.util.Base64") => call("_base64Bare")
+        case (e, "decode", 1) if e.startsWith("java.util.Base64") => call("_base64Decode")
+        case ("java.io.ByteArrayOutputStream", _, _) => (name, n) match {
+          case ("write" | "writeBytes", 1) => call("_bytesWrite")
+          case ("write", 3) => call("_bytesWritePart")
+          case ("toByteArray", 0) => call("_bytesTaken")
+          case ("size", 0) => call("_bytesSize")
+          case ("reset", 0) => call("_bytesReset")
+          case ("toString", 0) => Some(s"_str(${emitTerm(recv)})")
+          case ("toString", 1) => Some(s"_bytesStr(_bytesTaken(${emitTerm(recv)}), ${emitArgVal(args.head)})")
+          case ("close" | "flush", 0) => Some(nullV)
+          case _ => None
+        }
+        case ("java.nio.ByteBuffer" | "java.nio.Buffer", _, _) => bufferMember(recv, name, args)
+        case ("java.net.URI", _, 0) => name match {
+          case "getPort" => call("_uriPort")
+          case "getScheme" => call("_uriPart", brStr("scheme"), flagV(true))
+          case "getHost" => call("_uriPart", brStr("host"), flagV(true))
+          case "getUserInfo" => call("_uriPart", brStr("user"), flagV(false))
+          case "getAuthority" => call("_uriPart", brStr("authority"), flagV(false))
+          case "getPath" | "getQuery" | "getFragment" => call("_uriPart", brStr(name.drop(3).toLowerCase), flagV(false))
+          case "getRawPath" | "getRawQuery" | "getRawFragment" | "getRawAuthority" =>
+            call("_uriPart", brStr(name.drop(6).toLowerCase), flagV(true))
+          case "getSchemeSpecificPart" => call("_uriPart", brStr("specific"), flagV(false))
+          case "toString" | "toASCIIString" => Some(s"_str(${emitTerm(recv)})")
+          case _ => None
+        }
+        case ("java.util.BitSet", _, _) => (name, n) match {
+          case ("get", 1) => call("_bitSetHas")
+          case ("set", 1) => call("_bitSetPut", flagV(true))
+          case ("set", 2) if fqnOf(args(1).tpe) == "scala.Boolean" => call("_bitSetPut")
+          case ("clear", 1) => call("_bitSetPut", flagV(false))
+          case ("clear", 0) => call("_bitSetClear")
+          case ("nextClearBit", 1) => call("_bitSetNext", flagV(false))
+          case ("nextSetBit", 1) => call("_bitSetNext", flagV(true))
+          case ("cardinality", 0) => call("_bitSetCount")
+          case _ => None
+        }
+        case ("java.util.Date", "getTime", 0) => call("_dateMillis")
+        case (tuple, "hashCode" | "##", 0) if tuple.matches("scala\\.Tuple\\d+") => call("_hashOf")
+        case ("scala.Option", "hashCode" | "##", 0) => call("_hashOfOption")
+        case ("scala.Int" | "scala.Long" | "scala.Double" | "scala.Boolean", "hashCode" | "##", 0) => call("_hashOf")
+        case _ => None
+      }
+    }
+    def bufferMember(recv: Term, name: String, args: List[Term]): Option[String] = {
+      def call(fn: String, more: String*): Option[String] = Some(callOf(fn, recv :: args, more*))
+      def bytes(size: Int): Option[String] = args match {
+        case Nil => call("_bufferGet", intV(size), nullV)
+        case List(at) if isIntegral(at.tpe) => Some(s"_bufferGet(${emitTerm(recv)}, ${intV(size)}, ${emitArgVal(at)})")
+        case _ => None
+      }
+      (name, args.size) match {
+        case ("get", 1) if fqnOf(args.head.tpe) == "scala.Array" => call("_bufferGetAll")
+        case ("get", _) => bytes(1)
+        case ("getShort", _) => bytes(2)
+        case ("getInt", _) => bytes(4)
+        case ("getLong", _) => bytes(8)
+        case ("put", 1) => if (isIntegral(args.head.tpe)) call("_bufferPut", intV(1)) else call("_bufferPutAll")
+        case ("putShort", 1) => call("_bufferPut", intV(2))
+        case ("putInt", 1) => call("_bufferPut", intV(4))
+        case ("putLong", 1) => call("_bufferPut", intV(8))
+        case ("flip", 0) => call("_bufferFlip")
+        case ("clear", 0) => call("_bufferClear")
+        case ("rewind", 0) => call("_bufferRewind")
+        case ("remaining", 0) => call("_bufferRemaining")
+        case ("hasRemaining", 0) => Some(s"(_bufferRemaining(${emitTerm(recv)}) > ${intV(0)})")
+        case ("position", 0) => call("_bufferPosition")
+        case ("position", 1) => call("_bufferSetPosition")
+        case ("limit", 0) => call("_bufferLimit")
+        case ("limit", 1) => call("_bufferSetLimit")
+        case ("capacity", 0) => call("_bufferCapacity")
+        case ("array", 0) => call("_bufferArray")
+        case ("order", 1) => call("_bufferOrder")
+        case ("slice", 0) => call("_bufferSame", flagV(true))
+        case ("duplicate", 0) => call("_bufferSame", flagV(false))
+        case _ => None
+      }
+    }
+    /** A Random, null where it is scala.util.Random itself. */
+    def randomOf(r: Term): String = if (isModuleRef(r)) nullV else emitTerm(r)
+    def randomMember(r: String, name: String, args: List[Term]): Option[String] = {
+      def call(fn: String): Option[String] = Some(s"$fn(${(r :: args.map(emitArgVal)).mkString(", ")})")
+      (name, args.size) match {
+        case ("nextInt", 0) => call("_randomInt")
+        case ("nextInt", 1) => call("_randomBelow")
+        case ("nextLong", 0) => call("_randomLong")
+        case ("nextLong", 1) => call("_randomLongBelow")
+        case ("nextDouble", 0) => call("_randomDouble")
+        case ("nextFloat", 0) => call("_randomFloat")
+        case ("nextBoolean", 0) => call("_randomBool")
+        case ("nextGaussian", 0) => call("_randomGaussian")
+        case ("nextBytes", 1) => call("_randomBytes")
+        case ("nextString", 1) => call("_randomString")
+        case ("nextPrintableChar", 0) => call("_randomPrintable")
+        case ("setSeed", 1) => call("_randomSeed")
+        case ("shuffle", _) if args.nonEmpty => Some(s"_randomShuffle($r, ${emitArgVal(args.head)})")
+        case ("between", 2) =>
+          val kind = fqnOf(args.head.tpe) match { case "scala.Int" => "int"; case "scala.Long" => "long"; case _ => "double" }
+          Some(s"_randomBetween($r, ${args.map(emitArgVal).mkString(", ")}, ${brStr(kind)})")
+        case _ => None
+      }
+    }
+    /** A BigDecimal's or a BigInt's. */
+    def numberTypeMember(recv: Term, of: String, name: String, args: List[Term]): Option[String] = {
+      def call(fn: String, more: String*): Option[String] = Some(callOf(fn, recv :: args, more*))
+      (name, args.size) match {
+        case ("+" | "add", 1) => call("_decAdd")
+        case ("-" | "subtract", 1) => call("_decSub")
+        case ("*" | "multiply", 1) => call("_decMul")
+        case ("/", 1) => call("_decDiv")
+        case ("%" | "remainder", 1) => call("_decRem")
+        case ("quot", 1) => call("_decQuot")
+        case ("<" | ">" | "<=" | ">=", 1) => Some(s"(${callOf("_decCompare", recv :: args)} ${binOps(name)} ${intV(0)})")
+        case ("compare" | "compareTo", 1) => call("_decCompare")
+        case ("max", 1) => call("_decMax")
+        case ("min", 1) => call("_decMin")
+        case ("unary_-" | "negate", 0) => call("_decNeg")
+        case ("abs", 0) => call("_decAbs")
+        case ("signum" | "sign", 0) => call("_decSignum")
+        case ("toString", 0) => Some(s"_str(${emitTerm(recv)})")
+        case ("toInt" | "intValue", 0) => call("_decInt")
+        case ("toLong" | "longValue", 0) => call("_decLong")
+        case ("toDouble" | "doubleValue" | "toFloat" | "floatValue", 0) => call("_decDouble")
+        case ("toByte", 0) => Some(s"_toByte(${callOf("_decLong", List(recv))})")
+        case ("toShort", 0) => Some(s"_toShort(${callOf("_decLong", List(recv))})")
+        case ("pow", 1) => call("_decPow")
+        case ("bigDecimal" | "bigInteger", 0) => Some(emitTerm(recv))
+        case ("hashCode" | "##", 0) => call("_hashOf")
+        case _ if isDecimalTpe(of) => (name, args.size) match {
+          case ("scale", 0) => call("_decScale")
+          case ("precision", 0) => call("_decPrecision")
+          case ("setScale", 1) => call("_decSetScale", brStr("UNNECESSARY"))
+          case ("setScale", 2) if !isIntegral(args(1).tpe) => call("_decSetScale")
+          case ("isWhole", 0) => call("_decIsWhole")
+          case ("toBigInt" | "toBigInteger", 0) => call("_decToBig")
+          case ("toPlainString", 0) => call("_decPlain")
+          case ("stripTrailingZeros", 0) => call("_decStrip")
+          case _ => None
+        }
+        case ("<<" | "shiftLeft", 1) => call("_bigShift", flagV(true))
+        case (">>" | "shiftRight", 1) => call("_bigShift", flagV(false))
+        case ("&" | "and", 1) => call("_bigAnd")
+        case ("|" | "or", 1) => call("_bigOr")
+        case ("^" | "xor", 1) => call("_bigXor")
+        case ("toString", 1) => call("_bigText")
+        case ("toByteArray", 0) => call("_bigToBytes")
+        case ("bitLength", 0) => call("_bigBitLength")
+        case _ => None
+      }
+    }
+
+    /** `case r(a, b)` for a Regex `r`, a pattern whose groups its own are matched against. What the test finds is kept under a
+      * number of the pattern's own, where the names it binds are read from: a name is bound after the test, in a line of its
+      * own. */
+    def regexPattern(fun: Term, subs: List[Tree], subj: String): (String, List[String]) = {
+      if (!onApple) {
+        todos += s"unsupported: a Regex as a pattern (`case r(a, b)`)${where(fun)}"
+        return ("false", Nil)
+      }
+      regexCaseCounter += 1
+      val id = intV(regexCaseCounter)
+      val regex = fun match { case Select(q, _) => emitTerm(q); case _ => emitTerm(fun) }
+      def rest(p: Tree): Boolean = p match {
+        case Bind(_, inner) => rest(inner)
+        case Typed(_, tpt) => tpt.tpe.typeSymbol.name == "<repeated>" || tpt.tpe.show.endsWith("*")
+        case _ => false
+      }
+      val open = subs.lastOption.exists(rest)
+      val each = if (open) subs.init else subs
+      val parts = each.zipWithIndex.map((sp, i) => patternTest(sp, s"_regexCaseGroup($id, $subj, ${intV(i)})"))
+      val tail = subs.lastOption.filter(_ => open).toList.collect { case Bind(name, _) =>
+        s"${brLocal(name)} = _regexCaseRest($id, $subj, ${intV(each.size)})" }
+      ((s"_regexCase($id, $regex, $subj, ${intV(each.size)}, ${flagV(open)})" :: parts.map(_._1)).filter(_ != "true")
+        .mkString(s" ${binOps("&&")} "), parts.flatMap(_._2) ++ tail)
+    }
+
     def isThis(t: Term): Boolean = t match {
       case th: This => thisRef(th.symbol) == "self"
       case _        => false
     }
 
-    def emitTerm(t0: Term): String = t0 match {
+    /** `f`, what is emitted for the term `t`; a failure of the emitter's own in it is a gap there (`stands` in its place),
+      * named with the term and its place, and the rest is emitted: it ended the whole emit, with nothing written. A term
+      * nested in another is asked first, so the gap is the innermost that failed. What was half done of it is undone:
+      * the statements opened for it and what the emitter was in the middle of. */
+    def emitGuarded(t: Term, f: => String)(stands: String => String): String = {
+      val open = pendingStack.size
+      val (cls, parent, returns, at) = (currentClass, inParentArgs, returnTarget, rwAt)
+      try f catch {
+        case e: Throwable if scala.util.control.NonFatal(e) || e.isInstanceOf[StackOverflowError] =>
+          while (pendingStack.size > open) pendingStack.pop()
+          currentClass = cls
+          inParentArgs = parent
+          returnTarget = returns
+          rwAt = at
+          val in = e.getStackTrace.find(_.getClassName.contains("Emitter")).map(s => s" at ${s.getMethodName}:${s.getLineNumber}")
+          val named = try { val s = innermostFnSym(t); if (s.exists) " of " + s.fullName else "" } catch { case _: Throwable => "" }
+          val label = s"${t.getClass.getSimpleName}$named, which the compiler failed on (${e.getClass.getSimpleName}: " +
+            s"${Option(e.getMessage).getOrElse("").linesIterator.take(1).mkString.take(120)}${in.getOrElse("")})"
+          todos += s"unsupported: $label${where(t)}"
+          stands(s"RtTodoOpt(${brStr(label)})")
+      }
+    }
+
+    def emitTerm(t0: Term): String = emitGuarded(t0, emitAnyTerm(t0))(identity)
+    def emitAnyTerm(t0: Term): String = t0 match {
+      case _ if readThrough.containsKey(t0) => emitReadThrough(t0)
       case _ if asFunctions.contains(t0) => collectionAsFunction(t0)
       // a val or def of an object of the object model named bare from a class or an anonymous class in it (see
       // outsideModelModule): read through the object, as `self` there is the class's own
       case id: Ident if id.symbol.exists && (id.symbol.isValDef || id.symbol.isDefDef) && !id.symbol.flags.is(Flags.Module) &&
           outsideModelModule(id.symbol.owner) => emitTerm(Select(This(id.symbol.owner), id.symbol))
+      case id: Ident if importedOf(id).isDefined => emitTerm(Select(importedOf(id).get, id.symbol))
       // fabric's `RW.gen[T]`: the emitter derives the codec itself (see "fabric's codecs"); the macro's output is not emitted
       case Inlined(Some(call), _, _) if rwGenType(call).isDefined => emitRw(t0)(site => rwDerive(rwGenType(call).get, site, Nil))
       // An inlined call's bindings (`assert`'s message proxy …) are real vals.
       case Inlined(_, bs, e) if bs.nonEmpty && pendingStack.nonEmpty =>
         bs.foreach { bd => val st = emitStat(bd); if (st.trim.nonEmpty) pendingStack.top += st }
         emitTerm(e)
-      case _ => emitTermU(t0)
+      // a library's object named as a value, whose definition is not among what is compiled: a gap, where it was a name
+      // nothing defines
+      case r: Ref if isLibraryObject(r.symbol) => textCall(r).orElse(changingRead(r)).getOrElse {
+        todos += s"unsupported: the object ${r.symbol.fullName.stripSuffix("$")} as a value${where(r)}"
+        noneValue
+      }
+      case _ => textCall(t0).getOrElse(emitRead(t0))
     }
+    /** The object of the object model a name was imported from, where what it names is one the object inherits
+      * (`object Shelf extends Stock`, `import Shelf.label`): its owner is the parent then, which says nothing of whose. */
+    def importedOf(id: Ident): Option[Term] =
+      if (!id.symbol.exists || !(id.symbol.isValDef || id.symbol.isDefDef) || id.symbol.flags.is(Flags.Module)) None
+      else id.tpe match {
+        case TermRef(from: TermRef, _) if from.termSymbol.exists && from.termSymbol.flags.is(Flags.Module) =>
+          val of = from.termSymbol.moduleClass
+          if (modelModules.contains(of) && of != id.symbol.owner && !(currentClass.exists && currentClass == of)) Some(Ref(from.termSymbol))
+          else None
+        case _ => None
+      }
+    def isLibraryObject(s: Symbol): Boolean = onSwift && s.exists && s.flags.is(Flags.Module) && !isFacade(s) && !isFabricNull(s) &&
+      !moduleSyms.contains(s.moduleClass) && !moduleAliases.contains(s) && modelModuleOf(s).isEmpty &&
+      (List("java.", "fabric.").exists(s.fullName.startsWith) || s.fullName.stripSuffix("$") == "rapid.Unique")   // (Scala's own are the runtime's: Tuple2, Success)
+    /** Any other term: a read of a collection that changes in place or of an iterator (changingRead), or as emitTermU has it. */
+    def emitRead(t: Term): String = changingRead(t).getOrElse(emitTermU(t))
 
     /** The bit operations, by each name TASTy gives them. */
     lazy val bitOps: Map[String, String] = Map("&" -> "&", "$amp" -> "&", "|" -> "|", "$bar" -> "|", "^" -> "^", "$up" -> "^",
@@ -3045,12 +4955,15 @@ class RokuEmitter(
       val first = args.headOption.map(a => fqnOf(a.tpe)).getOrElse("")
       if (first == "scala.Array" && elem == "scala.Byte" && args.size <= 2)
         s"_bytesStr(${emitArgVal(args.head)}, ${args.lift(1).map(emitArgVal).getOrElse(brStr("UTF-8"))})"
+      else if (first == "scala.Array" && elem == "scala.Byte" && isIntegral(args(1).tpe) && (args.size == 3 || args.size == 4))
+        s"_bytesStrPart(${args.take(3).map(emitArgVal).mkString(", ")}, ${args.lift(3).map(emitArgVal).getOrElse(brStr("UTF-8"))})"
       else if (first == "scala.Array" && elem == "scala.Char" && args.size == 1) s"_mkString(${emitArgVal(args.head)}, ${brStr("")})"
       else if (first == "java.lang.String" && args.size == 1) emitArgVal(args.head)
       else todo(t)
     }
 
-    def emitTermU(t0: Term): String =
+    def emitTermU(t0: Term): String = libraryGetter(unwrap(t0)).getOrElse(emitTermOf(t0))
+    def emitTermOf(t0: Term): String =
       unwrap(t0) match {
         // `new C(…)` of a named local class (see emitLocalClassNew)
         case ap: Apply if localClassNew(ap).isDefined =>
@@ -3062,6 +4975,7 @@ class RokuEmitter(
           s"_strBytes(${emitTerm(recv)}, ${args.headOption.map(emitArgVal).getOrElse(brStr("UTF-8"))})"
         case Select(q, n) if q.symbol.exists && q.symbol.fullName.stripSuffix("$") == "java.nio.charset.StandardCharsets" =>
           brStr(n.replace('_', '-'))
+        case id @ Ident(n) if id.symbol.exists && ownerFqn(id.symbol) == "java.nio.charset.StandardCharsets" => brStr(n.replace('_', '-'))
         case Apply(Select(q, "forName"), List(name)) if q.symbol.exists && q.symbol.fullName.stripSuffix("$") == "java.nio.charset.Charset" =>
           emitArgVal(name)
         case Apply(Select(New(tpt), _), args) if fqnOf(tpt.tpe) == "java.lang.String" => newString(t0, args)
@@ -3101,9 +5015,9 @@ class RokuEmitter(
           }
           s"_arrNew(${emitTerm(n)}, $zero)"
         case Apply(ctor @ Select(New(tpt), _), args) if isUserClassSym(tpt.tpe.typeSymbol) =>
-          s"${typeName(tpt.tpe.typeSymbol)}_new(${emitArgs(args, ctor.symbol)})"
+          s"${newName(tpt.tpe.typeSymbol, ctor.symbol)}(${emitArgs(args, ctor.symbol)})"
         case Apply(TypeApply(ctor @ Select(New(tpt), _), _), args) if isUserClassSym(tpt.tpe.typeSymbol) =>
-          s"${typeName(tpt.tpe.typeSymbol)}_new(${emitArgs(args, ctor.symbol)})"
+          s"${newName(tpt.tpe.typeSymbol, ctor.symbol)}(${emitArgs(args, ctor.symbol)})"
         // super.m(...) — a user base resolves statically to the implementation
         // TASTy names; into a @native base (State.initState etc.) it is a no-op.
         // Its arguments are emitted against the super method's parameters, so a by-name value forwarded to a
@@ -3123,7 +5037,7 @@ class RokuEmitter(
         // a constructor with several argument clauses: one `_new` with all of them
         case Apply(inner @ Apply(_, _), more) if newChain(inner).isDefined =>
           val (cls, ctor, first) = newChain(inner).get
-          s"${typeName(cls)}_new(${emitArgs(first ++ more, ctor)})"
+          s"${newName(cls, ctor)}(${emitArgs(first ++ more, ctor)})"
         // `task.start` (a Task's fiber; `.start()` syncs on it, so it is fire-and-forget)
         case Select(q, "start") if isTaskTerm(q) => s"RapidTask_start(${emitTerm(q)})"
         // `"…".r` (StringOps.r): the platform's regex
@@ -3450,6 +5364,12 @@ class RokuEmitter(
 
     // (testExpr, bindingStatements) for matching `subj` against pattern `p`.
     def patternTest(p: Tree, subj: String): (String, List[String]) = p match {
+      // `case r(a, b)` for a Regex: its owner's name is no case class's, whose tag nothing would have
+      case Unapply(fun, _, subs) if stripTypeApply(fun).symbol.exists && stripTypeApply(fun).symbol.name == "unapplySeq" &&
+          isRegexTpe(ownerFqn(stripTypeApply(fun).symbol)) => regexPattern(stripTypeApply(fun), subs, subj)
+      case _ => libraryPattern(p, subj).getOrElse(patternTestOf(p, subj))
+    }
+    def patternTestOf(p: Tree, subj: String): (String, List[String]) = p match {
       case Wildcard()        => ("true", Nil)
       case Ident("_")        => ("true", Nil)
       case Bind(name, inner) =>
@@ -3581,7 +5501,8 @@ class RokuEmitter(
         emitTerm(bl.expr)
       }
 
-    def emitInto(t: Term, sk: String): String = t match {
+    def emitInto(t: Term, sk: String): String = emitGuarded(t, emitAnyInto(t, sk))(gap => withStatement(sinkLine(sk, gap)))
+    def emitAnyInto(t: Term, sk: String): String = t match {
       case Inlined(Some(call), _, _) if rwGenType(call).isDefined => withStatement(sinkLine(sk, emitRw(t)(site => rwDerive(rwGenType(call).get, site, Nil))))
       case Inlined(_, bindings, expansion) if bindings.nonEmpty =>
         (bindings.map(emitStat) :+ emitInto(expansion, sk)).filter(_.trim.nonEmpty).mkString("\n")
@@ -3591,7 +5512,9 @@ class RokuEmitter(
     def emitIntoU(t: Term, sk: String): String = t match {
       case Block(List(cd: ClassDef), e) if isLocalClassInstantiation(cd, e) =>
         withStatement(sinkLine(sk, emitAnonInstance(cd, e)))
+      case b: Block if partialLiteral(b).isDefined => withStatement(sinkLine(sk, emitTerm(b)))
       case Block(List(dd: DefDef), _: Closure) => withStatement(sinkLine(sk, emitClosure(dd)))
+      case _ if whenAsIf(t).isDefined => emitIntoU(whenAsIf(t).get, sk)
       case Block(Nil, e) => emitInto(e, sk)
       // Single-threaded target: `synchronized { body }` in statement or return
       // position IS the body — no thunk to allocate and force. (In expression
@@ -3978,7 +5901,8 @@ class RokuEmitter(
       val base = modulePrefix(cd.symbol)
       cd.body.foreach {
         case dd @ DefDef(name, pcs, _, Some(rhs))
-            if userMember(dd.symbol) && name != "<init>" && !name.endsWith("_=") && keepMember(dd.symbol) =>
+            // (a setter the program writes, `def open_=(v: Boolean)`, is one of them; what a var's own is made of is not)
+            if userMember(dd.symbol) && name != "<init>" && !dd.symbol.flags.is(Flags.FieldAccessor) && keepMember(dd.symbol) =>
           val ps = termParams(pcs)
           out.append(s"function ${base}_${memberName(dd.symbol, name)}(${packParams(ps).map(p => s"$p as dynamic").mkString(", ")}) as dynamic\n")
           out.append(unpackParams(ps))
@@ -4035,7 +5959,8 @@ class RokuEmitter(
       cd.body.foreach {
         case vd: ValDef if userMember(vd.symbol) && vd.symbol.flags.is(Flags.ParamAccessor) =>
           out.append(s"  self.${brSafe(vd.name)} = ${brLocal(vd.name)}\n")
-        case vd @ ValDef(name, _, Some(rhs)) if userMember(vd.symbol) =>
+        // (an object in the class is the object's own functions, and nothing of the instance)
+        case vd @ ValDef(name, _, Some(rhs)) if userMember(vd.symbol) && !vd.symbol.flags.is(Flags.Module) =>
           out.append(emitInto(rhs, s"self.${brSafe(name)}")).append("\n")
         // A constructor STATEMENT (`register(this)` in a class body) runs at
         // construction; it used to be silently dropped.
@@ -4132,6 +6057,7 @@ class RokuEmitter(
       currentClass = sym
       val ctorParams = termParams(cd.constructor.paramss)
       val isTrait = sym.flags.is(Flags.Trait)
+      var newAt = -1   // where the primary constructor's `C_new` begins
       val extraParams = anonCaptures.get(sym).map(cs => "__outer" :: cs.map(c => "__fv_" + brSafe(c.name))).getOrElse(Nil)
 
       // member implementations
@@ -4253,6 +6179,7 @@ class RokuEmitter(
       }
       // constructor: allocate, captures, runtime-parent slots, vtable, init
       else if (!isTrait && !sym.flags.is(Flags.Abstract)) {
+        newAt = sb.length
         sb.append(s"function ${cn}_new(${(extraParams ++ packParams(ctorParams)).map(p => s"$p as dynamic").mkString(", ")}) as object\n")
         sb.append("  self = {}\n")
         sb.append(s"  self._cls = ${brStr(clsTag(sym))}\n")
@@ -4302,6 +6229,8 @@ class RokuEmitter(
         sb.append(s"  ga[$key] = vt\n")
         sb.append("  return vt\nend function\n\n")
       }
+      if (newAt >= 0 && secondaryCtors(sym).nonEmpty)
+        sb.append(newsBeside(sym, sb.substring(newAt, sb.indexOf("\n\n", newAt) + 2), extraParams))
       currentClass = savedClass
     }
 
@@ -4443,9 +6372,9 @@ class RokuEmitter(
     /** A collection read as a function (see scanCollectionsAsFunctions): a Map as its value at a key, a Set as whether it
       * holds a value, a sequence as its element at an index. */
     def collectionAsFunction(t: Term): String =
-      if (isMapTpe(t.tpe)) s"_mapAsFn(${emitTermU(t)})"
-      else if (isSetTpe(t.tpe)) s"_setAsFn(${emitTermU(t)})"
-      else s"_seqAsFn(${emitTermU(t)})"
+      if (isMapTpe(t.tpe) || isChangingMap(t.tpe)) s"_mapAsFn(${emitRead(t)})"
+      else if (isSetTpe(t.tpe)) s"_setAsFn(${emitRead(t)})"
+      else s"_seqAsFn(${emitRead(t)})"
 
     /** Marks each enum whose ordinal the program reads (`shape.ordinal`), so its class cases carry theirs as a field
       * (`ordinalField`); read of a value of no one enum (an `Enum`, a type parameter), every enum's do. */
@@ -4589,16 +6518,20 @@ class RokuEmitter(
       cd.body.foreach { case dd: DefDef => userMethodSyms += dd.symbol; case _ => () }
     locally {
       val all = userTypeDefs.keys.toList
+      // every class another class of the program is one of, its ancestors asked for once each: asked of every class for
+      // each type, a program of ten thousand classes took minutes here
+      val extendedOnes = mutable.HashSet[Symbol]()
+      for (o <- allClassDefs.keys) (try o.typeRef.baseClasses catch case _: Throwable => Nil).foreach(b => if (b != o) extendedOnes += b)
       for (sy <- all) {
         val bases    = sy.typeRef.baseClasses.filter(b => b != sy && userTypeDefs.contains(b))
         // extended by any class at all — an anonymous `new C { … }` inside a method counts (spice's
         // DurableSocketClient subclasses DurableSocket that way)
-        val extended = allClassDefs.keys.exists(o => o != sy && (try o.typeRef.baseClasses.contains(sy) catch case _: Throwable => false))
+        val extended = extendedOnes(sy)
         val caseWithMethods = sy.flags.is(Flags.Case) &&
           userTypeDefs(sy).body.exists { case dd: DefDef => emittableMethod(dd) && !dd.name.contains("$default$"); case _ => false }
         // A `lazy val` needs the object model's lazy getter; the flat class path would evaluate it eagerly.
         val hasLazy = userTypeDefs(sy).body.exists { case vd: ValDef => vd.symbol.flags.is(Flags.Lazy) && !vd.symbol.flags.is(Flags.Module); case _ => false }
-        if (sy.flags.is(Flags.Trait) || bases.nonEmpty || extended || caseWithMethods || hasLazy || modelModules.contains(sy))
+        if (sy.flags.is(Flags.Trait) || bases.nonEmpty || extended || caseWithMethods || hasLazy || modelModules.contains(sy) || secondaryCtors(sy).nonEmpty)
           objectModelTypes += sy
       }
     }
@@ -4617,31 +6550,64 @@ class RokuEmitter(
     // fields (they are initialised with it), so their initialisers are walked too.
     locally {
       val runtimeNames = Set("toString", "equals", "hashCode", "apply", "initialValue", "compare", "compareTo")
+      // an `iterator` the program gives a collection of its own (`new Iterable[A] { def iterator = … }`), which only the
+      // runtime calls (`_iterOf`)
+      def isOwnIterator(m: Symbol): Boolean =
+        m.name == "iterator" && (try m.allOverriddenSymbols.exists(o => isBuiltin(o.owner)) catch case _: Throwable => false)
       def arity(s: Symbol): Int = try s.paramSymss.flatten.count(_.isTerm) catch case _: Throwable => 0
       val queue = mutable.Queue[Tree]()
       val virtualKeys = mutable.Set[(String, Int)]()
       val pending = mutable.Map[Symbol, mutable.ListBuffer[Symbol]]()   // reached before their class was live
+      // each class's members by their symbols, gathered the first time one of the class's is asked for: its body was read
+      // through for every member reached
+      val memberTrees = mutable.HashMap[Symbol, mutable.HashMap[Symbol, Tree]]()
       def memberTree(m: Symbol): Option[Tree] =
-        allClassDefs.get(m.owner).flatMap(_.body.collectFirst {
-          case dd: DefDef if dd.symbol == m => dd
-          case vd: ValDef if vd.symbol == m => vd
-        })
+        allClassDefs.get(m.owner).flatMap { cd =>
+          memberTrees.getOrElseUpdate(m.owner, {
+            val trees = mutable.HashMap[Symbol, Tree]()
+            cd.body.foreach {
+              case dd: DefDef => trees.getOrElseUpdate(dd.symbol, dd)
+              case vd: ValDef => trees.getOrElseUpdate(vd.symbol, vd)
+              case _ => ()
+            }
+            trees
+          }).get(m)
+        }
       // a case class's own companion `apply`, which only a call by name runs (Scala 3's companion is no function): kept
       // as any apply is, it would make the class live wherever its companion is named, a pattern's `unapply` alone
       def caseApply(c: Symbol, dd: DefDef): Boolean =
         dd.name == "apply" && dd.symbol.flags.is(Flags.Synthetic) && c.flags.is(Flags.Module) &&
           (try c.companionClass.flags.is(Flags.Case) catch case _: Throwable => false)
+      // the methods of each name and number of parameters, by the class each is in and in the order it has them: every
+      // live class's body was read through for each new name
+      lazy val methodsNamed: mutable.HashMap[(String, Int), mutable.LinkedHashMap[Symbol, mutable.ListBuffer[DefDef]]] = {
+        val named = mutable.HashMap[(String, Int), mutable.LinkedHashMap[Symbol, mutable.ListBuffer[DefDef]]]()
+        for ((c, cd) <- allClassDefs) cd.body.foreach {
+          case dd: DefDef if !caseApply(c, dd) =>
+            named.getOrElseUpdate((dd.name, arity(dd.symbol)), mutable.LinkedHashMap()).getOrElseUpdate(c, mutable.ListBuffer()) += dd
+          case _ => ()
+        }
+        named
+      }
+      /** The methods named `key` of the classes live now, the classes in the order `reachableClasses` gives them, which is
+        * the order what they reach is walked in (and a codec's gap listed): only where two or more have one does the
+        * order need asking for. */
+      def liveMethods(key: (String, Int)): List[DefDef] = methodsNamed.get(key) match {
+        case None => Nil
+        case Some(of) =>
+          val live = of.keysIterator.filter(reachableClasses.contains).toList
+          val ordered = if (live.sizeIs < 2) live else {
+            val these = mutable.HashSet.from(live)
+            reachableClasses.iterator.filter(these.contains).toList
+          }
+          ordered.flatMap(of(_))
+      }
       def activate(m: Symbol): Unit = {
         memberTree(m).foreach(queue += _)
         if (m.isDefDef) {
           val key = (m.name, arity(m))
           if (virtualKeys.add(key))
-            for (c <- reachableClasses.toList; cd <- allClassDefs.get(c))
-              cd.body.foreach {
-                case dd: DefDef if caseApply(c, dd) => ()
-                case dd: DefDef if dd.symbol != m && dd.name == key._1 && arity(dd.symbol) == key._2 => markMember(dd.symbol)
-                case _ => ()
-              }
+            liveMethods(key).foreach(dd => if (dd.symbol != m) markMember(dd.symbol))
         }
       }
       def markMember(m: Symbol): Unit =
@@ -4656,6 +6622,8 @@ class RokuEmitter(
           val cd = allClassDefs(c)
           (try c.typeRef.baseClasses catch case _: Throwable => Nil).foreach(b => if (b != c) markClass(b))
           queue += cd.constructor
+          // its other constructors, which are written with it, and what they call
+          cd.body.foreach { case dd: DefDef if dd.name == "<init>" => queue += dd; case _ => () }
           cd.parents.foreach(queue += _)
           cd.body.foreach {
             case vd: ValDef if vd.symbol.flags.is(Flags.Module) => ()   // a nested object: live only when named
@@ -4666,7 +6634,7 @@ class RokuEmitter(
           }
           cd.body.foreach {
             case dd: DefDef if caseApply(c, dd) => ()
-            case dd: DefDef if runtimeNames(dd.name) || virtualKeys((dd.name, arity(dd.symbol))) => markMember(dd.symbol)
+            case dd: DefDef if runtimeNames(dd.name) || isOwnIterator(dd.symbol) || virtualKeys((dd.name, arity(dd.symbol))) => markMember(dd.symbol)
             case _ => ()
           }
           pending.remove(c).foreach(_.foreach(activate))
@@ -4785,7 +6753,8 @@ class RokuEmitter(
     val program = RokuEmitter.wrap(RokuEmitter.compact(injectGa(appCode), runtimeFnNames))
     // two functions of one name are a compile error on the device, whose refused install takes the channel there, and its
     // sign-in, with it: a gap like any other, which a strict emit fails on
-    val runtime = runtimeBrs + "\n" + shimsBrs + enumShimsBrs + collectionShimsBrs + codecShimsBrs + bytesShimsBrs
+    val runtime = runtimeBrs + "\n" + shimsBrs + enumShimsBrs + collectionShimsBrs + libraryShimsBrs + codecShimsBrs + bytesShimsBrs + textShimsBrs +
+      RokuMutableCollections.brs
     todos ++= RokuEmitter.doubled(List(sceneBrs, program, runtime)).map(names => "unsupported: functions of one name on a " +
       "Roku, which tells no upper case from lower: " + names.mkString(", ") + " (give one of the two a name of its own)")
     val parts = RokuEmitter.split(appBrsHeader + program, RokuEmitter.partBytes)
@@ -5088,7 +7057,8 @@ class RokuEmitter(
     * Scala local takes. */
   private lazy val runtimeFnNames: Set[String] =
     "(?im)^\\s*(?:function|sub)\\s+([A-Za-z_][A-Za-z0-9_]*)".r
-      .findAllMatchIn(runtimeBrs + "\n" + shimsBrs + enumShimsBrs + collectionShimsBrs + codecShimsBrs).map(_.group(1).toLowerCase).toSet
+      .findAllMatchIn(runtimeBrs + "\n" + shimsBrs + enumShimsBrs + collectionShimsBrs + libraryShimsBrs + codecShimsBrs +
+        RokuMutableCollections.brs).map(_.group(1).toLowerCase).toSet
 
   /** The core of the Scala runtime: string conversion, collection, String,
    *  Option and Try/Either operations, closure invocation (`RtInvoke`) and the
@@ -7263,16 +9233,6 @@ class RokuEmitter(
       |    end for
       |    return xs
       |end function
-      |' Iterator.iterate(z)(f).takeWhile(p), gathered
-      |function _iterateWhile(z as dynamic, f as dynamic, p as dynamic) as object
-      |    xs = []
-      |    x = z
-      |    while RtInvoke(p, [x])
-      |        xs.Push(x)
-      |        x = RtInvoke(f, [x])
-      |    end while
-      |    return xs
-      |end function
       |' Try(body): a Success of what the body answered, or a Failure of what it threw
       |function _tryApply(thunk as dynamic) as object
       |    r = invalid
@@ -7414,24 +9374,19 @@ class RokuEmitter(
       |    for each cb in callbacks
       |        RtInvoke(cb, [v])
       |    end for
+      |    _promiseTell(p)
       |    return p
       |end function
       |function _futureOnSuccess(f as object, cb as dynamic) as dynamic
       |    if f.done
-      |        RtInvoke(cb, [f.value])
+      |        if not f.DoesExist("error") then RtInvoke(cb, [f.value])
       |    else
       |        f.callbacks.push(cb)
       |    end if
       |    return invalid
       |end function
       |function _futureMap(f as object, fn as dynamic) as object
-      |    r = Promise_new()
-      |    _futureOnSuccess(f, { fn: _rtFutureMapStep, r: r, f: fn })
-      |    return r
-      |end function
-      |function _rtFutureMapStep(env as object, args as object) as dynamic
-      |    _promiseSuccess(env.r, RtInvoke(env.f, [args[0]]))
-      |    return invalid
+      |    return _futureThen(f, fn, "map")
       |end function
       |
       |' ── helpers referenced by the emitter's stdlib and pattern lowering ────────
@@ -7994,18 +9949,20 @@ class RokuEmitter(
       |    r[i] = x
       |    return r
       |end function
-      |' xs.collect(pf) (and collectFirst) where pf is a value: an element it does not take throws its MatchError, which
-      |' leaves it out. Cases written in place go to _collectCases instead
+      |' xs.collect(pf) (and collectFirst) where pf is a value: an element it says it does not take is left out, and one of
+      |' a function that cannot say throws its MatchError, which leaves it out too. Cases written in place go to _collectCases
       |function _collect(xs as dynamic, pf as dynamic, first as boolean) as dynamic
       |    r = []
       |    for each x in _rtItems(xs)
       |        taken = false
-      |        try
-      |            v = RtInvoke(pf, [x])
-      |            taken = true
-      |        catch e
-      |            if e._cls <> "MatchError" then RtThrow(e)
-      |        end try
+      |        if _pfDefined(pf, x)
+      |            try
+      |                v = RtInvoke(pf, [x])
+      |                taken = true
+      |            catch e
+      |                if e._cls <> "MatchError" then RtThrow(e)
+      |            end try
+      |        end if
       |        if taken
       |            if first then return v
       |            r.push(v)
@@ -8034,6 +9991,867 @@ class RokuEmitter(
       |end function
       |""".stripMargin
 
+  /** More of Scala's library than the runtime began with: what the emitter's `libraryCall`, `libraryRead` and
+    * `libraryPattern` write (swift/runtime/CollectionsRuntime.swift is its twin on Apple). */
+  private val libraryShimsBrs: String =
+    """
+      |' ── more of Scala's library (the emitter's libraryCall, libraryRead and libraryPattern) ──────────────────────
+      |
+      |' Option.when(c)(x), and with `wanted` false Option.unless: x (a thunk) worked out only where it is wanted
+      |function _when(c as dynamic, x as dynamic, wanted as boolean) as dynamic
+      |    if c = wanted then return RtForce(x)
+      |    return invalid
+      |end function
+      |function _optToRight(o as dynamic, left_ as dynamic) as object
+      |    if o = invalid then return RtLeft(RtForce(left_))
+      |    return RtRight(o)
+      |end function
+      |function _optToLeft(o as dynamic, right_ as dynamic) as object
+      |    if o = invalid then return RtRight(RtForce(right_))
+      |    return RtLeft(o)
+      |end function
+      |function _optZip(a as dynamic, b as dynamic) as dynamic
+      |    if a = invalid or b = invalid then return invalid
+      |    return Tuple2(a, b)
+      |end function
+      |
+      |' Distinct values and where each is, found by its text (_mapIndexKey) and then by `==`
+      |function _keysNew() as object
+      |    index = {}
+      |    index.SetModeCaseSensitive()
+      |    return { index: index, all: [] }
+      |end function
+      |function _keyPlace(keys as object, k as dynamic) as integer
+      |    at = keys.index[_mapIndexKey(k)]
+      |    if at <> invalid
+      |        for each i in at
+      |            if _eq(keys.all[i], k) then return i
+      |        end for
+      |    end if
+      |    return -1
+      |end function
+      |' (its place, made where it has none: it is new where the place is the last and `all` has grown)
+      |function _keyAdd(keys as object, k as dynamic) as integer
+      |    at = _keyPlace(keys, k)
+      |    if at >= 0 then return at
+      |    ik = _mapIndexKey(k)
+      |    if keys.index[ik] = invalid then keys.index[ik] = []
+      |    keys.index[ik].push(keys.all.count())
+      |    keys.all.push(k)
+      |    return keys.all.count() - 1
+      |end function
+      |function _groupsOf(xs as dynamic, key as dynamic, value as dynamic) as object
+      |    keys = _keysNew()
+      |    groups = []
+      |    for each x in _rtItems(xs)
+      |        at = _keyAdd(keys, RtInvoke(key, [x]))
+      |        if at = groups.count() then groups.push([])
+      |        if value = invalid then groups[at].push(x) else groups[at].push(RtInvoke(value, [x]))
+      |    end for
+      |    return { ks: keys.all, groups: groups }
+      |end function
+      |function _mapOfKeys(keys as object, values as object) as object
+      |    pairs = []
+      |    for i = 0 to keys.count() - 1
+      |        pairs.push(Tuple2(keys[i], values[i]))
+      |    end for
+      |    return _mapFromPairs(pairs)
+      |end function
+      |function _groupBy(xs as dynamic, key as dynamic) as object
+      |    g = _groupsOf(xs, key, invalid)
+      |    return _mapOfKeys(g.ks, g.groups)
+      |end function
+      |function _groupMap(xs as dynamic, key as dynamic, value as dynamic) as object
+      |    g = _groupsOf(xs, key, value)
+      |    return _mapOfKeys(g.ks, g.groups)
+      |end function
+      |function _groupMapReduce(xs as dynamic, key as dynamic, value as dynamic, op as dynamic) as object
+      |    g = _groupsOf(xs, key, value)
+      |    r = []
+      |    for each group in g.groups
+      |        r.push(_reduce(group, op))
+      |    end for
+      |    return _mapOfKeys(g.ks, r)
+      |end function
+      |function _distinctBy(xs as dynamic, key as dynamic) as object
+      |    keys = _keysNew()
+      |    r = []
+      |    for each x in _rtItems(xs)
+      |        if _keyAdd(keys, RtInvoke(key, [x])) = r.count() then r.push(x)
+      |    end for
+      |    return r
+      |end function
+      |
+      |function _sizeOf(xs as dynamic) as integer
+      |    if _rtKind(xs) = "aa" then return _mapSize(xs)
+      |    return _rtItems(xs).count()
+      |end function
+      |' Whether xs is a sequence of n elements, or of n and any more after them
+      |function _isSeqOf(xs as dynamic, n as integer, more as boolean) as boolean
+      |    if type(xs) <> "roArray" then return false
+      |    if more then return xs.count() >= n
+      |    return xs.count() = n
+      |end function
+      |function _never() as boolean
+      |    return false
+      |end function
+      |function _takeRight(xs as dynamic, n as integer) as object
+      |    items = _rtItems(xs)
+      |    return _drop(items, _iif(n < 0, items.count(), items.count() - n))
+      |end function
+      |function _splitAt(xs as dynamic, n as integer) as object
+      |    items = _rtItems(xs)
+      |    return Tuple2(_take(items, n), _drop(items, n))
+      |end function
+      |function _span(xs as dynamic, cl as dynamic) as object
+      |    items = _rtItems(xs)
+      |    n = 0
+      |    while n < items.count()
+      |        if not RtInvoke(cl, [items[n]]) then exit while
+      |        n = n + 1
+      |    end while
+      |    return _splitAt(items, n)
+      |end function
+      |function _grouped(xs as dynamic, n as integer) as object
+      |    return _sliding(xs, n, n)
+      |end function
+      |' The windows of `size` elements, `by` apart, the last shorter where fewer are left
+      |function _sliding(xs as dynamic, size as integer, by as integer) as object
+      |    if size < 1 or by < 1
+      |        RtThrow({ _cls: "IllegalArgumentException", message: "requirement failed: size=" + _str(size) + " and step=" + _str(by) + ", but both must be positive" })
+      |    end if
+      |    items = _rtItems(xs)
+      |    windows = []
+      |    at = 0
+      |    while at < items.count()
+      |        windows.push(_slice(items, at, at + size))
+      |        if at + size >= items.count() then exit while
+      |        at = at + by
+      |    end while
+      |    return windows
+      |end function
+      |' xs.diff(ys) (xs without as many of each value as ys has) and, `shared`, xs.intersect(ys)
+      |function _seqLess(xs as dynamic, ys as dynamic, shared as boolean) as object
+      |    keys = _keysNew()
+      |    left_ = []
+      |    for each y in _rtItems(ys)
+      |        at = _keyAdd(keys, y)
+      |        if at = left_.count() then left_.push(1) else left_[at] = left_[at] + 1
+      |    end for
+      |    r = []
+      |    for each x in _rtItems(xs)
+      |        at = _keyPlace(keys, x)
+      |        has = false
+      |        if at >= 0
+      |            if left_[at] > 0 then has = true
+      |        end if
+      |        if has then left_[at] = left_[at] - 1
+      |        if has = shared then r.push(x)
+      |    end for
+      |    return r
+      |end function
+      |function _seqDiff(xs as dynamic, ys as dynamic) as object
+      |    return _seqLess(xs, ys, false)
+      |end function
+      |function _seqIntersect(xs as dynamic, ys as dynamic) as object
+      |    return _seqLess(xs, ys, true)
+      |end function
+      |function _scanLeft(xs as dynamic, z as dynamic, cl as dynamic) as object
+      |    acc = z
+      |    r = [acc]
+      |    for each x in _rtItems(xs)
+      |        acc = RtInvoke(cl, [acc, x])
+      |        r.push(acc)
+      |    end for
+      |    return r
+      |end function
+      |function _foldRight(xs as dynamic, z as dynamic, cl as dynamic) as dynamic
+      |    items = _rtItems(xs)
+      |    acc = z
+      |    for i = items.count() - 1 to 0 step -1
+      |        acc = RtInvoke(cl, [items[i], acc])
+      |    end for
+      |    return acc
+      |end function
+      |function _reduceRight(xs as dynamic, cl as dynamic) as dynamic
+      |    items = _rtItems(xs)
+      |    if items.count() = 0 then RtThrow({ _cls: "UnsupportedOperationException", message: "empty.reduceRight" })
+      |    return _foldRight(_dropRight(items, 1), items[items.count() - 1], cl)
+      |end function
+      |function _reduceOption(xs as dynamic, cl as dynamic) as dynamic
+      |    items = _rtItems(xs)
+      |    if items.count() = 0 then return invalid
+      |    return _reduce(items, cl)
+      |end function
+      |function _zipAll(xs as dynamic, ys as dynamic, x as dynamic, y as dynamic) as object
+      |    a = _rtItems(xs)
+      |    b = _rtItems(ys)
+      |    n = a.count()
+      |    if b.count() > n then n = b.count()
+      |    r = []
+      |    for i = 0 to n - 1
+      |        p = x
+      |        q = y
+      |        if i < a.count() then p = a[i]
+      |        if i < b.count() then q = b[i]
+      |        r.push(Tuple2(p, q))
+      |    end for
+      |    return r
+      |end function
+      |function _unzip(xs as dynamic) as object
+      |    a = []
+      |    b = []
+      |    for each t in _rtItems(xs)
+      |        a.push(t._1)
+      |        b.push(t._2)
+      |    end for
+      |    return Tuple2(a, b)
+      |end function
+      |function _transpose(xs as dynamic) as object
+      |    rows = _rtItems(xs)
+      |    r = []
+      |    if rows.count() = 0 then return r
+      |    n = rows[0].count()
+      |    for each row in rows
+      |        if row.count() <> n then RtThrow({ _cls: "IllegalArgumentException", message: "transpose requires all collections have the same size" })
+      |    end for
+      |    for i = 0 to n - 1
+      |        column = []
+      |        for each row in rows
+      |            column.push(row[i])
+      |        end for
+      |        r.push(column)
+      |    end for
+      |    return r
+      |end function
+      |function _padTo(xs as dynamic, n as integer, x as dynamic) as object
+      |    r = []
+      |    r.Append(_rtItems(xs))
+      |    while r.count() < n
+      |        r.push(x)
+      |    end while
+      |    return r
+      |end function
+      |function _sameFrom(a as object, at as integer, b as object) as boolean
+      |    if at < 0 or at + b.count() > a.count() then return false
+      |    for i = 0 to b.count() - 1
+      |        if not _eq(a[at + i], b[i]) then return false
+      |    end for
+      |    return true
+      |end function
+      |function _indexOfSlice(xs as dynamic, ys as dynamic) as integer
+      |    a = _rtItems(xs)
+      |    b = _rtItems(ys)
+      |    for at = 0 to a.count() - b.count()
+      |        if _sameFrom(a, at, b) then return at
+      |    end for
+      |    return -1
+      |end function
+      |function _seqStartsWith(xs as dynamic, ys as dynamic, from as integer) as boolean
+      |    return _sameFrom(_rtItems(xs), from, _rtItems(ys))
+      |end function
+      |function _seqEndsWith(xs as dynamic, ys as dynamic) as boolean
+      |    a = _rtItems(xs)
+      |    b = _rtItems(ys)
+      |    return _sameFrom(a, a.count() - b.count(), b)
+      |end function
+      |function _sameElements(xs as dynamic, ys as dynamic) as boolean
+      |    a = _rtItems(xs)
+      |    b = _rtItems(ys)
+      |    return a.count() = b.count() and _sameFrom(a, 0, b)
+      |end function
+      |function _corresponds(xs as dynamic, ys as dynamic, cl as dynamic) as boolean
+      |    a = _rtItems(xs)
+      |    b = _rtItems(ys)
+      |    if a.count() <> b.count() then return false
+      |    for i = 0 to a.count() - 1
+      |        if not RtInvoke(cl, [a[i], b[i]]) then return false
+      |    end for
+      |    return true
+      |end function
+      |function _mkStringIn(xs as dynamic, start as dynamic, sep as dynamic, ending as dynamic) as string
+      |    return _str(start) + _mkString(_rtItems(xs), sep) + _str(ending)
+      |end function
+      |function _product(xs as dynamic) as dynamic
+      |    r = 1
+      |    for each x in _rtItems(xs)
+      |        r = r * x
+      |    end for
+      |    return r
+      |end function
+      |function _tapEach(xs as dynamic, cl as dynamic) as dynamic
+      |    for each x in _rtItems(xs)
+      |        RtInvoke(cl, [x])
+      |    end for
+      |    return xs
+      |end function
+      |function _isDefinedAt(xs as dynamic, i as integer) as boolean
+      |    return i >= 0 and i < _rtItems(xs).count()
+      |end function
+      |function _tails(xs as dynamic) as object
+      |    items = _rtItems(xs)
+      |    r = []
+      |    for i = 0 to items.count()
+      |        r.push(_drop(items, i))
+      |    end for
+      |    return r
+      |end function
+      |function _inits(xs as dynamic) as object
+      |    items = _rtItems(xs)
+      |    r = []
+      |    for i = 0 to items.count()
+      |        r.push(_dropRight(items, i))
+      |    end for
+      |    return r
+      |end function
+      |' Array.ofDim(n), and where `columns` is not below nothing Array.ofDim(n, columns): rows of their own
+      |function _arrDim(n as integer, columns as integer, zero as dynamic) as object
+      |    r = []
+      |    for i = 1 to n
+      |        if columns < 0 then r.push(zero) else r.push(_arrNew(columns, zero))
+      |    end for
+      |    return r
+      |end function
+      |' LazyList.from(n), each number put through `steps`, as far as what is asked of it goes: `find` an element,
+      |' `takeWhile` a test holds, `take` so many
+      |function _lazyFrom(from as integer, steps as object, asked as dynamic, how as string) as dynamic
+      |    n = from
+      |    r = []
+      |    while true
+      |        if how = "take"
+      |            if r.count() >= asked then return r
+      |        end if
+      |        x = n
+      |        for each f in steps
+      |            x = RtInvoke(f, [x])
+      |        end for
+      |        n = n + 1
+      |        if how = "find"
+      |            if RtInvoke(asked, [x]) then return x
+      |        else
+      |            if how = "takeWhile"
+      |                if not RtInvoke(asked, [x]) then return r
+      |            end if
+      |            r.push(x)
+      |        end if
+      |    end while
+      |    return r
+      |end function
+      |
+      |' Two Sets hold the same values, in whatever order each came by them
+      |function _setEq(a as dynamic, b as dynamic) as boolean
+      |    x = _rtItems(a)
+      |    y = _rtItems(b)
+      |    if x.count() <> y.count() then return false
+      |    return _subsetOf(x, y)
+      |end function
+      |function _subsetOf(a as dynamic, b as dynamic) as boolean
+      |    asked = _rtKind(b) = "aa"   ' (a Set handed over as the function it is, `holds`)
+      |    for each x in _rtItems(a)
+      |        if asked
+      |            if not RtInvoke(b, [x]) then return false
+      |        else
+      |            if not _setHas(b, x) then return false
+      |        end if
+      |    end for
+      |    return true
+      |end function
+      |
+      |function _mapMapValues(a as dynamic, cl as dynamic) as object
+      |    pairs = []
+      |    for each t in _mapToList(a)
+      |        pairs.push(Tuple2(t._1, RtInvoke(cl, [t._2])))
+      |    end for
+      |    return _mapFromPairs(pairs)
+      |end function
+      |function _mapTransform(a as dynamic, cl as dynamic) as object
+      |    pairs = []
+      |    for each t in _mapToList(a)
+      |        pairs.push(Tuple2(t._1, RtInvoke(cl, [t._1, t._2])))
+      |    end for
+      |    return _mapFromPairs(pairs)
+      |end function
+      |function _mapFilterKeys(a as dynamic, cl as dynamic) as object
+      |    pairs = []
+      |    for each t in _mapToList(a)
+      |        if RtInvoke(cl, [t._1]) then pairs.push(t)
+      |    end for
+      |    return _mapFromPairs(pairs)
+      |end function
+      |function _mapGroupBy(a as dynamic, key as dynamic) as object
+      |    g = _groupsOf(_mapToList(a), key, invalid)
+      |    r = []
+      |    for each pairs in g.groups
+      |        r.push(_mapFromPairs(pairs))
+      |    end for
+      |    return _mapOfKeys(g.ks, r)
+      |end function
+      |function _mapsOfPairs(parts as object) as object
+      |    return Tuple2(_mapFromPairs(parts._1), _mapFromPairs(parts._2))
+      |end function
+      |
+      |' ── orderings: a natural one is invalid, another a closure from two values to a number below, at or above 0 ──
+      |function _ordNatural(a as dynamic, b as dynamic) as integer
+      |    kind = _rtKind(a)
+      |    if kind = "b"
+      |        if a = b then return 0
+      |        if a then return 1
+      |        return -1
+      |    end if
+      |    if kind <> "aa" then return _cmpNum(a, b)
+      |    ' a value Ordered by its own `compare`, or a tuple
+      |    compare = _rtSlot(a, "compare")
+      |    if compare <> invalid then return compare(a, b)
+      |    i = 1
+      |    while a.DoesExist("_" + i.ToStr())
+      |        k = "_" + i.ToStr()
+      |        c = _ordNatural(a[k], b[k])
+      |        if c <> 0 then return c
+      |        i = i + 1
+      |    end while
+      |    return 0
+      |end function
+      |function _ordWith(ord as dynamic, a as dynamic, b as dynamic) as integer
+      |    if ord = invalid then return _ordNatural(a, b)
+      |    if ord.fn <> invalid then return RtInvoke(ord, [a, b])
+      |    ' an Ordering the program wrote as an object
+      |    compare = _rtSlot(ord, "compare")
+      |    return compare(ord, a, b)
+      |end function
+      |function _ordBy(key as dynamic, ord as dynamic) as object
+      |    return { fn: _ordByStep, key: key, ord: ord }
+      |end function
+      |function _ordByStep(env as object, args as object) as dynamic
+      |    return _ordWith(env.ord, RtInvoke(env.key, [args[0]]), RtInvoke(env.key, [args[1]]))
+      |end function
+      |function _ordReverse(ord as dynamic) as object
+      |    return { fn: _ordReverseStep, ord: ord }
+      |end function
+      |function _ordReverseStep(env as object, args as object) as dynamic
+      |    return _ordWith(env.ord, args[1], args[0])
+      |end function
+      |function _ordLess(less as dynamic) as object
+      |    return { fn: _ordLessStep, less: less }
+      |end function
+      |function _ordLessStep(env as object, args as object) as dynamic
+      |    if RtInvoke(env.less, [args[0], args[1]]) then return -1
+      |    if RtInvoke(env.less, [args[1], args[0]]) then return 1
+      |    return 0
+      |end function
+      |' None before any value
+      |function _ordOption(ord as dynamic) as object
+      |    return { fn: _ordOptionStep, ord: ord }
+      |end function
+      |function _ordOptionStep(env as object, args as object) as dynamic
+      |    if args[0] = invalid and args[1] = invalid then return 0
+      |    if args[0] = invalid then return -1
+      |    if args[1] = invalid then return 1
+      |    return _ordWith(env.ord, args[0], args[1])
+      |end function
+      |function _ordTuple(ords as object) as object
+      |    return { fn: _ordTupleStep, ords: ords }
+      |end function
+      |function _ordTupleStep(env as object, args as object) as dynamic
+      |    for i = 0 to env.ords.count() - 1
+      |        c = _ordWith(env.ords[i], _tupleAt(args[0], i), _tupleAt(args[1], i))
+      |        if c <> 0 then return c
+      |    end for
+      |    return 0
+      |end function
+      |function _ordThen(ord as dynamic, other as dynamic) as object
+      |    return { fn: _ordThenStep, ord: ord, other: other }
+      |end function
+      |function _ordThenStep(env as object, args as object) as dynamic
+      |    c = _ordWith(env.ord, args[0], args[1])
+      |    if c <> 0 then return c
+      |    return _ordWith(env.other, args[0], args[1])
+      |end function
+      |function _ordPick(ord as dynamic, a as dynamic, b as dynamic, greatest as boolean) as dynamic
+      |    c = _ordWith(ord, a, b)
+      |    if greatest then return _iif(c >= 0, a, b)
+      |    return _iif(c <= 0, a, b)
+      |end function
+      |function _keyedBy(xs as dynamic, key as dynamic) as object
+      |    r = []
+      |    for each x in _rtItems(xs)
+      |        if key = invalid then r.push({ k: x, v: x }) else r.push({ k: RtInvoke(key, [x]), v: x })
+      |    end for
+      |    return r
+      |end function
+      |' xs.sortBy(key)(ord), or with no key xs.sorted(ord): equals stay in their order
+      |function _sortedWith(xs as dynamic, key as dynamic, ord as dynamic) as object
+      |    r = []
+      |    for each e in _keyedBy(xs, key)
+      |        r.push(e)
+      |        i = r.count() - 1
+      |        while i > 0
+      |            if _ordWith(ord, e.k, r[i - 1].k) >= 0 then exit while
+      |            r[i] = r[i - 1]
+      |            i = i - 1
+      |        end while
+      |        r[i] = e
+      |    end for
+      |    vs = []
+      |    for each e in r
+      |        vs.push(e.v)
+      |    end for
+      |    return vs
+      |end function
+      |' The first of the greatest or of the least; invalid of none
+      |function _extremeWith(xs as dynamic, key as dynamic, ord as dynamic, greatest as boolean) as dynamic
+      |    keyed = _keyedBy(xs, key)
+      |    if keyed.count() = 0 then return invalid
+      |    best = keyed[0]
+      |    for i = 1 to keyed.count() - 1
+      |        c = _ordWith(ord, keyed[i].k, best.k)
+      |        if (greatest and c > 0) or (not greatest and c < 0) then best = keyed[i]
+      |    end for
+      |    return best.v
+      |end function
+      |
+      |' ── Either and Try ──
+      |function _eitherCond(c as dynamic, right_ as dynamic, left_ as dynamic) as object
+      |    if c then return RtRight(RtForce(right_))
+      |    return RtLeft(RtForce(left_))
+      |end function
+      |function _leftFlatMap(e as dynamic, cl as dynamic) as dynamic
+      |    if _tryIsRight(e) then return e
+      |    return RtInvoke(cl, [e.value])
+      |end function
+      |function _tryToEither(t as dynamic) as object
+      |    if _tryIsRight(t) then return RtRight(t.value)
+      |    return RtLeft(t.exception)
+      |end function
+      |function _tryGet(t as dynamic) as dynamic
+      |    if not _tryIsRight(t) then RtThrow(t.exception)
+      |    return t.value
+      |end function
+      |function _tryFailed(t as dynamic) as object
+      |    if _tryIsRight(t) then return Failure({ _cls: "UnsupportedOperationException", message: "Success.failed" })
+      |    return Success(t.exception)
+      |end function
+      |function _tryFilter(t as dynamic, cl as dynamic) as dynamic
+      |    if not _tryIsRight(t) then return t
+      |    r = t
+      |    try
+      |        if not RtInvoke(cl, [t.value]) then r = Failure({ _cls: "NoSuchElementException", message: "Predicate does not hold for " + _str(t.value) })
+      |    catch e
+      |        RtFatal(e)
+      |        r = Failure(e)
+      |    end try
+      |    return r
+      |end function
+      |' recover and, where the function answers with a Try of its own, recoverWith
+      |function _tryRecover(t as dynamic, pf as dynamic, tries as boolean) as dynamic
+      |    if _tryIsRight(t) then return t
+      |    r = t
+      |    try
+      |        if _pfDefined(pf, t.exception)
+      |            r = RtInvoke(pf, [t.exception])
+      |            if not tries then r = Success(r)
+      |        end if
+      |    catch e
+      |        RtFatal(e)
+      |        r = Failure(e)
+      |    end try
+      |    return r
+      |end function
+      |
+      |' ── tuples, products, functions ──
+      |function _tupleAt(t as object, i as integer) as dynamic
+      |    return t["_" + (i + 1).ToStr()]
+      |end function
+      |function _tupleSwap(t as object) as object
+      |    return Tuple2(t._2, t._1)
+      |end function
+      |' f.tupled: a function of several values as one of their tuple
+      |function _tupled(f as dynamic) as object
+      |    return { fn: _tupledStep, f: f }
+      |end function
+      |function _tupledStep(env as object, args as object) as dynamic
+      |    return RtInvoke(env.f, _productItems(args[0]))
+      |end function
+      |function _tap(x as dynamic, cl as dynamic) as dynamic
+      |    RtInvoke(cl, [x])
+      |    return x
+      |end function
+      |function _pipe(x as dynamic, cl as dynamic) as dynamic
+      |    return RtInvoke(cl, [x])
+      |end function
+      |function _require(c as dynamic, message as dynamic) as dynamic
+      |    if c then return invalid
+      |    text = "requirement failed"
+      |    if message <> invalid then text = text + ": " + _str(RtForce(message))
+      |    RtThrow({ _cls: "IllegalArgumentException", message: text })
+      |    return invalid
+      |end function
+      |
+      |' ── partial functions: the closure that runs the cases, and beside it (_def) one that says whether one takes a value ──
+      |function _partial(whole as object, takes as dynamic) as object
+      |    whole._def = takes
+      |    return whole
+      |end function
+      |function _pfEmpty() as object
+      |    return { fn: _pfEmptyStep, _def: { fn: _pfNoStep } }
+      |end function
+      |function _pfEmptyStep(_env as object, args as object) as dynamic
+      |    RtThrow(MatchError_new(args[0]))
+      |    return invalid
+      |end function
+      |function _pfNoStep(_env as object, _args as object) as dynamic
+      |    return false
+      |end function
+      |function _pfDefined(pf as object, x as dynamic) as boolean
+      |    if pf._def <> invalid then return RtInvoke(pf._def, [x])
+      |    ' (a collection read as one, _mapAsFn and its kin)
+      |    if pf.DoesExist("m") then return _mapHas(pf["m"], x)
+      |    if pf.DoesExist("xs") then return _isDefinedAt(pf.xs, x)
+      |    return true
+      |end function
+      |function _pfApplyOrElse(pf as object, x as dynamic, other as dynamic) as dynamic
+      |    if _pfDefined(pf, x) then return RtInvoke(pf, [x])
+      |    return RtInvoke(other, [x])
+      |end function
+      |function _pfOrElse(a as object, b as object) as object
+      |    return { fn: _pfOrElseStep, a: a, b: b, _def: { fn: _pfEitherStep, a: a, b: b } }
+      |end function
+      |function _pfOrElseStep(env as object, args as object) as dynamic
+      |    return _pfApplyOrElse(env.a, args[0], env.b)
+      |end function
+      |function _pfEitherStep(env as object, args as object) as dynamic
+      |    if _pfDefined(env.a, args[0]) then return true
+      |    return _pfDefined(env.b, args[0])
+      |end function
+      |function _pfLift(pf as object) as object
+      |    return { fn: _pfLiftStep, pf: pf }
+      |end function
+      |function _pfLiftStep(env as object, args as object) as dynamic
+      |    if _pfDefined(env.pf, args[0]) then return RtInvoke(env.pf, [args[0]])
+      |    return invalid
+      |end function
+      |
+      |' A ClassTag: what `case tag(x)` asks of a value, by its class's tag (`isa`), by what kind of value it is, or, for a
+      |' class the runtime has no more of, whether it is there
+      |function _classTag(name as string, kind as string) as object
+      |    return { _tag: name, _kind: kind }
+      |end function
+      |function _tagHas(tag as dynamic, x as dynamic) as boolean
+      |    if tag = invalid then return true
+      |    if tag._kind = "any" then return true
+      |    if tag._kind = "there" then return x <> invalid
+      |    if tag._kind = "isa" then return RtIsA(x, tag._tag)
+      |    return RtTypeIs(x, tag._kind)
+      |end function
+      |
+      |' fabric's Json: the tests the family was missing
+      |function _json_isBool(j as dynamic) as boolean
+      |    return _json_isBoolean(j)
+      |end function
+      |function _json_isInt(j as dynamic) as boolean
+      |    return RtTypeIs(j, "i")
+      |end function
+      |function _json_isDec(j as dynamic) as boolean
+      |    return RtTypeIs(j, "d")
+      |end function
+      |
+      |' ── Promise and Future: how one ends, as a Try ──
+      |function _promiseOutcome(p as object) as object
+      |    if p.DoesExist("error") then return Failure(p.error)
+      |    return Success(p.value)
+      |end function
+      |sub _promiseTell(p as object)
+      |    watchers = p.watchers
+      |    if watchers = invalid then return
+      |    p.watchers = invalid
+      |    for each w in watchers
+      |        RtInvoke(w, [_promiseOutcome(p)])
+      |    end for
+      |end sub
+      |function _promiseDone(p as object) as boolean
+      |    return p.done
+      |end function
+      |function _promiseTry(p as object, outcome as object) as boolean
+      |    if p.done then return false
+      |    if _tryIsRight(outcome)
+      |        _promiseSuccess(p, outcome.value)
+      |        return true
+      |    end if
+      |    p.done = true
+      |    p.error = outcome.exception
+      |    p.callbacks = []
+      |    _promiseTell(p)
+      |    return true
+      |end function
+      |function _promiseComplete(p as object, outcome as object) as object
+      |    if not _promiseTry(p, outcome) then RtThrow({ _cls: "IllegalStateException", message: "Promise already completed." })
+      |    return p
+      |end function
+      |function _futureFromTry(outcome as object) as object
+      |    return _promiseComplete(Promise_new(), outcome)
+      |end function
+      |function _futureOf(v as dynamic) as object
+      |    return _futureFromTry(Success(v))
+      |end function
+      |function _futureFailed(e as dynamic) as object
+      |    return _futureFromTry(Failure(e))
+      |end function
+      |function _futureForeach(f as object, cl as dynamic) as dynamic
+      |    return _futureOnSuccess(f, cl)
+      |end function
+      |function _futureOnComplete(f as object, cl as dynamic) as dynamic
+      |    if f.done
+      |        RtInvoke(cl, [_promiseOutcome(f)])
+      |    else
+      |        if f.watchers = invalid then f.watchers = []
+      |        f.watchers.push(cl)
+      |    end if
+      |    return invalid
+      |end function
+      |' A Future that ends as `how` has it of how f did: `cl` given its value (map, flatMap) or its failure (recover)
+      |function _futureThen(f as object, cl as dynamic, how as string) as object
+      |    r = Promise_new()
+      |    _futureOnComplete(f, { fn: _futureThenStep, r: r, cl: cl, how: how })
+      |    return r
+      |end function
+      |function _futureThenStep(env as object, args as object) as dynamic
+      |    answer = args[0]
+      |    later = invalid
+      |    good = _tryIsRight(answer)
+      |    try
+      |        if good and env.how = "map"
+      |            answer = Success(RtInvoke(env.cl, [answer.value]))
+      |        else if good and env.how = "flatMap"
+      |            later = RtInvoke(env.cl, [answer.value])
+      |        else if not good and (env.how = "recover" or env.how = "recoverWith")
+      |            if _pfDefined(env.cl, answer.exception)
+      |                made = RtInvoke(env.cl, [answer.exception])
+      |                if env.how = "recover" then answer = Success(made) else later = made
+      |            end if
+      |        end if
+      |    catch e
+      |        RtFatal(e)
+      |        later = invalid
+      |        answer = Failure(e)
+      |    end try
+      |    if later = invalid
+      |        _promiseTry(env.r, answer)
+      |    else
+      |        _futureOnComplete(later, { fn: _futureEndStep, r: env.r })
+      |    end if
+      |    return invalid
+      |end function
+      |function _futureEndStep(env as object, args as object) as dynamic
+      |    _promiseTry(env.r, args[0])
+      |    return invalid
+      |end function
+      |function _futureFlatMap(f as object, cl as dynamic) as object
+      |    return _futureThen(f, cl, "flatMap")
+      |end function
+      |function _futureRecover(f as object, pf as dynamic, tries as boolean) as object
+      |    if tries then return _futureThen(f, pf, "recoverWith")
+      |    return _futureThen(f, pf, "recover")
+      |end function
+      |' The values of all of them, in their order, or the first failure
+      |function _futureSequence(fs as dynamic) as object
+      |    all = _rtItems(fs)
+      |    if all.count() = 0 then return _futureOf([])
+      |    state = { r: Promise_new(), values: _arrNew(all.count(), invalid), still: all.count() }
+      |    for i = 0 to all.count() - 1
+      |        _futureOnComplete(all[i], { fn: _futureSequenceStep, state: state, i: i })
+      |    end for
+      |    return state.r
+      |end function
+      |function _futureSequenceStep(env as object, args as object) as dynamic
+      |    s = env.state
+      |    if not _tryIsRight(args[0])
+      |        _promiseTry(s.r, args[0])
+      |        return invalid
+      |    end if
+      |    s.values[env.i] = args[0].value
+      |    s.still = s.still - 1
+      |    if s.still = 0 then _promiseTry(s.r, Success(s.values))
+      |    return invalid
+      |end function
+      |
+      |' Task.sequence: each task run once the one before it is done, and all of their values; the first failure ends it.
+      |' Those that complete at once are gone through in a loop, not a call inside a call for each
+      |function RapidTaskObj_sequence(tasks as dynamic) as object
+      |    return RtTask(_sequenceRun, { tasks: _rtItems(tasks) })
+      |end function
+      |function _sequenceRun(env as object, args as object) as dynamic
+      |    _sequenceOn({ tasks: env.tasks, cb: args[0], values: [], at: 0, looping: false, done: false, failed: false })
+      |    return invalid
+      |end function
+      |sub _sequenceOn(s as object)
+      |    s.looping = true
+      |    while s.at < s.tasks.count()
+      |        s.done = false
+      |        RapidTask_run(s.tasks[s.at], RtCb(_sequenceStep, { s: s }))
+      |        if s.failed then return
+      |        if not s.done
+      |            s.looping = false
+      |            return
+      |        end if
+      |    end while
+      |    s.looping = false
+      |    RtInvoke(s.cb, [true, s.values])
+      |end sub
+      |function _sequenceStep(env as object, args as object) as dynamic
+      |    s = env.s
+      |    if not args[0]
+      |        s.failed = true
+      |        RtInvoke(s.cb, [false, args[1]])
+      |        return invalid
+      |    end if
+      |    s.values.push(args[1])
+      |    s.at = s.at + 1
+      |    s.done = true
+      |    if not s.looping then _sequenceOn(s)
+      |    return invalid
+      |end function
+      |
+      |' ── the wide tuples ──
+      |function Tuple10(p1 as dynamic, p2 as dynamic, p3 as dynamic, p4 as dynamic, p5 as dynamic, p6 as dynamic, p7 as dynamic, p8 as dynamic, p9 as dynamic, p10 as dynamic) as object
+      |    return { _1: p1, _2: p2, _3: p3, _4: p4, _5: p5, _6: p6, _7: p7, _8: p8, _9: p9, _10: p10 }
+      |end function
+      |function Tuple11(p1 as dynamic, p2 as dynamic, p3 as dynamic, p4 as dynamic, p5 as dynamic, p6 as dynamic, p7 as dynamic, p8 as dynamic, p9 as dynamic, p10 as dynamic, p11 as dynamic) as object
+      |    return { _1: p1, _2: p2, _3: p3, _4: p4, _5: p5, _6: p6, _7: p7, _8: p8, _9: p9, _10: p10, _11: p11 }
+      |end function
+      |function Tuple12(p1 as dynamic, p2 as dynamic, p3 as dynamic, p4 as dynamic, p5 as dynamic, p6 as dynamic, p7 as dynamic, p8 as dynamic, p9 as dynamic, p10 as dynamic, p11 as dynamic, p12 as dynamic) as object
+      |    return { _1: p1, _2: p2, _3: p3, _4: p4, _5: p5, _6: p6, _7: p7, _8: p8, _9: p9, _10: p10, _11: p11, _12: p12 }
+      |end function
+      |function Tuple13(p1 as dynamic, p2 as dynamic, p3 as dynamic, p4 as dynamic, p5 as dynamic, p6 as dynamic, p7 as dynamic, p8 as dynamic, p9 as dynamic, p10 as dynamic, p11 as dynamic, p12 as dynamic, p13 as dynamic) as object
+      |    return { _1: p1, _2: p2, _3: p3, _4: p4, _5: p5, _6: p6, _7: p7, _8: p8, _9: p9, _10: p10, _11: p11, _12: p12, _13: p13 }
+      |end function
+      |function Tuple14(p1 as dynamic, p2 as dynamic, p3 as dynamic, p4 as dynamic, p5 as dynamic, p6 as dynamic, p7 as dynamic, p8 as dynamic, p9 as dynamic, p10 as dynamic, p11 as dynamic, p12 as dynamic, p13 as dynamic, p14 as dynamic) as object
+      |    return { _1: p1, _2: p2, _3: p3, _4: p4, _5: p5, _6: p6, _7: p7, _8: p8, _9: p9, _10: p10, _11: p11, _12: p12, _13: p13, _14: p14 }
+      |end function
+      |function Tuple15(p1 as dynamic, p2 as dynamic, p3 as dynamic, p4 as dynamic, p5 as dynamic, p6 as dynamic, p7 as dynamic, p8 as dynamic, p9 as dynamic, p10 as dynamic, p11 as dynamic, p12 as dynamic, p13 as dynamic, p14 as dynamic, p15 as dynamic) as object
+      |    return { _1: p1, _2: p2, _3: p3, _4: p4, _5: p5, _6: p6, _7: p7, _8: p8, _9: p9, _10: p10, _11: p11, _12: p12, _13: p13, _14: p14, _15: p15 }
+      |end function
+      |function Tuple16(p1 as dynamic, p2 as dynamic, p3 as dynamic, p4 as dynamic, p5 as dynamic, p6 as dynamic, p7 as dynamic, p8 as dynamic, p9 as dynamic, p10 as dynamic, p11 as dynamic, p12 as dynamic, p13 as dynamic, p14 as dynamic, p15 as dynamic, p16 as dynamic) as object
+      |    return { _1: p1, _2: p2, _3: p3, _4: p4, _5: p5, _6: p6, _7: p7, _8: p8, _9: p9, _10: p10, _11: p11, _12: p12, _13: p13, _14: p14, _15: p15, _16: p16 }
+      |end function
+      |function Tuple17(p1 as dynamic, p2 as dynamic, p3 as dynamic, p4 as dynamic, p5 as dynamic, p6 as dynamic, p7 as dynamic, p8 as dynamic, p9 as dynamic, p10 as dynamic, p11 as dynamic, p12 as dynamic, p13 as dynamic, p14 as dynamic, p15 as dynamic, p16 as dynamic, p17 as dynamic) as object
+      |    return { _1: p1, _2: p2, _3: p3, _4: p4, _5: p5, _6: p6, _7: p7, _8: p8, _9: p9, _10: p10, _11: p11, _12: p12, _13: p13, _14: p14, _15: p15, _16: p16, _17: p17 }
+      |end function
+      |function Tuple18(p1 as dynamic, p2 as dynamic, p3 as dynamic, p4 as dynamic, p5 as dynamic, p6 as dynamic, p7 as dynamic, p8 as dynamic, p9 as dynamic, p10 as dynamic, p11 as dynamic, p12 as dynamic, p13 as dynamic, p14 as dynamic, p15 as dynamic, p16 as dynamic, p17 as dynamic, p18 as dynamic) as object
+      |    return { _1: p1, _2: p2, _3: p3, _4: p4, _5: p5, _6: p6, _7: p7, _8: p8, _9: p9, _10: p10, _11: p11, _12: p12, _13: p13, _14: p14, _15: p15, _16: p16, _17: p17, _18: p18 }
+      |end function
+      |function Tuple19(p1 as dynamic, p2 as dynamic, p3 as dynamic, p4 as dynamic, p5 as dynamic, p6 as dynamic, p7 as dynamic, p8 as dynamic, p9 as dynamic, p10 as dynamic, p11 as dynamic, p12 as dynamic, p13 as dynamic, p14 as dynamic, p15 as dynamic, p16 as dynamic, p17 as dynamic, p18 as dynamic, p19 as dynamic) as object
+      |    return { _1: p1, _2: p2, _3: p3, _4: p4, _5: p5, _6: p6, _7: p7, _8: p8, _9: p9, _10: p10, _11: p11, _12: p12, _13: p13, _14: p14, _15: p15, _16: p16, _17: p17, _18: p18, _19: p19 }
+      |end function
+      |function Tuple20(p1 as dynamic, p2 as dynamic, p3 as dynamic, p4 as dynamic, p5 as dynamic, p6 as dynamic, p7 as dynamic, p8 as dynamic, p9 as dynamic, p10 as dynamic, p11 as dynamic, p12 as dynamic, p13 as dynamic, p14 as dynamic, p15 as dynamic, p16 as dynamic, p17 as dynamic, p18 as dynamic, p19 as dynamic, p20 as dynamic) as object
+      |    return { _1: p1, _2: p2, _3: p3, _4: p4, _5: p5, _6: p6, _7: p7, _8: p8, _9: p9, _10: p10, _11: p11, _12: p12, _13: p13, _14: p14, _15: p15, _16: p16, _17: p17, _18: p18, _19: p19, _20: p20 }
+      |end function
+      |function Tuple21(p1 as dynamic, p2 as dynamic, p3 as dynamic, p4 as dynamic, p5 as dynamic, p6 as dynamic, p7 as dynamic, p8 as dynamic, p9 as dynamic, p10 as dynamic, p11 as dynamic, p12 as dynamic, p13 as dynamic, p14 as dynamic, p15 as dynamic, p16 as dynamic, p17 as dynamic, p18 as dynamic, p19 as dynamic, p20 as dynamic, p21 as dynamic) as object
+      |    return { _1: p1, _2: p2, _3: p3, _4: p4, _5: p5, _6: p6, _7: p7, _8: p8, _9: p9, _10: p10, _11: p11, _12: p12, _13: p13, _14: p14, _15: p15, _16: p16, _17: p17, _18: p18, _19: p19, _20: p20, _21: p21 }
+      |end function
+      |function Tuple22(p1 as dynamic, p2 as dynamic, p3 as dynamic, p4 as dynamic, p5 as dynamic, p6 as dynamic, p7 as dynamic, p8 as dynamic, p9 as dynamic, p10 as dynamic, p11 as dynamic, p12 as dynamic, p13 as dynamic, p14 as dynamic, p15 as dynamic, p16 as dynamic, p17 as dynamic, p18 as dynamic, p19 as dynamic, p20 as dynamic, p21 as dynamic, p22 as dynamic) as object
+      |    return { _1: p1, _2: p2, _3: p3, _4: p4, _5: p5, _6: p6, _7: p7, _8: p8, _9: p9, _10: p10, _11: p11, _12: p12, _13: p13, _14: p14, _15: p15, _16: p16, _17: p17, _18: p18, _19: p19, _20: p20, _21: p21, _22: p22 }
+      |end function
+      |""".stripMargin
+
   /** fabric's codecs, as fabric writes and reads JSON on the JVM: a constant of its own, under the JVM's cap. */
   private val codecShimsBrs: String =
     """
@@ -8052,6 +10870,9 @@ class RokuEmitter(
       |end function
       |function _rwOpt(inner as object) as object
       |    return { _cls: "RW", kind: "opt", inner: inner }
+      |end function
+      |function _rwTuple(rws as object) as object
+      |    return { _cls: "RW", kind: "tuple", rws: rws }
       |end function
       |function _rwList(inner as object) as object
       |    return { _cls: "RW", kind: "list", inner: inner }
@@ -8102,6 +10923,13 @@ class RokuEmitter(
       |    if rw = invalid or rw.kind = invalid or j = invalid then return j
       |    k = rw.kind
       |    if k = "opt" then return _rwRead(rw.inner, j)
+      |    if k = "tuple"
+      |        t = {}
+      |        for i = 0 to rw.rws.count() - 1
+      |            t["_" + (i + 1).ToStr()] = _rwRead(rw.rws[i], j[i])
+      |        end for
+      |        return t
+      |    end if
       |    if k = "list" or k = "set"
       |        r = []
       |        for each x in j
@@ -8208,6 +11036,13 @@ class RokuEmitter(
       |    if rw = invalid or rw.kind = invalid or v = invalid then return v
       |    k = rw.kind
       |    if k = "opt" then return _rwWrite(rw.inner, v)
+      |    if k = "tuple"
+      |        r = []
+      |        for i = 0 to rw.rws.count() - 1
+      |            r.push(_rwWrite(rw.rws[i], v["_" + (i + 1).ToStr()]))
+      |        end for
+      |        return r
+      |    end if
       |    if k = "list" or k = "set"
       |        r = []
       |        for each x in v
@@ -8498,7 +11333,677 @@ class RokuEmitter(
       |    end while
       |    return s
       |end function
-      |""".stripMargin}
+      |""".stripMargin
+
+  /** The text and the plain arithmetic `textCall` asks the runtime for: a constant of its own, under the JVM's cap. */
+  private val textShimsBrs: String =
+    """
+      |' ── text and plain arithmetic, as Java's String, Character, Integer and Math and Scala's StringOps have them ──
+      |' equalsIgnoreCase
+      |function _strSameCase(a as dynamic, b as dynamic) as boolean
+      |    if a = invalid or b = invalid then return false
+      |    return LCase(_str(a)) = LCase(_str(b))
+      |end function
+      |' A String's lines, parted by a line feed, a carriage return or the two together; each with what ends it where `kept`
+      |function _strLinesOf(s as dynamic, kept as boolean) as object
+      |    t = _str(s)
+      |    n = Len(t)
+      |    r = []
+      |    i = 1
+      |    while i <= n
+      |        a = Instr(i, t, Chr(10))
+      |        b = Instr(i, t, Chr(13))
+      |        if a = 0 or (b > 0 and b < a) then a = b
+      |        if a = 0
+      |            r.Push(Mid(t, i))
+      |            return r
+      |        end if
+      |        after = a + 1
+      |        if Mid(t, a, 1) = Chr(13) and Mid(t, a + 1, 1) = Chr(10) then after = a + 2
+      |        if kept
+      |            r.Push(Mid(t, i, after - i))
+      |        else if a = i
+      |            r.Push("")
+      |        else
+      |            r.Push(Mid(t, i, a - i))
+      |        end if
+      |        i = after
+      |    end while
+      |    return r
+      |end function
+      |function _strLines(s as dynamic) as object
+      |    return _strLinesOf(s, false)
+      |end function
+      |function _strLinesKept(s as dynamic) as object
+      |    return _strLinesOf(s, true)
+      |end function
+      |' stripMargin(c): each line without what is blank before its first c, and without that c
+      |function _stripMargin(s as dynamic, margin as dynamic) as string
+      |    out = []
+      |    for each line in _strLinesOf(s, true)
+      |        i = 1
+      |        n = Len(line)
+      |        while i <= n
+      |            if Asc(Mid(line, i, 1)) > 32 then exit while
+      |            i = i + 1
+      |        end while
+      |        if i <= n and Mid(line, i, 1) = _chOf(margin) then out.Push(Mid(line, i + 1)) else out.Push(line)
+      |    end for
+      |    return out.Join("")
+      |end function
+      |function _stripLineEnd(s as dynamic) as string
+      |    t = _str(s)
+      |    if Right(t, 1) = Chr(10)
+      |        t = Left(t, Len(t) - 1)
+      |        if Right(t, 1) = Chr(13) then t = Left(t, Len(t) - 1)
+      |    else if Right(t, 1) = Chr(13)
+      |        t = Left(t, Len(t) - 1)
+      |    end if
+      |    return t
+      |end function
+      |function _strGrouped(s as dynamic, n as integer) as object
+      |    return _strSliding(s, n, n)
+      |end function
+      |' sliding(n, by): pieces of n, each `by` on from the one before, to the first that reaches the end
+      |function _strSliding(s as dynamic, n as integer, by as integer) as object
+      |    if n < 1 or by < 1 then RtThrow({ _cls: "IllegalArgumentException", message: "size=" + _str(n) + " and step=" + _str(by) + ", but both must be positive" })
+      |    t = _str(s)
+      |    r = []
+      |    i = 0
+      |    while i < Len(t)
+      |        r.Push(Mid(t, i + 1, n))
+      |        if n <> by and i + n >= Len(t) then exit while
+      |        i = i + by
+      |    end while
+      |    return r
+      |end function
+      |function _strSpan(s as dynamic, cl as dynamic) as object
+      |    t = _str(s)
+      |    at = Len(t)
+      |    for i = 1 to Len(t)
+      |        if not RtInvoke(cl, [Mid(t, i, 1)])
+      |            at = i - 1
+      |            exit for
+      |        end if
+      |    end for
+      |    return Tuple2(Left(t, at), Mid(t, at + 1))
+      |end function
+      |function _strPartition(s as dynamic, cl as dynamic) as object
+      |    t = _str(s)
+      |    yes = ""
+      |    no = ""
+      |    for i = 1 to Len(t)
+      |        c = Mid(t, i, 1)
+      |        if RtInvoke(cl, [c]) then yes = yes + c else no = no + c
+      |    end for
+      |    return Tuple2(yes, no)
+      |end function
+      |function _strSplitAt(s as dynamic, n as integer) as object
+      |    t = _str(s)
+      |    return Tuple2(_take(t, n), _drop(t, n))
+      |end function
+      |function _strTakeRight(s as dynamic, n as integer) as string
+      |    t = _str(s)
+      |    if n <= 0 then return ""
+      |    if n >= Len(t) then return t
+      |    return Right(t, n)
+      |end function
+      |' lastIndexWhere(p, end): the last place at or before `last` of a character that passes the test, or -1
+      |function _strLastIndexWhere(s as dynamic, cl as dynamic, last as integer) as integer
+      |    t = _str(s)
+      |    i = Len(t) - 1
+      |    if last < i then i = last
+      |    while i >= 0
+      |        if RtInvoke(cl, [Mid(t, i + 1, 1)]) then return i
+      |        i = i - 1
+      |    end while
+      |    return -1
+      |end function
+      |function _strPadTo(s as dynamic, n as integer, c as dynamic) as string
+      |    t = _str(s)
+      |    if n > Len(t) then t = t + _strRepeat(_chOf(c), n - Len(t))
+      |    return t
+      |end function
+      |' strip, stripLeading and stripTrailing: what is white space taken off the start, the end or both
+      |function _strStrip(s as dynamic, leading as boolean, trailing as boolean) as string
+      |    t = _str(s)
+      |    a = 1
+      |    b = Len(t)
+      |    if leading
+      |        while a <= b
+      |            if not _ch_isWhitespace(Mid(t, a, 1)) then exit while
+      |            a = a + 1
+      |        end while
+      |    end if
+      |    if trailing
+      |        while b >= a
+      |            if not _ch_isWhitespace(Mid(t, b, 1)) then exit while
+      |            b = b - 1
+      |        end while
+      |    end if
+      |    if b < a then return ""
+      |    return Mid(t, a, b - a + 1)
+      |end function
+      |function _strBlank(s as dynamic) as boolean
+      |    return _strStrip(s, true, true) = ""
+      |end function
+      |' regionMatches(ignoreCase, i, other, j, n)
+      |function _regionMatches(loose as boolean, s as dynamic, i as integer, other as dynamic, j as integer, n as integer) as boolean
+      |    a = _str(s)
+      |    b = _str(other)
+      |    if i < 0 or j < 0 or i + n > Len(a) or j + n > Len(b) then return false
+      |    if n <= 0 then return true
+      |    x = Mid(a, i + 1, n)
+      |    y = Mid(b, j + 1, n)
+      |    if loose then return LCase(x) = LCase(y)
+      |    return x = y
+      |end function
+      |function _strCompareCase(a as dynamic, b as dynamic) as integer
+      |    return _strCompare(LCase(_str(a)), LCase(_str(b)))
+      |end function
+      |' String.hashCode, in an Int's 32 bits
+      |function _strHash(s as dynamic) as integer
+      |    t = _str(s)
+      |    h = 0&
+      |    for i = 1 to Len(t)
+      |        c = Asc(Mid(t, i, 1))
+      |        if c > 65535
+      |            h = (h * 31& + 55296& + ((c - 65536) >> 10)) and 4294967295&
+      |            c = 56320 + ((c - 65536) and 1023)
+      |        end if
+      |        h = (h * 31& + c) and 4294967295&
+      |    end for
+      |    if h > 2147483647& then h = h - 4294967296&
+      |    return h
+      |end function
+      |' codePointAt(i): the character there, the two halves of a pair (which brs-engine's strings hold) as the one it is
+      |function _codePointAt(s as dynamic, i as integer) as integer
+      |    t = _str(s)
+      |    if i < 0 or i >= Len(t)
+      |        RtThrow({ _cls: "StringIndexOutOfBoundsException", message: "Index " + _str(i) + " out of bounds for length " + _str(Len(t)) })
+      |    end if
+      |    c = Asc(Mid(t, i + 1, 1))
+      |    if c >= &hD800 and c <= &hDBFF and i + 1 < Len(t)
+      |        d = Asc(Mid(t, i + 2, 1))
+      |        if d >= &hDC00 and d <= &hDFFF then return &h10000 + (c - &hD800) * 1024 + (d - &hDC00)
+      |    end if
+      |    return c
+      |end function
+      |function _codePointCount(s as dynamic, a as integer, b as integer) as integer
+      |    t = _str(s)
+      |    n = 0
+      |    i = a
+      |    while i < b
+      |        i = i + _cpWidth(_codePointAt(t, i))
+      |        n = n + 1
+      |    end while
+      |    return n
+      |end function
+      |function _strToBoolOpt(s as dynamic) as dynamic
+      |    t = LCase(_str(s))
+      |    if t = "true" then return true
+      |    if t = "false" then return false
+      |    return invalid
+      |end function
+      |function _strToBool(s as dynamic) as boolean
+      |    b = _strToBoolOpt(s)
+      |    if b = invalid then RtThrow({ _cls: "IllegalArgumentException", message: "For input string: " + Chr(34) + _str(s) + Chr(34) })
+      |    return b
+      |end function
+      |' ── StringBuilder: its pieces, joined when its text is asked for ──
+      |function _sb(start as dynamic) as object
+      |    return { _cls: "StringBuilder", parts: [_str(start)], toString: _sbText }
+      |end function
+      |function _sbText(sb as object) as string
+      |    if sb.parts.Count() > 1 then sb.parts = [sb.parts.Join("")]
+      |    return sb.parts[0]
+      |end function
+      |function _sbAppend(sb as object, x as dynamic) as object
+      |    if type(x) = "roArray" then x = _strJoin(x)
+      |    if x = invalid then x = "null"
+      |    sb.parts.Push(_str(x))
+      |    return sb
+      |end function
+      |function _sbClear(sb as object) as dynamic
+      |    sb.parts = [""]
+      |    return invalid
+      |end function
+      |function _sbSetLength(sb as object, n as integer) as dynamic
+      |    sb.parts = [Left(_sbText(sb), n)]
+      |    return invalid
+      |end function
+      |' what is from a to b given up for x's text (insert, delete, deleteCharAt, replace, setCharAt)
+      |function _sbReplace(sb as object, a as integer, b as integer, x as dynamic) as object
+      |    t = _sbText(sb)
+      |    if b > Len(t) then b = Len(t)
+      |    if a < 0 or a > b then RtThrow({ _cls: "StringIndexOutOfBoundsException", message: "start " + _str(a) + ", end " + _str(b) + ", length " + _str(Len(t)) })
+      |    sb.parts = [Left(t, a) + _str(x) + Mid(t, b + 1)]
+      |    return sb
+      |end function
+      |function _sbReverse(sb as object) as object
+      |    sb.parts = [_strReverse(_sbText(sb))]
+      |    return sb
+      |end function
+      |function _strCharAt(s as dynamic, i as integer) as string
+      |    t = _str(s)
+      |    if i < 0 or i >= Len(t) then RtThrow({ _cls: "StringIndexOutOfBoundsException", message: "index " + _str(i) + ", length " + _str(Len(t)) })
+      |    return Mid(t, i + 1, 1)
+      |end function
+      |' ── Character ──
+      |function _ch_isISOControl(c as dynamic) as boolean
+      |    if c = invalid or Len(c) = 0 then return false
+      |    n = Asc(c)
+      |    return n < 32 or (n >= 127 and n <= 159)
+      |end function
+      |function _ch_isControl(c as dynamic) as boolean
+      |    return _ch_isISOControl(c)
+      |end function
+      |function _ch_isSurrogate(c as dynamic) as boolean
+      |    n = _chCode(c)
+      |    return n > 65535 or (n >= &hD800 and n <= &hDFFF)
+      |end function
+      |' Character.digit(c, radix), and asDigit (36): the digit a character stands for, or -1
+      |function _chDigit(c as dynamic, radix as integer) as integer
+      |    n = _chCode(c)
+      |    d = -1
+      |    if n >= 48 and n <= 57 then d = n - 48
+      |    if n >= 97 and n <= 122 then d = n - 87
+      |    if n >= 65 and n <= 90 then d = n - 55
+      |    if d >= radix then return -1
+      |    return d
+      |end function
+      |function _chForDigit(d as integer, radix as integer) as string
+      |    if d < 0 or d >= radix then return ""
+      |    return Mid("0123456789abcdefghijklmnopqrstuvwxyz", d + 1, 1)
+      |end function
+      |function _cpWidth(c as dynamic) as integer
+      |    if _chCode(c) >= 65536 then return 2
+      |    return 1
+      |end function
+      |function _cpText(c as dynamic) as string
+      |    return _chOf(c)
+      |end function
+      |function _cpChars(c as dynamic) as object
+      |    return [_chOf(c)]
+      |end function
+      |' ── whole numbers: an Int's 32 bits, or a Long's 64 (`wide`) ──
+      |' Integer.parseInt(s, radix) and Long's: a sign and digits, nothing else, in the type's range
+      |function _parseWhole(s as dynamic, radix as integer, wide as integer) as dynamic
+      |    t = _str(s)
+      |    i = 1
+      |    minus = false
+      |    if Left(t, 1) = "-" or Left(t, 1) = "+"
+      |        minus = Left(t, 1) = "-"
+      |        i = 2
+      |    end if
+      |    ok = i <= Len(t)
+      |    n = 0&
+      |    while ok and i <= Len(t)
+      |        d = _chDigit(Mid(t, i, 1), radix)
+      |        if d < 0
+      |            ok = false
+      |        else
+      |            n = n * radix + d
+      |            if wide = 32 and n > 2147483648& then ok = false
+      |            i = i + 1
+      |        end if
+      |    end while
+      |    if ok and minus then n = -n
+      |    if ok and wide = 32 and n > 2147483647& then ok = false
+      |    if not ok
+      |        said = "For input string: " + Chr(34) + t + Chr(34)
+      |        if radix <> 10 then said = said + " under radix " + _str(radix)
+      |        RtThrow({ _cls: "NumberFormatException", message: said })
+      |    end if
+      |    if wide = 32
+      |        whole% = n
+      |        return whole%
+      |    end if
+      |    return n
+      |end function
+      |' Integer.toString(n, radix) and Long's; `unsigned`, the number its bits make (toBinaryString, toUnsignedString)
+      |function _wholeText(n as dynamic, radix as integer, wide as integer, unsigned as boolean) as string
+      |    if radix < 2 or radix > 36 then radix = 10
+      |    n = n + 0&
+      |    s = ""
+      |    if unsigned and wide = 32 then n = n and 4294967295&
+      |    if unsigned and n < 0&
+      |        ' the lowest digit first, from half the number, which has no sign
+      |        half = _ushrL(n, 1)
+      |        q = _ushrL(half \ radix, 0) * 2&
+      |        left_ = (half mod radix) * 2& + (n and 1&)
+      |        q = q + left_ \ radix
+      |        s = _chForDigit(left_ mod radix, radix)
+      |        n = q
+      |    end if
+      |    minus = n < 0&
+      |    if n = 0& and s = "" then return "0"
+      |    while n <> 0&
+      |        d = n mod radix
+      |        if d < 0 then d = -d
+      |        s = _chForDigit(d, radix) + s
+      |        n = n \ radix
+      |    end while
+      |    if minus then s = "-" + s
+      |    return s
+      |end function
+      |' its bits as text, one a digit, as many as it is wide
+      |function _wholeBits(n as dynamic, wide as integer) as string
+      |    s = _wholeText(n, 2, wide, true)
+      |    return _strRepeat("0", wide - Len(s)) + s
+      |end function
+      |function _leadingZeros(n as dynamic, wide as integer) as integer
+      |    at = Instr(1, _wholeBits(n, wide), "1")
+      |    if at = 0 then return wide
+      |    return at - 1
+      |end function
+      |function _trailingZeros(n as dynamic, wide as integer) as integer
+      |    return wide - 1 - _strLastIndexOf(_wholeBits(n, wide), "1")
+      |end function
+      |function _bitCount(n as dynamic, wide as integer) as integer
+      |    return Len(_wholeBits(n, wide).Replace("0", ""))
+      |end function
+      |function _highestBit(n as dynamic, wide as integer) as dynamic
+      |    z = _leadingZeros(n, wide)
+      |    if z = wide then return n
+      |    if wide = 32 then return _shl(1, 31 - z)
+      |    return _shlL(1&, 63 - z)
+      |end function
+      |function _lowestBit(n as dynamic, wide as integer) as dynamic
+      |    z = _trailingZeros(n, wide)
+      |    if z = wide then return n
+      |    if wide = 32 then return _shl(1, z)
+      |    return _shlL(1&, z)
+      |end function
+      |function _rotateRight(n as dynamic, count as integer, wide as integer) as dynamic
+      |    if wide = 32
+      |        k = count and 31
+      |        if k = 0 then return n
+      |        return _ushr(n, k) or _shl(n, 32 - k)
+      |    end if
+      |    k = count and 63
+      |    if k = 0 then return n
+      |    return _ushrL(n, k) or _shlL(n, 64 - k)
+      |end function
+      |function _rotateLeft(n as dynamic, count as integer, wide as integer) as dynamic
+      |    return _rotateRight(n, -count, wide)
+      |end function
+      |' An Int, a Short or a Byte as the unsigned number its bits make
+      |function _unsignedOf(n as dynamic, wide as integer) as dynamic
+      |    if wide = 32 then return (n + 0&) and 4294967295&
+      |    return n and ((1 << wide) - 1)
+      |end function
+      |' math.floorMod and floorDiv: rounded down, so what is left has the divisor's sign
+      |function _floorMod(a as dynamic, b as dynamic, _wide as integer) as dynamic
+      |    r = _rem(a, b)
+      |    if r <> 0 and (r < 0) <> (b < 0) then return r + b
+      |    return r
+      |end function
+      |function _floorDiv(a as dynamic, b as dynamic, _wide as integer) as dynamic
+      |    q = _quot(a, b)
+      |    if _rem(a, b) <> 0 and (a < 0) <> (b < 0) then return q - 1
+      |    return q
+      |end function
+      |' math.rint: the nearest whole number, the even one of two as near. (One past an Integer's ends is taken as whole.)
+      |function _rint(x as dynamic) as dynamic
+      |    if Abs(x) >= 2147483647 then return x
+      |    whole = Int(x)
+      |    left_ = x - whole
+      |    if left_ > 0.5 or (left_ = 0.5 and (whole and 1) = 1) then whole = whole + 1
+      |    return whole + 0#
+      |end function
+      |function _toRadians(x as dynamic) as dynamic
+      |    return x * 0.017453292519943295#
+      |end function
+      |function _toDegrees(x as dynamic) as dynamic
+      |    return x * 57.29577951308232#
+      |end function
+      |function _signum(x as dynamic) as dynamic
+      |    if x > 0 then return 1
+      |    if x < 0 then return -1
+      |    return 0
+      |end function
+      |function _dblCompare(a as dynamic, b as dynamic) as integer
+      |    x = _isNaN(a)
+      |    y = _isNaN(b)
+      |    if x and y then return 0
+      |    if x then return 1
+      |    if y then return -1
+      |    return _cmpNum(a, b)
+      |end function
+      |' An infinity is the largest number a fraction over zero makes, with its sign (see _div)
+      |function _isInfinite(x as dynamic) as boolean
+      |    return Abs(x) >= 3.4e38
+      |end function
+      |function _isFinite(x as dynamic) as boolean
+      |    return not _isNaN(x) and not _isInfinite(x)
+      |end function
+      |' System.nanoTime: a box's clock is in milliseconds
+      |function _nanoTime() as dynamic
+      |    return _nowMillis() * 1000000&
+      |end function
+      |' ── Formatter: f"…", "…".format(…) and String.format ──
+      |function _formatDigits(f as string, i as integer) as string
+      |    j = i
+      |    while j <= Len(f)
+      |        if not _ch_isDigit(Mid(f, j, 1)) then exit while
+      |        j = j + 1
+      |    end while
+      |    if j = i then return ""
+      |    return Mid(f, i, j - i)
+      |end function
+      |' A number no less than 0 to so many places, rounded half up, as Java rounds the digits a fraction is said with: a
+      |' thousand-millionth more makes up for what 1.005 falls short of it in binary
+      |function _fixed(x as dynamic, places as integer) as string
+      |    d = x + 0#
+      |    p = 1#
+      |    for i = 1 to places
+      |        p = p * 10#
+      |    end for
+      |    millions = Int(d / 1000000#)
+      |    rest = d - millions * 1000000#
+      |    whole = Int(rest)
+      |    part = Int((rest - whole) * p + 0.500000001#)
+      |    if part >= p
+      |        part = 0
+      |        whole = whole + 1
+      |    end if
+      |    if whole >= 1000000
+      |        whole = whole - 1000000
+      |        millions = millions + 1
+      |    end if
+      |    s = _str(whole)
+      |    if millions > 0 then s = _str(millions) + _strRepeat("0", 6 - Len(s)) + s
+      |    if places > 0
+      |        f = _str(part)
+      |        s = s + "." + _strRepeat("0", places - Len(f)) + f
+      |    end if
+      |    return s
+      |end function
+      |function _format(fmt as dynamic, args as object) as string
+      |    f = _str(fmt)
+      |    n = Len(f)
+      |    out = []
+      |    i = 1
+      |    nth = 0
+      |    while i <= n
+      |        at = Instr(i, f, "%")
+      |        if at = 0
+      |            out.Push(Mid(f, i))
+      |            exit while
+      |        end if
+      |        if at > i then out.Push(Mid(f, i, at - i))
+      |        i = at + 1
+      |        ' %[number$][flags][width][.places]conversion
+      |        pick = -1
+      |        digits = _formatDigits(f, i)
+      |        if digits <> "" and Mid(f, i + Len(digits), 1) = "$"
+      |            pick = Val(digits, 10) - 1
+      |            i = i + Len(digits) + 1
+      |        end if
+      |        flags = ""
+      |        while i <= n
+      |            if Instr(1, "-#+ 0,(", Mid(f, i, 1)) = 0 then exit while
+      |            flags = flags + Mid(f, i, 1)
+      |            i = i + 1
+      |        end while
+      |        wide = 0
+      |        digits = _formatDigits(f, i)
+      |        if digits <> "" then wide = Val(digits, 10)
+      |        i = i + Len(digits)
+      |        places = -1
+      |        if Mid(f, i, 1) = "."
+      |            digits = _formatDigits(f, i + 1)
+      |            places = Val(digits, 10)
+      |            i = i + 1 + Len(digits)
+      |        end if
+      |        c = Mid(f, i, 1)
+      |        i = i + 1
+      |        if c = "n"
+      |            body = Chr(10)
+      |        else if c = "%"
+      |            body = "%"
+      |        else
+      |            if pick < 0
+      |                pick = nth
+      |                nth = nth + 1
+      |            end if
+      |            if pick >= args.Count() then RtThrow({ _cls: "MissingFormatArgumentException", message: "Format specifier '%" + c + "'" })
+      |            body = _formatOne(c, args[pick], flags, wide, places)
+      |        end if
+      |        if Len(body) < wide
+      |            blank = _strRepeat(" ", wide - Len(body))
+      |            if Instr(1, flags, "-") > 0 then body = body + blank else body = blank + body
+      |        end if
+      |        out.Push(body)
+      |    end while
+      |    return out.Join("")
+      |end function
+      |function _formatOne(c as string, x as dynamic, flags as string, wide as integer, places as integer) as string
+      |    kind = LCase(c)
+      |    if kind = "d" or kind = "f"
+      |        minus = x < 0
+      |        if minus then x = -x
+      |        if kind = "d"
+      |            body = _str(x)
+      |        else
+      |            if places < 0 then places = 6
+      |            body = _fixed(x, places)
+      |        end if
+      |        if Instr(1, flags, ",") > 0
+      |            point = Instr(1, body, ".")
+      |            rest = ""
+      |            if point > 0
+      |                rest = Mid(body, point)
+      |                body = Left(body, point - 1)
+      |            end if
+      |            parted = ""
+      |            while Len(body) > 3
+      |                parted = "," + Right(body, 3) + parted
+      |                body = Left(body, Len(body) - 3)
+      |            end while
+      |            body = body + parted + rest
+      |        end if
+      |        before = ""
+      |        after = ""
+      |        if minus
+      |            before = "-"
+      |            if Instr(1, flags, "(") > 0
+      |                before = "("
+      |                after = ")"
+      |            end if
+      |        else if Instr(1, flags, "+") > 0
+      |            before = "+"
+      |        else if Instr(1, flags, " ") > 0
+      |            before = " "
+      |        end if
+      |        if Instr(1, flags, "0") > 0 then body = _strRepeat("0", wide - Len(before) - Len(body) - Len(after)) + body
+      |        return before + body + after
+      |    end if
+      |    if kind = "x" or kind = "o"
+      |        if kind = "x" then body = _hexOfL(x) else body = _wholeText(x, 8, 64, true)
+      |        if Instr(1, flags, "0") > 0 then body = _strRepeat("0", wide - Len(body)) + body
+      |    else if kind = "c"
+      |        body = _chOf(x)
+      |    else if kind = "b"
+      |        body = "true"
+      |        if x = invalid then body = "false"
+      |        if _rtKind(x) = "b" then body = _str(x)
+      |    else if kind = "s"
+      |        body = _str(x)
+      |        if places >= 0 then body = Left(body, places)
+      |    else
+      |        RtThrow({ _cls: "UnknownFormatConversionException", message: "Conversion = '" + c + "'" })
+      |    end if
+      |    if c <> kind then body = UCase(body)
+      |    return body
+      |end function
+      |' ── arrays ──
+      |' new String(bytes, from, count, charset)
+      |function _bytesStrPart(b as object, from as integer, count as integer, cs as dynamic) as string
+      |    if from < 0 or count < 0 or from + count > b.Count() then RtThrow({ _cls: "StringIndexOutOfBoundsException", message: "offset " + _str(from) + ", count " + _str(count) + ", length " + _str(b.Count()) })
+      |    return _bytesStr(_slice(b, from, from + count), cs)
+      |end function
+      |' System.arraycopy, of an array into itself too
+      |function _arrayCopy(from as object, at as integer, into as object, start as integer, count as integer) as dynamic
+      |    if at < 0 or start < 0 or count < 0 or at + count > from.Count() or start + count > into.Count() then RtThrow({ _cls: "ArrayIndexOutOfBoundsException", message: "arraycopy: " + _str(count) + " from " + _str(at) + " to " + _str(start) })
+      |    part = _slice(from, at, at + count)
+      |    for i = 0 to count - 1
+      |        into[start + i] = part[i]
+      |    end for
+      |    return invalid
+      |end function
+      |' Arrays.copyOfRange, and copyOf from 0: what is past the end is z
+      |function _arrayCopyOf(xs as object, a as integer, b as integer, z as dynamic) as object
+      |    r = []
+      |    for i = a to b - 1
+      |        if i < xs.Count() then r.Push(xs[i]) else r.Push(z)
+      |    end for
+      |    return r
+      |end function
+      |function _arrayFill(xs as object, a as integer, b as integer, x as dynamic) as dynamic
+      |    if b > xs.Count() then b = xs.Count()
+      |    for i = a to b - 1
+      |        xs[i] = x
+      |    end for
+      |    return invalid
+      |end function
+      |' Array.ofDim(a, b): arrays in arrays, the last z each
+      |function _arrayOfDim(sizes as object, z as dynamic) as dynamic
+      |    if sizes.Count() = 0 then return z
+      |    within = _slice(sizes, 1, sizes.Count())
+      |    r = []
+      |    for i = 1 to sizes[0]
+      |        r.Push(_arrayOfDim(within, z))
+      |    end for
+      |    return r
+      |end function
+      |function _arrayGrouped(xs as object, n as integer) as object
+      |    if n < 1 then RtThrow({ _cls: "IllegalArgumentException", message: "size=" + _str(n) + " and step=" + _str(n) + ", but both must be positive" })
+      |    r = []
+      |    i = 0
+      |    while i < xs.Count()
+      |        r.Push(_slice(xs, i, i + n))
+      |        i = i + n
+      |    end while
+      |    return r
+      |end function
+      |function _arrayTakeRight(xs as object, n as integer) as object
+      |    if n < 0 then n = 0
+      |    return _drop(xs, xs.Count() - n)
+      |end function
+      |function _arrayPadTo(xs as object, n as integer, x as dynamic) as object
+      |    r = _concat([], xs)
+      |    while r.Count() < n
+      |        r.Push(x)
+      |    end while
+      |    return r
+      |end function
+      |function IOException_new(msg = invalid as dynamic) as object
+      |    return { _cls: "IOException", message: _str(msg) }
+      |end function
+      |""".stripMargin
+}
 
 object RokuEmitter {
   /** The methods the runtime calls on an object by name (`_rtSlot`): its text, and its order for a sort. */
@@ -8507,7 +12012,7 @@ object RokuEmitter {
   /** The Scala and Java library classes the runtime makes (`new Exception(…)` is `Exception_new`); `new` of any other
     * is a gap. */
   val runtimeClasses: Set[String] = Set("AssertionError", "AtomicBoolean", "AtomicInteger", "AtomicLong", "ConcurrentHashMap",
-    "ConcurrentLinkedQueue", "Exception", "IllegalArgumentException", "IllegalStateException", "MatchError", "Object", "Promise",
+    "ConcurrentLinkedQueue", "Exception", "IOException", "IllegalArgumentException", "IllegalStateException", "MatchError", "Object", "Promise",
     "RuntimeException", "ThreadLocal")
 
   /** A literal part of an interpolated string as the text it makes: an `s` part with its escapes taken (`\t`, `\n`,
@@ -8516,6 +12021,13 @@ object RokuEmitter {
   def interpolated(kind: String, part: String): String =
     if (kind == "raw") part
     else try StringContext.processEscapes(part) catch { case _: IllegalArgumentException => part }
+
+  /** The conversions of a format string in their order (`%.1f of %d` has "f" and "d"), those that take an argument. */
+  def conversions(format: String): List[String] =
+    """%(?:\d+\$)?[-#+ 0,(<]*\d*(?:\.\d+)?([a-zA-Z%])""".r.findAllMatchIn(format).map(_.group(1)).toList
+      .filterNot(c => c == "%" || c == "n")
+  /** java.math.RoundingMode's, which Scala's are named as. */
+  val roundings: Set[String] = Set("UP", "DOWN", "CEILING", "FLOOR", "HALF_UP", "HALF_DOWN", "HALF_EVEN", "UNNECESSARY")
 
   /** Whether emitted code refers to `self`, the object a closure was written in. */
   def usesSelf(code: String): Boolean = "\\bself\\b".r.findFirstIn(code).nonEmpty

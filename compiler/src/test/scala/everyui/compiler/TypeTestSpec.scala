@@ -71,7 +71,12 @@ class TypeTestSpec extends AnyWordSpec with Matchers {
   }
 
   private lazy val roku = emit("roku")
-  private lazy val swift = emit("swift")
+  // a tag read as the words it was made of, where the code has it by its number (SwiftNames)
+  private lazy val swift = {
+    val code = emit("swift")
+    val tags = """letrtTag(\d+)=Tag\(("[^"]+")\)""".r.findAllMatchIn(code).map(m => m.group(1) -> m.group(2)).toMap
+    """rtTag(\d+)\)""".r.replaceAllIn(code, m => scala.util.matching.Regex.quoteReplacement(s"V.vStr(${tags(m.group(1))}))"))
+  }
 
   "The Roku and Swift emitters" should {
     "test isInstanceOf of a program's class or trait against its _isa, never as a field" in {

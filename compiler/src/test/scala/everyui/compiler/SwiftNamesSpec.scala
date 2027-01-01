@@ -31,8 +31,23 @@ class SwiftNamesSpec extends AnyWordSpec with Matchers {
       code should include("  x = f(rtMake(rtShape1, g(1, 2), rtMake(rtShape2, y)), rtMake(rtShape1, 1, 2), rtMake(rtShape3, 1, 2))\n")
       code should include("let rtShape1: Shape = Shape.of([4, 5])   // a, b\n")
       code should include("let rtShape3: Shape = Shape.of([5, 4])   // b, a\n")
-      body("  x = rtObj([\"a\": 1, \"b\": 2, \"c\": 3, \"d\": 4])\n") shouldBe "  x = rtMake(rtShape1, all: [1, 2, 3, 4])\n"
+      body("  x = rtObj([\"a\": 1, \"b\": 2, \"c\": 3, \"d\": 4])\n") shouldBe "  x = rtMake(rtShape1, 1, 2, 3, 4)\n"
+      val nine = ('a' to 'i').map(c => s"\"$c\": 1").mkString(", ")
+      body(s"  x = rtObj([$nine])\n") shouldBe s"  x = rtMake(rtShape1, all: [${List.fill(9)(1).mkString(", ")}])\n"
       body("  x = rtObj([:])\n") shouldBe "  x = rtObj([:])\n"
+    }
+    "make a closure and what it holds one object, one that holds nothing once, and one whose names are a closure's own apart" in {
+      val code = named("  f(rtClosure(closure7, rtObj([\"self\": this, \"x\": g(y)])), rtClosure(closure8, rtObj([\"self\": V.vNull])))\n")
+      code should include("  f(rtMake(rtShape1, rtCode(7, closure7), this, g(y)), rtStill(8, closure8))\n")
+      code should include("let rtShape1: Shape = Shape.of([4, 5, 6])   // fn, self, x\n")
+      body("  x = rtClosure(closure7, rtObj([\"fn\": y]))\n") shouldBe
+        "  x = rtMake(Shape.closure, rtCode(7, closure7), rtMake(rtShape1, y))\n"
+      body("  x = rtClosure(closure7, rtObj([\"_miss\": V.vNull]))\n") shouldBe "  x = rtMake(rtShape1, rtCode(7, closure7), V.vNull)\n"
+    }
+    "make a type's tag once, whatever asks for it" in {
+      val code = named("  x = f(RtIsA(x, V.vStr(\"|A|\")), RtCast(g(y), V.vStr(\"|B|\")), RtIsA(y, V.vStr(\"|A|\")))\n")
+      code should include("  x = f(RtIsA(x, rtTag1), RtCast(g(y), rtTag2), RtIsA(y, rtTag1))\n")
+      code should include("let rtTag1 = Tag(\"|A|\")\nlet rtTag2 = Tag(\"|B|\")\n")
     }
     "hold a case class's name and its fields' names once for its instances" in {
       val code = named("  x = rtObj([\"_cls\": V.vStr(\"P\"), \"_fields\": rtArr([V.vStr(\"a\"), V.vStr(\"b\")]), \"a\": y, \"b\": z])\n")

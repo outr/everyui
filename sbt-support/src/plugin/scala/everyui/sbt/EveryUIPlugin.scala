@@ -50,6 +50,7 @@ object EveryUIPlugin extends AutoPlugin {
     @transient val everyuiEmitLibraries = taskKey[Seq[File]]("What the compiler compiles through with the app: the everyui-roku or everyui-tvos jar, reactify's, and Spice's durable client")
     @transient val everyuiRokuRuntime = taskKey[File]("The Roku runtime (BrightScript and SceneGraph), taken out of the everyui-roku jar: a directory for RokuChannel.assemble")
     @transient val everyuiSwiftRuntime = taskKey[Seq[File]]("The Swift runtime and launcher, taken out of the everyui-tvos jar, for AppleApp.assemble")
+    @transient val everyuiNoticeExtension = taskKey[Seq[File]]("The notification service extension of an iPhone or iPad app (its Swift and its Info.plist), taken out of the everyui-tvos jar, for AppleApp.noticeExtension")
     @transient val everyuiAppleInfoPlist = taskKey[File]("The Info.plist the Apple app is packaged with: EveryUI's template, out of the everyui-tvos jar, unless the app gives its own")
     @transient val everyuiCommit = taskKey[Option[String]]("The EveryUI commit the everyui jars on the classpath were published from (their manifest's EveryUI-Commit, \"-dirty\" after it if the tree had uncommitted changes), or None where there is none: for recording which EveryUI a build has")
     @transient val everyuiAndroidRules =taskKey[File]("The Android backend's shrinker rules, taken out of the everyui-android jar, for AndroidApk.build")
@@ -200,6 +201,10 @@ object EveryUIPlugin extends AutoPlugin {
     everyuiSwiftRuntime := Def.uncached {
       val dir = unpack(jar(classpath.value, "everyui-tvos"), "everyui/swift", target.value / "everyui-swift")
       (dir * "*.swift").get()
+    },
+    everyuiNoticeExtension := Def.uncached {
+      val dir = unpack(jar(classpath.value, "everyui-tvos"), "everyui/swift-extension", target.value / "everyui-swift-extension")
+      (dir * ("*.swift" | "*.plist")).get()
     },
     everyuiAppleInfoPlist := Def.uncached {
       val plist = unpack(jar(classpath.value, "everyui-tvos"), "everyui/swift", target.value / "everyui-plist") / "Info.plist"

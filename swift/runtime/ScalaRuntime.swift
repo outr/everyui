@@ -26,7 +26,7 @@ enum V {
     case vBool(Bool)
     case vInt(Int)
     case vDbl(Double)
-    case vStr(String)
+    indirect case vStr(String)
     case vObj(Obj)
     case vArr(Arr)
     case vFn(Fn)
@@ -59,7 +59,7 @@ enum V {
     subscript(_ index: V) -> V {
         get {
             switch (self, index) {
-            case (.vArr(let a), .vInt(let i)): return i >= 0 && i < a.items.count ? a.items[i] : .vNull
+            case (.vArr(let a), .vInt(let i)): return a.at(i)
             case (.vObj(let o), _): return o.find(rtS(index)) ?? .vNull
             default: return .vNull
             }
@@ -77,9 +77,10 @@ enum V {
 
     /// An element by a number the emitted code has as Swift's own.
     subscript(_ index: Int) -> V {
-        if case .vArr(let a) = self { return index >= 0 && index < a.items.count ? a.items[index] : .vNull }
-        return self[V.vInt(index)]
+        if case .vArr(let a) = self { return a.at(index) }
+        return keyed(index)
     }
+    @inline(never) private func keyed(_ index: Int) -> V { self[V.vInt(index)] }
 
     /// A method slot called: handed its arguments as they are where it takes as many as it is given (`Fn.Code`), and
     /// through an array, those missing null, where it does not. One for each number of them; for a method of more than
@@ -101,6 +102,7 @@ enum V {
     @inline(__always) func callAsFunction(_ p0: V, _ p1: V) throws -> V {
         if case .vFn(let f) = self {
             if case .f2(let g) = f.code { return try g(p0, p1) }
+            if case .closure(let g) = f.code { return try g(p0, p1[0], p1[1], p1) }
             return try f.call([p0, p1])
         }
         throw rtNotAFunction(self)
@@ -182,15 +184,85 @@ struct Name {
     static var map: Name { Name(3) }
     static var fn: Name { Name(4) }
     static var env: Name { Name(5) }
+    static var n__cls: Name { Name(0) }
+    static var n__isa: Name { Name(1) }
+    static var n__fields: Name { Name(2) }
+    static var n__map: Name { Name(3) }
+    static var n_fn: Name { Name(4) }
+    static var n_env: Name { Name(5) }
+    static var n__1: Name { Name(6) }
+    static var n__2: Name { Name(7) }
+    static var n_toString: Name { Name(8) }
+    static var n_message: Name { Name(9) }
+    static var n__name: Name { Name(10) }
+    static var n_ms: Name { Name(11) }
+    static var n_done: Name { Name(12) }
+    static var n_v: Name { Name(13) }
+    static var n_th: Name { Name(14) }
+    static var n__miss: Name { Name(15) }
+    static var n_compare: Name { Name(16) }
+    static var n_value: Name { Name(17) }
+    static var n_error: Name { Name(18) }
+    static var n_entries: Name { Name(19) }
+    static var n__index: Name { Name(20) }
+    static var n_k: Name { Name(21) }
+    static var n_xs: Name { Name(22) }
+    static var n_m: Name { Name(23) }
+    static var n_s: Name { Name(24) }
+    static var n_ok: Name { Name(25) }
+    static var n_waiters: Name { Name(26) }
+    static var n_run: Name { Name(27) }
+    static var n_fired: Name { Name(28) }
+    static var n_self: Name { Name(29) }
+    static var n_kind: Name { Name(30) }
+    static var n_inner: Name { Name(31) }
+    static var n_key: Name { Name(32) }
+    static var n_r: Name { Name(33) }
+    static var n_what: Name { Name(34) }
+    static var n_keys: Name { Name(35) }
+    static var n_slots: Name { Name(36) }
+    static var n_rws: Name { Name(37) }
+    static var n_defs: Name { Name(38) }
+    static var n_has: Name { Name(39) }
+    static var n_ctor: Name { Name(40) }
+    static var n_cls: Name { Name(41) }
+    static var n_names: Name { Name(42) }
+    static var n_values: Name { Name(43) }
+    static var n_mode: Name { Name(44) }
+    static var n_cs: Name { Name(45) }
+    static var n_field: Name { Name(46) }
+    static var n_wires: Name { Name(47) }
+    static var n_leaves: Name { Name(48) }
+    static var n_nested: Name { Name(49) }
+    static var n_w: Name { Name(50) }
+    static var n_tags: Name { Name(51) }
+    static var n_wrap: Name { Name(52) }
+    static var n__enum: Name { Name(53) }
+    static var n_ordinal: Name { Name(54) }
+    static var n_items: Name { Name(55) }
+    static var n_groups: Name { Name(56) }
+    static var n_initialValue: Name { Name(57) }
+    static var n___tlSet: Name { Name(58) }
+    static var n___tlValue: Name { Name(59) }
+    static var n_callbacks: Name { Name(60) }
+    static var n__3: Name { Name(61) }
+    static var n__4: Name { Name(62) }
+    static var n_exception: Name { Name(63) }
+    static var n_name: Name { Name(64) }
+    static var n__5: Name { Name(65) }
+    static var n__6: Name { Name(66) }
+    static var n__7: Name { Name(67) }
+    static var n__8: Name { Name(68) }
+    static var n__9: Name { Name(69) }
 }
 
 /// The names the runtime itself writes by number, first in every program's numbering: the emitter reads them here
 /// (project/SwiftEmitterDerivation.scala).
-let rtFixedNames: [String] = ["_cls", "_isa", "_fields", "_map", "fn", "env", "_1", "_2"]
+let rtFixedNames: [String] = ["_cls", "_isa", "_fields", "_map", "fn", "env", "_1", "_2", "toString", "message", "_name", "ms", "done", "v", "th", "_miss", "compare", "value", "error", "entries", "_index", "k", "xs", "m", "s", "ok", "waiters", "run", "fired", "self", "kind", "inner", "key", "r", "what", "keys", "slots", "rws", "defs", "has", "ctor", "cls", "names", "values", "mode", "cs", "field", "wires", "leaves", "nested", "w", "tags", "wrap", "_enum", "ordinal", "items", "groups", "initialValue", "__tlSet", "__tlValue", "callbacks", "_3", "_4", "exception", "name", "_5", "_6", "_7", "_8", "_9"]
 
 enum Names {
-    private static var all: [String] = rtFixedNames + rtAppNames
-    private static var ids: [String: Int] = {
+    @exclusivity(unchecked) private static var all: [String] = rtFixedNames + rtAppNames
+    @exclusivity(unchecked) private static var ids: [String: Int] = {
         var ids = [String: Int](minimumCapacity: all.count * 2)
         for (i, name) in all.enumerated() { ids[name] = i }
         return ids
@@ -215,6 +287,12 @@ struct Fields: ExpressibleByDictionaryLiteral {
     init(dictionaryLiteral elements: (String, V)...) { all = elements }
 }
 
+/// The same, their names the runtime's own by number.
+struct NamedFields: ExpressibleByDictionaryLiteral {
+    let all: [(Name, V)]
+    init(dictionaryLiteral elements: (Name, V)...) { all = elements }
+}
+
 /// Where each of some names is, by its number: an open-addressed table, never changed once made and never freed.
 struct Places {
     private let at: UnsafeMutablePointer<Int32>   // a name's number, then its place; -1 where there is none
@@ -234,6 +312,10 @@ struct Places {
         }
     }
 
+    /// No names at all: what a shape has before its own is made.
+    static let none = Places([])
+    var isNone: Bool { at == Places.none.at }
+
     @inline(__always) func find(_ id: Int) -> Int {
         var h = id & mask
         while true {
@@ -241,6 +323,20 @@ struct Places {
             if k == id { return Int(at[h * 2 + 1]) }
             if k < 0 { return -1 }
             h = (h + 1) & mask
+        }
+    }
+}
+
+/// A type's tag, `|Nav|`, as a test or a cast asks for it: made once each, and known to a class by its number.
+final class Tag {
+    let text: String
+    let id: Int
+    @exclusivity(unchecked) private static var all: [String: Int] = [:]
+    init(_ text: String) {
+        self.text = text
+        if let known = Tag.all[text] { id = known } else {
+            id = Tag.all.count
+            Tag.all[text] = id
         }
     }
 }
@@ -257,7 +353,7 @@ final class Cls {
     @exclusivity(unchecked) var room = 2
     let hasMethods: Bool
     private let tags: String?
-    private var answers: [String: Bool] = [:]
+    @exclusivity(unchecked) private var answers: [Int8] = []
 
     init(_ all: [(Int, V)]) {
         var last: [Int: V] = [:], order: [Int] = []
@@ -274,52 +370,61 @@ final class Cls {
     }
 
     /// Whether `tag` is among the class's own and its ancestors' names; nil where the class says none.
-    func isA(_ tag: String) -> Bool? {
+    func isA(_ tag: Tag) -> Bool? {
+        if tag.id < answers.count {
+            let known = answers[tag.id]
+            if known != 0 { return known > 0 }
+        }
         guard let tags = tags else { return nil }
-        if let known = answers[tag] { return known }
-        let is_ = tags.contains(tag)
-        answers[tag] = is_
+        while answers.count <= tag.id { answers.append(0) }
+        let is_ = tags.contains(tag.text)
+        answers[tag.id] = is_ ? 1 : -1
         return is_
     }
 }
 
 /// The names of an object's fields in the order they were first written, one for every object written so (its class's
-/// instances, a closure's environments). Never freed: there are as many as the code has ways of writing fields.
-final class Shape {
-    let keys: [Int]
-    /// Made when a field is first looked for: an object on its way to more fields is only written.
-    @inline(__always) var places: Places {
-        if let made = placed { return made }
-        return place()
+/// instances, a closure's environments). Never freed: there are as many as the code has ways of writing fields. It is
+/// plain memory and no class's instance, which Swift would hold and let go of at each field read.
+struct Shape: Equatable {
+    struct Body {
+        let keys: [Int]
+        /// `Places.none` until a field is first looked for: an object on its way to more fields is only written.
+        var places = Places.none
+        /// The shape after the last name written to one of this: an object being made writes the same next field as
+        /// the one before it did, and that name is then no field of this shape's, so nothing is looked up.
+        var lastId = -1
+        var lastNext: UnsafeMutablePointer<Body>? = nil
+        var nexts: [Int: Shape] = [:]
     }
-    @exclusivity(unchecked) private var placed: Places?
-    @inline(never) private func place() -> Places {
-        let made = Places(keys)
-        placed = made
-        return made
-    }
-    /// The shape after the last name written to one of this: an object being made writes the same next field as the
-    /// one before it did, and that name is then no field of this shape's, so nothing is looked up.
-    @exclusivity(unchecked) private(set) var lastId = -1
-    @exclusivity(unchecked) private(set) unowned(unsafe) var lastNext: Shape
-    private var nexts: [Int: Shape] = [:]
+    let body: UnsafeMutablePointer<Body>
 
     static let empty = Shape([])
     static let closure = Shape.of([Name.fn.id, Name.env.id])
+    static let function = Shape.of([Name.fn.id])
     static let pair = Shape.of([6, 7])   // `_1`, `_2`
 
     init(_ keys: [Int]) {
-        self.keys = keys
-        lastNext = unsafeBitCast(0, to: Shape.self)   // (read only where lastId is a name)
+        body = .allocate(capacity: 1)
+        body.initialize(to: Body(keys: keys))
     }
+    @inline(__always) init(at body: UnsafeMutablePointer<Body>) { self.body = body }
 
     static func of(_ ids: [Int]) -> Shape { ids.reduce(empty) { $0.next($1) } }
 
+    var keys: [Int] { body.pointee.keys }
+
+    /// Where its fields are, worked out the first time one is looked for.
+    var places: Places {
+        if body.pointee.places.isNone { body.pointee.places = Places(keys) }
+        return body.pointee.places
+    }
+
     func next(_ id: Int) -> Shape {
-        let s = nexts[id] ?? Shape(keys + [id])
-        nexts[id] = s
-        lastId = id
-        lastNext = s
+        let s = body.pointee.nexts[id] ?? Shape(keys + [id])
+        body.pointee.nexts[id] = s
+        body.pointee.lastId = id
+        body.pointee.lastNext = s.body
         return s
     }
 }
@@ -329,62 +434,100 @@ final class Shape {
 /// the code's (JSON, a map by its keys), those by their names (`bag`). Its storage is not checked for overlapping access
 /// (`@exclusivity(unchecked)`: a third of the time of a program of many small objects): one thread runs the program, and
 /// nothing here calls out of itself while it has hold of a field.
-final class Obj {
-    @exclusivity(unchecked) private(set) unowned(unsafe) var shape: Shape
-    @exclusivity(unchecked) private(set) var cls: Unmanaged<Cls>?
-    @exclusivity(unchecked) private(set) var slots: UnsafeMutablePointer<V>
-    @exclusivity(unchecked) private(set) var count = 0
-    @exclusivity(unchecked) private var room: Int
-    /// The global table alone: a slot for each name of the program's, by its number, null where it has no value.
-    @exclusivity(unchecked) private var everyName = false
-    @exclusivity(unchecked) var bag: [String: V]?
-    @exclusivity(unchecked) var mark: UInt32 = 0
-    @exclusivity(unchecked) unowned(unsafe) var prev: Obj
-    @exclusivity(unchecked) unowned(unsafe) var next: Obj
-
-    @inline(__always) init(shape: Shape, cls: Unmanaged<Cls>?, room: Int) {
-        self.shape = shape
-        self.cls = cls
-        self.room = room
-        slots = .allocate(capacity: room)
+///
+/// Its fields are in the object itself, after what it has of its own (`ManagedBuffer`): read in the one trip to memory
+/// that the object is, and made with it. One that comes to have more than it was made with room for keeps them apart.
+final class Obj: ManagedBuffer<Obj.Head, V> {
+    struct Head {
+        var shape: Shape
+        var cls: Unmanaged<Cls>?
+        /// Where the fields are: after this, or, once they outgrew that, apart.
+        var slots: UnsafeMutablePointer<V>
+        var count: Int32 = 0
+        var room: Int32
+        var mark: UInt32 = 0
+        /// The global table alone: a slot for each name of the program's, by its number, null where it has no value.
+        var everyName = false
+        var apart = false
+        var kept = false
+        var bag: [String: V]? = nil
+        /// The list of every object, by their heads: plain addresses, which nothing holds or lets go of.
+        var prev: UnsafeMutablePointer<Head>
+        var next: UnsafeMutablePointer<Head>
+    }
+    /// (by its address: a plain `header` is checked for overlapping access)
+    @inline(__always) private var head: UnsafeMutablePointer<Head> { withUnsafeMutablePointerToHeader { $0 } }
+    @inline(__always) var shape: Shape { head.pointee.shape }
+    @inline(__always) var cls: Unmanaged<Cls>? { head.pointee.cls }
+    @inline(__always) var slots: UnsafeMutablePointer<V> { head.pointee.slots }
+    @inline(__always) var count: Int { Int(head.pointee.count) }
+    @inline(__always) private var everyName: Bool { head.pointee.everyName }
+    @inline(__always) var bag: [String: V]? {
+        get { head.pointee.bag }
+        _modify { yield &head.pointee.bag }
+    }
+    @inline(__always) var mark: UInt32 {
+        get { head.pointee.mark }
+        set { head.pointee.mark = newValue }
+    }
+    @inline(__always) static func make(shape: Shape, cls: Unmanaged<Cls>?, room: Int) -> Obj {
         // link before the list's sentinel
-        let tail = Rt.sentinel.prev
-        prev = tail
-        next = Rt.sentinel
-        tail.next = self
-        Rt.sentinel.prev = self
+        let first = Rt.sentinel, tail = first.pointee.prev
+        let made = Obj.create(minimumCapacity: room) { _ in
+            Head(shape: shape, cls: cls, slots: UnsafeMutablePointer(bitPattern: 8)!, room: Int32(room), prev: tail,
+                 next: first)
+        }
+        let o = unsafeDowncast(made, to: Obj.self), h = o.head
+        h.pointee.slots = o.withUnsafeMutablePointerToElements { $0 }
+        tail.pointee.next = h
+        first.pointee.prev = h
         Rt.live += 1
         Rt.allocated += 1
         Rt.allocatedTotal += 1
+        return o
     }
 
-    /** The list's sentinel: links to itself, never marked, never collected. */
-    private init(sentinel: ()) {
-        shape = Shape.empty
-        cls = nil
-        room = 1
-        slots = .allocate(capacity: 1)
-        prev = unsafeBitCast(0, to: Obj.self)   // overwritten below
-        next = unsafeBitCast(0, to: Obj.self)
-        prev = self
-        next = self
+    /** The list's sentinel, the head of no object: links to itself, never marked, never collected. */
+    static func makeSentinel() -> UnsafeMutablePointer<Head> {
+        let h = UnsafeMutablePointer<Head>.allocate(capacity: 1)
+        h.initialize(to: Head(shape: Shape.empty, cls: nil, slots: UnsafeMutablePointer(bitPattern: 8)!, room: 0, prev: h,
+                              next: h))
+        return h
     }
-    static func makeSentinel() -> Obj { Obj(sentinel: ()) }
+
+    /// How far into an object its head is.
+    private static let headAt: Int = {
+        let one = Obj.make(shape: Shape.empty, cls: nil, room: 1)
+        return UnsafeRawPointer(one.head) - UnsafeRawPointer(Unmanaged.passUnretained(one).toOpaque())
+    }()
+    /// Every object alive that is not marked `epoch`.
+    static func unmarked(_ epoch: UInt32) -> [Obj] {
+        var found: [Obj] = []
+        var h = Rt.sentinel.pointee.next
+        while h != Rt.sentinel {
+            if h.pointee.mark != epoch && !h.pointee.kept {
+                found.append(Unmanaged<Obj>.fromOpaque(UnsafeRawPointer(h) - headAt).takeUnretainedValue())
+            }
+            h = h.pointee.next
+        }
+        return found
+    }
 
     static func global() -> Obj {
-        let o = Obj(shape: Shape.empty, cls: nil, room: Names.emitted)
+        let o = Obj.make(shape: Shape.empty, cls: nil, room: Names.emitted)
         o.slots.initialize(repeating: .vNull, count: Names.emitted)
-        o.count = Names.emitted
-        o.everyName = true
+        o.head.pointee.count = Int32(Names.emitted)
+        o.head.pointee.everyName = true
         o.set(Name.cls.id, .vStr("Global"))
         return o
     }
 
     deinit {
-        slots.deinitialize(count: count)
-        slots.deallocate()
-        prev.next = next
-        next.prev = prev
+        let h = head
+        h.pointee.slots.deinitialize(count: Int(h.pointee.count))
+        if h.pointee.apart { h.pointee.slots.deallocate() }
+        h.pointee.prev.pointee.next = h.pointee.next
+        h.pointee.next.pointee.prev = h.pointee.prev
         Rt.live -= 1
     }
 
@@ -393,11 +536,30 @@ final class Obj {
         everyName ? (id < count ? id : -1) : shape.places.find(id)
     }
 
+    /// (What is rare is in functions of its own, never inlined: with their calls in it, a read held the object, and let
+    /// it go, for them.)
     @inline(__always) func get(_ id: Int) -> V {
+        let h = head
+        if !h.pointee.everyName {
+            let i = h.pointee.shape.body.pointee.places.find(id)
+            if i >= 0 { return h.pointee.slots[i] }
+        }
+        return missed(id)
+    }
+    @inline(never) private func missed(_ id: Int) -> V {
         let i = own(id)
         if i >= 0 { return slots[i] }
+        // (a closure that is its own `env`)
+        if id == Name.env.id && own(Name.fn.id) >= 0 { return .vObj(self) }
         return beyond(id) ?? .vNull
     }
+    /// What this closure, `me`, is called with: what it was made to hold apart, or itself.
+    @inline(__always) func held(_ me: V) -> V {
+        let i = shape.body.pointee.places.find(Name.env.id)
+        return i >= 0 ? slots[i] : me
+    }
+    /// Never the collector's: one the program holds by no object, made once.
+    func keep() { head.pointee.kept = true }
 
     /// What it has by a name that is no field of its own: by the bag, or its class's.
     @inline(__always) private func beyond(_ id: Int) -> V? {
@@ -419,30 +581,48 @@ final class Obj {
     func has(_ id: Int) -> Bool { look(id) != nil }
 
     @inline(__always) func set(_ id: Int, _ v: V) {
-        if shape.lastId == id && !everyName && bag == nil {
-            push(shape.lastNext, v)
-            return
+        let h = head, body = h.pointee.shape.body
+        if !h.pointee.everyName {
+            let i = body.pointee.places.find(id)
+            if i >= 0 {
+                h.pointee.slots[i] = v
+                return
+            }
+            if body.pointee.lastId == id && h.pointee.count < h.pointee.room && h.pointee.bag == nil {
+                (h.pointee.slots + Int(h.pointee.count)).initialize(to: v)
+                h.pointee.count += 1
+                h.pointee.shape = Shape(at: body.pointee.lastNext!)
+                return
+            }
         }
+        add(id, v)
+    }
+    @inline(never) private func add(_ id: Int, _ v: V) {
         let i = own(id)
-        if i >= 0 { slots[i] = v } else { add(id, v) }
+        if i >= 0 {
+            slots[i] = v
+        } else if bag != nil || everyName {
+            put(Names.text(id), v)
+        } else {
+            if count == Int(head.pointee.room) { grow() }
+            let h = head, next = h.pointee.shape.next(id)
+            (h.pointee.slots + Int(h.pointee.count)).initialize(to: v)
+            h.pointee.count += 1
+            h.pointee.shape = next
+        }
     }
-    private func add(_ id: Int, _ v: V) {
-        if bag != nil || everyName { put(Names.text(id), v) } else { push(shape.next(id), v) }
-    }
-    @inline(__always) private func push(_ s: Shape, _ v: V) {
-        if count == room { grow() }
-        (slots + count).initialize(to: v)
-        count += 1
-        shape = s
-    }
-    private func grow() {
-        room = max(4, room * 2)
+    @inline(never) private func grow() {
+        let h = head, room = max(4, Int(h.pointee.room) * 2)
         let more = UnsafeMutablePointer<V>.allocate(capacity: room)
         more.moveInitialize(from: slots, count: count)
-        slots.deallocate()
-        slots = more
+        if h.pointee.apart { slots.deallocate() }
+        h.pointee.slots = more
+        h.pointee.apart = true
+        h.pointee.room = Int32(room)
         cls?._withUnsafeGuaranteedRef { if $0.room < room { $0.room = room } }
     }
+
+    @inline(__always) private func took(_ n: Int) { head.pointee.count = Int32(n) }
 
     /// By a name that is only known as text.
     func find(_ key: String) -> V? {
@@ -463,18 +643,19 @@ final class Obj {
     func remove(_ key: String) { bag?[key] = nil }
 
     func clear() {
-        slots.deinitialize(count: count)
-        count = 0
-        shape = Shape.empty
-        cls = nil
-        bag = nil
-        everyName = false
+        let h = head
+        h.pointee.slots.deinitialize(count: Int(h.pointee.count))
+        h.pointee.count = 0
+        h.pointee.shape = Shape.empty
+        h.pointee.cls = nil
+        h.pointee.bag = nil
+        h.pointee.everyName = false
     }
 
     func copy() -> Obj {
-        let o = Obj(shape: shape, cls: cls, room: max(1, count))
+        let o = Obj.make(shape: shape, cls: cls, room: max(1, count))
         o.slots.initialize(from: slots, count: count)
-        o.count = count
+        o.took(count)
         o.bag = bag
         return o
     }
@@ -495,9 +676,9 @@ final class Obj {
     /// An object of a known shape: `n` slots written by `fill`.
     @inline(__always) static func made(_ s: Shape, _ c: Unmanaged<Cls>?, _ n: Int,
                                        _ fill: (UnsafeMutablePointer<V>) -> Void) -> V {
-        let o = Obj(shape: s, cls: c, room: n)
+        let o = Obj.make(shape: s, cls: c, room: n)
         fill(o.slots)
-        o.count = n
+        o.took(n)
         return .vObj(o)
     }
 }
@@ -506,7 +687,7 @@ final class Obj {
 /// a closure's environment or a case class's instance, its class's part in `c` (`rtMake`).
 @inline(never) func rtCls(_ all: [(Int, V)]) -> Unmanaged<Cls> { Unmanaged.passRetained(Cls(all)) }
 @inline(__always) func rtNewOf(_ c: Unmanaged<Cls>) -> V {
-    c._withUnsafeGuaranteedRef { .vObj(Obj(shape: $0.root, cls: c, room: $0.room)) }
+    c._withUnsafeGuaranteedRef { .vObj(Obj.make(shape: $0.root, cls: c, room: $0.room)) }
 }
 @inline(__always) func rtMake(_ s: Shape, _ a: V, of c: Unmanaged<Cls>? = nil) -> V {
     Obj.made(s, c, 1) { $0.initialize(to: a) }
@@ -524,14 +705,107 @@ final class Obj {
         ($0 + 2).initialize(to: d)
     }
 }
+@inline(__always) func rtMake(_ s: Shape, _ v0: V, _ v1: V, _ v2: V, _ v3: V, of c: Unmanaged<Cls>? = nil) -> V {
+    Obj.made(s, c, 4) {
+        $0.initialize(to: v0)
+        ($0 + 1).initialize(to: v1)
+        ($0 + 2).initialize(to: v2)
+        ($0 + 3).initialize(to: v3)
+    }
+}
+@inline(__always) func rtMake(_ s: Shape, _ v0: V, _ v1: V, _ v2: V, _ v3: V, _ v4: V, of c: Unmanaged<Cls>? = nil) -> V {
+    Obj.made(s, c, 5) {
+        $0.initialize(to: v0)
+        ($0 + 1).initialize(to: v1)
+        ($0 + 2).initialize(to: v2)
+        ($0 + 3).initialize(to: v3)
+        ($0 + 4).initialize(to: v4)
+    }
+}
+@inline(__always) func rtMake(_ s: Shape, _ v0: V, _ v1: V, _ v2: V, _ v3: V, _ v4: V, 
+                                    _ v5: V, of c: Unmanaged<Cls>? = nil) -> V {
+    Obj.made(s, c, 6) {
+        $0.initialize(to: v0)
+        ($0 + 1).initialize(to: v1)
+        ($0 + 2).initialize(to: v2)
+        ($0 + 3).initialize(to: v3)
+        ($0 + 4).initialize(to: v4)
+        ($0 + 5).initialize(to: v5)
+    }
+}
+@inline(__always) func rtMake(_ s: Shape, _ v0: V, _ v1: V, _ v2: V, _ v3: V, _ v4: V, 
+                                    _ v5: V, _ v6: V, of c: Unmanaged<Cls>? = nil) -> V {
+    Obj.made(s, c, 7) {
+        $0.initialize(to: v0)
+        ($0 + 1).initialize(to: v1)
+        ($0 + 2).initialize(to: v2)
+        ($0 + 3).initialize(to: v3)
+        ($0 + 4).initialize(to: v4)
+        ($0 + 5).initialize(to: v5)
+        ($0 + 6).initialize(to: v6)
+    }
+}
+@inline(__always) func rtMake(_ s: Shape, _ v0: V, _ v1: V, _ v2: V, _ v3: V, _ v4: V, 
+                                    _ v5: V, _ v6: V, _ v7: V, of c: Unmanaged<Cls>? = nil) -> V {
+    Obj.made(s, c, 8) {
+        $0.initialize(to: v0)
+        ($0 + 1).initialize(to: v1)
+        ($0 + 2).initialize(to: v2)
+        ($0 + 3).initialize(to: v3)
+        ($0 + 4).initialize(to: v4)
+        ($0 + 5).initialize(to: v5)
+        ($0 + 6).initialize(to: v6)
+        ($0 + 7).initialize(to: v7)
+    }
+}
 func rtMake(_ s: Shape, all: [V], of c: Unmanaged<Cls>? = nil) -> V {
     Obj.made(s, c, all.count) { at in for (i, v) in all.enumerated() { (at + i).initialize(to: v) } }
 }
 
+/// What lists made from one another by adding at one end share: the first is `all[0]`, and one with `n` of them has those
+/// before `n` and does not see what is after. `front` where they were added at the front: the list's first is the last.
+final class Spine {
+    @exclusivity(unchecked) var all: [V]
+    let front: Bool
+    init(_ all: [V], front: Bool) {
+        self.all = all
+        self.front = front
+    }
+}
+
+/// A list. Its items are an array, copied where a list is made from another; but a long one that is added to at one end,
+/// or whose first is taken off, is made of the same storage (`Spine`), as Scala's own are: a list built an item at a
+/// time, or walked by its head and tail, was copied whole at each step, which for the words of a screen of two thousand
+/// rows was an eighth of the time it took.
 final class Arr {
+    @exclusivity(unchecked) private var all: [V]
+    /// Whether `all` holds the items: not yet, for one made of a spine that nothing has read whole.
+    @exclusivity(unchecked) private var made = true
+    @exclusivity(unchecked) private var spine: Spine?
+    @exclusivity(unchecked) private var spineCount = 0
     /// (any change to them lets go of what was known of them by identity)
-    @exclusivity(unchecked) var items: [V] { didSet { if idsKnown { forget() } } }
-    var mark: UInt32 = 0
+    var items: [V] {
+        @inline(__always) get { made ? all : make() }
+        @inline(__always) set {
+            change()
+            all = newValue
+        }
+        @inline(__always) _modify {
+            change()
+            yield &all
+        }
+    }
+    @inline(__always) var count: Int { made ? all.count : spineCount }
+    /// The item at `i`, null where there is none.
+    @inline(__always) func at(_ i: Int) -> V {
+        if made { return i >= 0 && i < all.count ? all[i] : .vNull }
+        return shared(at: i)
+    }
+    @inline(never) private func shared(at i: Int) -> V {
+        guard let s = spine, i >= 0, i < spineCount else { return .vNull }
+        return s.all[s.front ? spineCount - 1 - i : i]
+    }
+    @exclusivity(unchecked) var mark: UInt32 = 0
     /// Whether `ids` was worked out for the items as they are, and, where every item is an object compared by identity
     /// (`rtIdentityObj`), their identities; nil where one is not. Made the first time a large set is looked in
     /// (`rtSetHas`) and carried on to the set an item is added to: a set of a value's dependencies, looked in once for
@@ -539,10 +813,67 @@ final class Arr {
     /// thousands of others did not finish on iOS.
     @exclusivity(unchecked) var idsKnown = false
     var ids: Set<ObjectIdentifier>? = nil
-    init(_ items: [V]) { self.items = items }
+    /// Where each item of a set that is changed in place is (MutableRuntime.swift), let go of by a change its own functions
+    /// do not make.
+    var table: RtTable? = nil
+    init(_ items: [V]) { all = items }
+    private init(_ spine: Spine, _ count: Int) {
+        all = []
+        made = false
+        self.spine = spine
+        spineCount = count
+    }
+
+    @inline(never) private func make() -> [V] {
+        let s = spine!
+        all = s.front ? s.all[0..<spineCount].reversed() : Array(s.all[0..<spineCount])
+        made = true
+        return all
+    }
+    @inline(__always) private func change() {
+        if idsKnown || spine != nil || table != nil { forget() }
+    }
     @inline(never) private func forget() {
+        if !made { _ = make() }
+        spine = nil
         idsKnown = false
         ids = nil
+        table = nil
+    }
+
+    /// The fewest items a list shares with the one it is made from: fewer are as soon copied.
+    private static let fewest = 16
+
+    /// This with `x` before its first, or after its last.
+    func adding(_ x: V, front: Bool) -> Arr {
+        if let s = spine, s.front == front, s.all.count == spineCount {
+            s.all.append(x)
+            return Arr(s, spineCount + 1)
+        }
+        if count < Arr.fewest { return Arr(front ? [x] + items : items + [x]) }
+        var more: [V] = []
+        more.reserveCapacity(count * 2)
+        if front { more.append(contentsOf: items.reversed()) } else { more.append(contentsOf: items) }
+        more.append(x)
+        return Arr(Spine(more, front: front), more.count)
+    }
+
+    /// This without its first `n`. Storage more than half of which is no longer seen is let go of, with what it holds.
+    func dropping(_ n: Int) -> Arr {
+        let left = count - n
+        if n <= 0 { return Arr(items) }
+        if left <= 0 { return Arr([]) }
+        if spine?.front != true && left >= Arr.fewest {
+            spine = Spine(items.reversed(), front: true)
+            spineCount = count
+        }
+        if let s = spine, s.front, left * 2 > s.all.count { return Arr(s, left) }
+        return Arr(Array(items[n...]))
+    }
+
+    /// Each item, in no order: for the collector, which would make every list whole.
+    @inline(__always) func each(_ f: (V) -> Void) {
+        if made { for v in all { f(v) } } else { for i in 0..<spineCount { f(spine!.all[i]) } }
     }
 }
 
@@ -562,6 +893,9 @@ final class Fn {
         case f9((V, V, V, V, V, V, V, V, V) throws -> V)
         case f10((V, V, V, V, V, V, V, V, V, V) throws -> V)
         case list(([V]) throws -> V)
+        /// A closure's, `closure7`: what it holds, its first two arguments, and all of them as a list, which is null where
+        /// there are two or fewer.
+        case closure((V, V, V, V) throws -> V)
     }
     let code: Code
     init(_ call: @escaping ([V]) throws -> V) { code = .list(call) }
@@ -582,6 +916,9 @@ final class Fn {
         case .f9(let g): return try g(rtArg(a, 0), rtArg(a, 1), rtArg(a, 2), rtArg(a, 3), rtArg(a, 4), rtArg(a, 5), rtArg(a, 6), rtArg(a, 7), rtArg(a, 8))
         case .f10(let g): return try g(rtArg(a, 0), rtArg(a, 1), rtArg(a, 2), rtArg(a, 3), rtArg(a, 4), rtArg(a, 5), rtArg(a, 6), rtArg(a, 7), rtArg(a, 8), rtArg(a, 9))
         case .list(let g): return try g(a)
+        case .closure(let g):
+            let args = rtArg(a, 1)
+            return try g(rtArg(a, 0), args[0], args[1], args)
         }
     }
 }
@@ -600,11 +937,11 @@ enum Rt {
     @exclusivity(unchecked) static var allocated = 0
     @exclusivity(unchecked) static var allocatedTotal = 0
     /** The list of every instance, for the cycle collector. */
-    static let sentinel: Obj = Obj.makeSentinel()
+    static let sentinel = Obj.makeSentinel()
     /** The current mark. */
     @exclusivity(unchecked) static var epoch: UInt32 = 0
     /** Silences `println` (the memory probe runs the suite repeatedly). */
-    static var quiet = false
+    @exclusivity(unchecked) static var quiet = false
 }
 
 /** The global table (BrightScript's GetGlobalAA): object singletons and their caches live here. A root. It has a slot
@@ -744,20 +1081,63 @@ func _strToDoubleOpt(_ s: V) -> V {
 
 // MARK: - construction helpers the emitter writes
 
-/// An object of the fields written in the code (`rtObj(["_1": a])`), in the order they are written.
+/// An object of the fields written in the code (`rtObj([Name.n__1: a])`), in the order they are written.
 func rtObj(_ fields: Fields) -> V {
-    let o = Obj(shape: Shape.empty, cls: nil, room: max(1, fields.all.count))
+    let o = Obj.make(shape: Shape.empty, cls: nil, room: max(1, fields.all.count))
     for (k, v) in fields.all { o.set(Names.id(k), v) }
+    return .vObj(o)
+}
+func rtObj(_ fields: NamedFields) -> V {
+    let o = Obj.make(shape: Shape.empty, cls: nil, room: max(1, fields.all.count))
+    for (k, v) in fields.all { o.set(k.id, v) }
     return .vObj(o)
 }
 /// An object of whatever names its data has (JSON's, a map's by its keys).
 func rtBag(_ fields: [String: V]) -> V {
-    let o = Obj(shape: Shape.empty, cls: nil, room: 1)
+    let o = Obj.make(shape: Shape.empty, cls: nil, room: 1)
     o.bag = fields
     return .vObj(o)
 }
-func rtNew(_ cls: String) -> V { rtObj(["_cls": .vStr(cls)]) }
+func rtNew(_ cls: String) -> V { rtObj([Name.n__cls: .vStr(cls)]) }
 func rtArr(_ items: [V]) -> V { .vArr(Arr(items)) }
+
+/// A closure's function, and a closure that holds nothing, each made once and kept by the closure's number: `closure7`'s
+/// is `rtCode(7, closure7)`. (A Swift global each would be code of its own at each, four megabytes of an app's.) A
+/// closure is one object, its function and what it holds, which it is called with itself. One that holds nothing is the
+/// same one each time it is come to, as the JVM's is.
+enum Codes {
+    @exclusivity(unchecked) static var made: UnsafeMutablePointer<V> = .allocate(capacity: 1)
+    @exclusivity(unchecked) static var still: UnsafeMutablePointer<V> = .allocate(capacity: 1)
+    @exclusivity(unchecked) static var count = 0
+
+    @inline(never) static func grow(_ n: Int) {
+        let room = max(1024, count * 2, n + 1)
+        func larger(_ was: UnsafeMutablePointer<V>) -> UnsafeMutablePointer<V> {
+            let more = UnsafeMutablePointer<V>.allocate(capacity: room)
+            more.moveInitialize(from: was, count: count)
+            (more + count).initialize(repeating: .vNull, count: room - count)
+            was.deallocate()
+            return more
+        }
+        made = larger(made)
+        still = larger(still)
+        count = room
+    }
+}
+func rtCode(_ n: Int, _ f: @escaping (V, V, V, V) throws -> V) -> V {
+    if n >= Codes.count { Codes.grow(n) }
+    if case .vNull = Codes.made[n] { Codes.made[n] = .vFn(Fn(code: .closure(f))) }
+    return Codes.made[n]
+}
+func rtStill(_ n: Int, _ f: @escaping (V, V, V, V) throws -> V) -> V {
+    let code = rtCode(n, f)
+    if case .vNull = Codes.still[n] {
+        let v = rtMake(Shape.function, code)
+        if case .vObj(let o) = v { o.keep() }
+        Codes.still[n] = v
+    }
+    return Codes.still[n]
+}
 
 /** A lambda: the emitted `closureN(env, args)` and its captured environment. */
 func rtClosure(_ f: @escaping (V, V) throws -> V, _ env: V) -> V {
@@ -819,13 +1199,15 @@ func rtHas(_ o: V, _ key: String) -> Bool {
 func rtItems(_ xs: V) -> [V] {
     if case .vArr(let a) = xs { return a.items }
     if case .vStr = xs { return rtChars(xs) }
+    // a map, where the program knows it only as an Iterable: its pairs
+    if case .vObj(let o) = xs, o.has(Name.map.id) { return rtItems(_mapToList(xs)) }
     return []
 }
 
 func rtCount(_ xs: V) -> V {
     switch xs {
-    case .vArr(let a): return .vInt(a.items.count)
-    case .vObj(let o): return .vInt(o.fields.count)
+    case .vArr(let a): return .vInt(a.count)
+    case .vObj(let o): return .vInt(o.has(Name.map.id) ? rtEntryItems(xs).count : o.fields.count)
     default: return .vInt(0)
     }
 }
@@ -848,6 +1230,7 @@ extension V {
         case (_, .vStr(let b)): return .vStr(rtS(l) + b)
         default:
             if let a = rtD(l), let b = rtD(r) { return .vDbl(a + b) }
+            if let sum = rtNumberSum(l, r) { return sum }
             rtFatal("\(rtKindName(l)) + \(rtKindName(r))")
         }
     }
@@ -888,18 +1271,23 @@ extension V {
         switch v {
         case .vInt(let i): return .vInt(0 &- i)
         case .vDbl(let d): return .vDbl(-d)
+        case .vRef: if let n = try? _decNeg(v) { return n } else { rtFatal("-\(rtKindName(v))") }
         default: rtFatal("-\(rtKindName(v))")
         }
     }
 }
 
 func rtCompare(_ l: V, _ r: V) -> Int {
-    if case .vStr(let a) = l, case .vStr(let b) = r { return a < b ? -1 : (a > b ? 1 : 0) }
     if case .vInt(let a) = l, case .vInt(let b) = r { return a < b ? -1 : (a > b ? 1 : 0) }
+    return rtCompareOthers(l, r)
+}
+@inline(never) private func rtCompareOthers(_ l: V, _ r: V) -> Int {
+    if case .vStr(let a) = l, case .vStr(let b) = r { return a < b ? -1 : (a > b ? 1 : 0) }
     if let a = rtD(l), let b = rtD(r) { return a < b ? -1 : (a > b ? 1 : 0) }
     if case .vBool(let a) = l, case .vBool(let b) = r { return a == b ? 0 : (a ? 1 : -1) }
+    if let c = rtNumberCompare(l, r) { return c }
     // tuples, element by element (Ordering.Tuple2 and on: a sortBy keyed by a pair, Access's reading order)
-    if case .vObj = l, case .vObj = r, rtHas(l, "_1"), rtHas(r, "_1") {
+    if case .vObj = l, case .vObj = r, rtHas(l, Name.n__1), rtHas(r, Name.n__1) {
         for k in ["_1", "_2", "_3", "_4", "_5", "_6"] where rtHas(l, k) && rtHas(r, k) {
             let c = rtCompare(l[k], r[k])
             if c != 0 { return c }
@@ -920,10 +1308,10 @@ func rtPrimEq(_ l: V, _ r: V) -> Bool {
     case (.vObj(let a), .vObj(let b)): return a === b
     case (.vArr(let a), .vArr(let b)): return a === b
     case (.vFn(let a), .vFn(let b)): return a === b
-    case (.vRef(let a), .vRef(let b)): return a === b
+    case (.vRef(let a), .vRef(let b)): return a === b || rtLibSame(l, r)
     default:
         if let a = rtD(l), let b = rtD(r) { return a == b }
-        return false
+        return rtLibSame(l, r)
     }
 }
 
@@ -939,28 +1327,26 @@ func rtS(_ v: V) -> String {
     case .vObj: return rtObjString(v)
     case .vArr: return rtArrString(v)
     case .vFn: return "<function>"
-    case .vRef(let o): return "<\(type(of: o))>"
+    case .vRef(let o): return (o as? RtLib)?.said ?? "<\(type(of: o))>"
     }
 }
 
-/** Scala's Double#toString for the common cases: `3.0`, `0.5`, `1.0E10`. */
+/** Java's Double#toString: `3.0`, `0.5`, `1.0E10` (rtJavaDouble, but for the whole numbers most are). */
 func rtDoubleString(_ d: Double) -> String {
-    if d.isNaN { return "NaN" }
-    if d.isInfinite { return d > 0 ? "Infinity" : "-Infinity" }
-    if d == d.rounded(), abs(d) < 1e7 { return String(Int(d)) + ".0" }
-    return String(d)
+    if d == d.rounded(), abs(d) < 1e7, d != 0 { return String(Int(d)) + ".0" }
+    return rtJavaDouble(d)
 }
 
 func rtObjString(_ o: V) -> String {
-    if case .vFn = o["toString"] {
-        if let s = try? o["toString"](o) { return rtS(s) }
+    if case .vFn = o[Name.n_toString] {
+        if let s = try? o[Name.n_toString](o) { return rtS(s) }
     }
-    if rtHas(o, "_fields") && rtHas(o, "_cls") {
-        return rtS(o["_cls"]) + "(" + rtItems(o["_fields"]).map { rtS(o[rtS($0)]) }.joined(separator: ",") + ")"
+    if rtHas(o, Name.n__fields) && rtHas(o, Name.n__cls) {
+        return rtS(o[Name.n__cls]) + "(" + rtItems(o[Name.n__fields]).map { rtS(o[rtS($0)]) }.joined(separator: ",") + ")"
     }
-    if rtHas(o, "message") { return rtS(o["message"]) }
-    if rtHas(o, "_name") { return rtS(o["_name"]) }
-    if rtHas(o, "_cls") { return rtS(o["_cls"]) }
+    if rtHas(o, Name.n_message) { return rtS(o[Name.n_message]) }
+    if rtHas(o, Name.n__name) { return rtS(o[Name.n__name]) }
+    if rtHas(o, Name.n__cls) { return rtS(o[Name.n__cls]) }
     return "<object>"
 }
 
@@ -1001,7 +1387,12 @@ func _substr(_ s: V, _ a: V, _ b: V) -> V {
     return .vStr(String(decoding: u[from..<to], as: UTF16.self))
 }
 func _substr1(_ s: V, _ a: V) -> V { _substr(s, a, rtLen(s)) }
-func _trim(_ s: V) -> V { .vStr(rtS(s).trimmingCharacters(in: .whitespaces)) }
+/// Java's `trim`: every character up to a space taken off both ends, a line's end among them, and a no-break space not.
+func _trim(_ s: V) -> V {
+    let u = rtS(s).utf8
+    guard let first = u.firstIndex(where: { $0 > 32 }), let last = u.lastIndex(where: { $0 > 32 }) else { return .vStr("") }
+    return .vStr(String(decoding: u[first...last], as: UTF8.self))
+}
 /// A String split on a Char, as Java splits on a plain separator: an empty piece between two separators or before the
 /// first is kept, the empty ones at the end are dropped, and a string with no separator in it is itself.
 func _split(_ s: V, _ sep: V) -> V { rtSplit(rtS(s) as NSString, rtCharOrString(sep), nil, 0) }
@@ -1017,8 +1408,8 @@ func _splitString(_ s: V, _ sep: V, _ limit: V = .vInt(0)) -> V {
         return rtSplit(str, String(c), nil, lim)
     }
     if by.isEmpty || !by.contains(where: { ".$|()[{^?*+\\".contains($0) }) { return rtSplit(str, by, nil, lim) }
-    guard let pattern = try? NSRegularExpression(pattern: by) else { return rtArr([.vStr(str as String)]) }
-    return rtSplit(str, by, pattern, lim)
+    guard let pattern = try? RtRegex.of(by) else { return rtArr([.vStr(str as String)]) }
+    return rtSplit(str, by, pattern.rx, lim)
 }
 /// Java's Pattern.split over `str`, where `pattern` matches or else where the very characters `by` are: an empty match
 /// at the very start makes no empty first piece.
@@ -1109,8 +1500,8 @@ func rtAbs(_ v: V) -> V { if case .vInt(let i) = v { return .vInt(abs(i)) }; ret
 func rtFloor(_ v: V) -> V { .vInt(Int(floor(rtD(v) ?? 0))) }
 func rtCeil(_ v: V) -> V { .vInt(Int(ceil(rtD(v) ?? 0))) }
 func rtRound(_ v: V) -> V { .vInt(Int(((rtD(v) ?? 0) + 0.5).rounded(.down))) }
-func RtDuration(_ ms: V) -> V { rtObj(["_cls": .vStr("FiniteDuration"), "_fields": rtArr([.vStr("ms")]), "ms": ms]) }
-func RtDurationMs(_ d: V) -> V { if case .vNull = d { return .vInt(0) }; return d["ms"] }
+func RtDuration(_ ms: V) -> V { rtObj([Name.n__cls: .vStr("FiniteDuration"), Name.n__fields: rtArr([.vStr("ms")]), Name.n_ms: ms]) }
+func RtDurationMs(_ d: V) -> V { if case .vNull = d { return .vInt(0) }; return d[Name.n_ms] }
 
 // MARK: - identity, equality, dispatch
 
@@ -1137,6 +1528,11 @@ func RtIdentity(_ a: V, _ b: V) -> V {
 func _eq(_ a: V, _ b: V) -> V { .vBool(rtEq(a, b)) }
 
 func rtEq(_ a: V, _ b: V) -> Bool {
+    if case .vInt(let x) = a, case .vInt(let y) = b { return x == y }
+    if case .vNull = b { if case .vNull = a { return true }; return false }
+    return rtEqOthers(a, b)
+}
+@inline(never) private func rtEqOthers(_ a: V, _ b: V) -> Bool {
     switch (a, b) {
     case (.vObj(let x), .vObj(let y)):
         if x === y { return true }
@@ -1144,12 +1540,12 @@ func rtEq(_ a: V, _ b: V) -> Bool {
         if af == nil && bf == nil && (x.has(Name.cls.id) || y.has(Name.cls.id)) { return false }
         if x.has(Name.map.id) && y.has(Name.map.id) { return _mapEq(a, b).rtTrue }
         if af != nil && bf != nil {
-            if !rtPrimEq(a["_cls"], b["_cls"]) { return false }
+            if !rtPrimEq(a[Name.n__cls], b[Name.n__cls]) { return false }
             for f in rtItems(af!) where !rtEq(a[rtS(f)], b[rtS(f)]) { return false }
             return true
         }
         if _rtHasFn(a) || _rtHasFn(b) { return false }
-        if x.shape === y.shape && x.bag == nil && y.bag == nil && x.cls == nil && y.cls == nil {
+        if x.shape == y.shape && x.bag == nil && y.bag == nil && x.cls == nil && y.cls == nil {
             for i in 0..<x.count where !rtEq(x.slots[i], y.slots[i]) { return false }
             return true
         }
@@ -1189,39 +1585,56 @@ func rtEq(_ a: V, _ b: V) -> Bool {
 
 /** Call a closure value with an argument array. */
 func RtInvoke(_ cl: V, _ args: V) throws -> V {
-    let fn = cl[Name.fn]
-    if case .vFn = fn { return try fn(cl[Name.env], args) }
-    return .vNull
+    guard case .vObj(let o) = cl, case .vFn(let f) = o.get(Name.fn.id) else { return .vNull }
+    let env = o.held(cl)
+    if case .closure(let g) = f.code { return try g(env, args[0], args[1], args) }
+    return try f.call([env, args])
+}
+/// A closure called with two arguments or fewer: handed them as they are.
+func RtCall(_ cl: V) throws -> V {
+    guard case .vObj(let o) = cl, case .vFn(let f) = o.get(Name.fn.id) else { return .vNull }
+    if case .closure(let g) = f.code { return try g(o.held(cl), .vNull, .vNull, .vNull) }
+    return try f.call([o.held(cl), rtArr([])])
+}
+func RtCall(_ cl: V, _ a: V) throws -> V {
+    guard case .vObj(let o) = cl, case .vFn(let f) = o.get(Name.fn.id) else { return .vNull }
+    if case .closure(let g) = f.code { return try g(o.held(cl), a, .vNull, .vNull) }
+    return try f.call([o.held(cl), rtArr([a])])
+}
+func RtCall(_ cl: V, _ a: V, _ b: V) throws -> V {
+    guard case .vObj(let o) = cl, case .vFn(let f) = o.get(Name.fn.id) else { return .vNull }
+    if case .closure(let g) = f.code { return try g(o.held(cl), a, b, .vNull) }
+    return try f.call([o.held(cl), rtArr([a, b])])
 }
 
 /** A by-name argument arrives as a zero-arg closure; force it. A plain value passes through. */
 func RtForce(_ x: V) throws -> V {
-    if case .vObj = x, case .vFn = x[Name.fn] { return try x[Name.fn](x[Name.env], rtArr([])) }
+    if case .vObj = x, case .vFn = x[Name.fn] { return try RtCall(x) }
     return x
 }
 
 /** A local lazy val's box (`{ v, done, th }`): its initialiser (a thunk) is worked out the first time it is read, and
  *  kept; one that throws is tried again on the next read, as on the JVM. */
 func RtLazy(_ b: V) throws -> V {
-    if b["done"].rtTrue { return b["v"] }
-    let v = try RtForce(b["th"])
-    b["v"] = v
-    b["done"] = .vBool(true)
-    b["th"] = .vNull
+    if b[Name.n_done].rtTrue { return b[Name.n_v] }
+    let v = try RtForce(b[Name.n_th])
+    b[Name.n_v] = v
+    b[Name.n_done] = .vBool(true)
+    b[Name.n_th] = .vNull
     return v
 }
 
 // MARK: - exceptions
 
 func rtException(_ cls: String, _ message: String) -> V {
-    rtObj(["_cls": .vStr(cls), "message": .vStr(message)])
+    rtObj([Name.n__cls: .vStr(cls), Name.n_message: .vStr(message)])
 }
 
 @discardableResult
 func RtThrow(_ e: V) throws -> V {
     var ex = e
     if case .vObj = e {} else { ex = rtException("RuntimeException", rtS(e)) }
-    if case .vStr = ex["message"] {} else { ex["message"] = _str(ex["_cls"]) }
+    if case .vStr = ex[Name.n_message] {} else { ex[Name.n_message] = _str(ex[Name.n__cls]) }
     throw RtError(v: ex)
 }
 
@@ -1247,46 +1660,53 @@ func RtAssert(_ cond: V, _ msg: V = .vNull) throws -> V {
 /** Single-threaded model: a synchronized block is just the block. */
 func RtSynchronized(_ thunk: V) throws -> V { try RtForce(thunk) }
 
-let rtUnit: V = rtObj(["_cls": .vStr("Unit"), "_fields": rtArr([])])
+let rtUnit: V = rtObj([Name.n__cls: .vStr("Unit"), Name.n__fields: rtArr([])])
 func RtUnit() -> V { rtUnit }
 
 // MARK: - collections
 
-func _append(_ xs: V, _ x: V) -> V { rtArr(rtItems(xs) + [x]) }
-func _prepend(_ x: V, _ xs: V) -> V { rtArr([x] + rtItems(xs)) }
+func _append(_ xs: V, _ x: V) -> V {
+    if case .vArr(let a) = xs { return .vArr(a.adding(x, front: false)) }
+    return rtArr(rtItems(xs) + [x])
+}
+func _prepend(_ x: V, _ xs: V) -> V {
+    if case .vArr(let a) = xs { return .vArr(a.adding(x, front: true)) }
+    return rtArr([x] + rtItems(xs))
+}
 func _concat(_ xs: V, _ ys: V) -> V { rtArr(rtItems(xs) + rtItems(ys)) }
-func _arrMap(_ xs: V, _ cl: V) throws -> V { rtArr(try rtItems(xs).map { try RtInvoke(cl, rtArr([$0])) }) }
+func _arrMap(_ xs: V, _ cl: V) throws -> V { rtArr(try rtItems(xs).map { try RtCall(cl, $0) }) }
 func _arrFlatMap(_ xs: V, _ cl: V) throws -> V {
     var r: [V] = []
     for e in rtItems(xs) {
-        let sub = try RtInvoke(cl, rtArr([e]))
+        let sub = try RtCall(cl, e)
         switch sub {
         case .vArr(let a): r.append(contentsOf: a.items)
         case .vNull: break
-        default: r.append(sub)
+        default:
+            if rtIsIter(sub) { r.append(contentsOf: rtItems(try _iterList(sub))) } else { r.append(_someValue(sub)) }
         }
     }
     return rtArr(r)
 }
-func _arrFilter(_ xs: V, _ cl: V) throws -> V { rtArr(try rtItems(xs).filter { try RtInvoke(cl, rtArr([$0])).rtTrue }) }
+func _arrFilter(_ xs: V, _ cl: V) throws -> V { rtArr(try rtItems(xs).filter { try RtCall(cl, $0).rtTrue }) }
 func _arrFilterNot(_ xs: V, _ cl: V) throws -> V {
-    rtArr(try rtItems(xs).filter { !(try RtInvoke(cl, rtArr([$0])).rtTrue) })
+    rtArr(try rtItems(xs).filter { !(try RtCall(cl, $0).rtTrue) })
 }
 @discardableResult
 func _arrForeach(_ xs: V, _ cl: V) throws -> V {
-    for e in rtItems(xs) { _ = try RtInvoke(cl, rtArr([e])) }
+    for e in rtItems(xs) { _ = try RtCall(cl, e) }
     return .vNull
 }
 func _arrExists(_ xs: V, _ cl: V) throws -> V {
-    for e in rtItems(xs) where try RtInvoke(cl, rtArr([e])).rtTrue { return .vBool(true) }
+    for e in rtItems(xs) where try RtCall(cl, e).rtTrue { return .vBool(true) }
     return .vBool(false)
 }
 func _arrForall(_ xs: V, _ cl: V) throws -> V {
-    for e in rtItems(xs) where !(try RtInvoke(cl, rtArr([e])).rtTrue) { return .vBool(false) }
+    for e in rtItems(xs) where !(try RtCall(cl, e).rtTrue) { return .vBool(false) }
     return .vBool(true)
 }
 func _arrFind(_ xs: V, _ cl: V) throws -> V {
-    for e in rtItems(xs) where try RtInvoke(cl, rtArr([e])).rtTrue { return e }
+    for e in rtItems(xs) where try RtCall(cl, e).rtTrue { return e }
     return .vNull
 }
 func _arrSet(_ xs: V, _ i: V, _ v: V) -> V {
@@ -1299,24 +1719,24 @@ func _arrSet(_ xs: V, _ i: Int, _ v: V) -> V {
 }
 func _arrCount(_ xs: V, _ cl: V) throws -> V {
     var n = 0
-    for e in rtItems(xs) where try RtInvoke(cl, rtArr([e])).rtTrue { n += 1 }
+    for e in rtItems(xs) where try RtCall(cl, e).rtTrue { n += 1 }
     return .vInt(n)
 }
 func _arrIndexWhere(_ xs: V, _ cl: V) throws -> V {
-    for (i, e) in rtItems(xs).enumerated() where try RtInvoke(cl, rtArr([e])).rtTrue { return .vInt(i) }
+    for (i, e) in rtItems(xs).enumerated() where try RtCall(cl, e).rtTrue { return .vInt(i) }
     return .vInt(-1)
 }
-/** xs.collect(pf) (and collectFirst) where pf is a value: an element it does not take throws its MatchError, which
-  * leaves it out. Cases written in place go to _collectCases instead. */
+/** xs.collect(pf) (and collectFirst) where pf is a value: an element it says it does not take is left out, and one of a
+  * function that cannot say throws its MatchError, which leaves it out too. Cases written in place go to _collectCases. */
 func _collect(_ xs: V, _ pf: V, _ first: Bool) throws -> V {
     var r: [V] = []
-    for e in rtItems(xs) {
+    for e in rtItems(xs) where try _pfDefined(pf, e).rtTrue {
         do {
-            let v = try RtInvoke(pf, rtArr([e]))
+            let v = try RtCall(pf, e)
             if first { return v }
             r.append(v)
         } catch let error as RtError {
-            if rtS(error.v["_cls"]) != "MatchError" { throw error }
+            if rtS(error.v[Name.n__cls]) != "MatchError" { throw error }
         }
     }
     return first ? .vNull : rtArr(r)
@@ -1325,11 +1745,11 @@ func _collect(_ xs: V, _ pf: V, _ first: Bool) throws -> V {
   * env._miss set (the emitter's emitPartialClosure), rather than as a MatchError thrown and caught. */
 func _collectCases(_ xs: V, _ pf: V, _ first: Bool) throws -> V {
     var r: [V] = []
-    let env = pf["env"]
-    env["_miss"] = .vBool(false)
+    let env = pf[Name.n_env]
+    env[Name.n__miss] = .vBool(false)
     for e in rtItems(xs) {
-        let v = try RtInvoke(pf, rtArr([e]))
-        if env["_miss"].rtTrue { env["_miss"] = .vBool(false) }
+        let v = try RtCall(pf, e)
+        if env[Name.n__miss].rtTrue { env[Name.n__miss] = .vBool(false) }
         else {
             if first { return v }
             r.append(v)
@@ -1339,7 +1759,7 @@ func _collectCases(_ xs: V, _ pf: V, _ first: Bool) throws -> V {
 }
 func _contains(_ xs: V, _ x: V) -> V { .vBool(rtSetHas(xs, x)) }
 func _arrIndexOf(_ xs: V, _ x: V) -> V { .vInt(rtItems(xs).firstIndex { rtEq($0, x) } ?? -1) }
-func _optToList(_ o: V) -> V { if case .vNull = o { return rtArr([]) }; return rtArr([o]) }
+func _optToList(_ o: V) -> V { if case .vNull = o { return rtArr([]) }; return rtArr([_someValue(o)]) }
 func _mkString(_ xs: V, _ sep: V) -> V { .vStr(rtItems(xs).map(rtS).joined(separator: rtS(sep))) }
 /// A collection's first `n`, or the rest after them; a String's are a String, as the Roku's are (a String's `take`
 /// was a list of its characters, which a name cut short with it, `Focus.named`'s, came out as "List()").
@@ -1351,6 +1771,7 @@ func _take(_ xs: V, _ n: V) -> V {
 func _drop(_ xs: V, _ n: V) -> V {
     guard case .vInt(let k) = n else { return xs }
     if case .vStr(let s) = xs { return .vStr(rtStrSplit(s, k).1) }
+    if case .vArr(let a) = xs { return .vArr(a.dropping(k)) }
     return rtArr(Array(rtItems(xs).dropFirst(max(0, k))))
 }
 /// A String cut after `n` UTF-16 units, as the JVM counts them, a surrogate pair kept whole on the side it starts on.
@@ -1365,7 +1786,7 @@ func rtStrSplit(_ s: String, _ n: Int) -> (String, String) {
     return (String(s.unicodeScalars[..<at]), String(s.unicodeScalars[at...]))
 }
 func _sortBy(_ xs: V, _ cl: V) throws -> V {
-    let keyed = try rtItems(xs).map { (k: try RtInvoke(cl, rtArr([$0])), v: $0) }
+    let keyed = try rtItems(xs).map { (k: try RtCall(cl, $0), v: $0) }
     return rtArr(rtStableSort(keyed) { rtCompare($0.k, $1.k) < 0 }.map { $0.v })
 }
 func rtStableSort<T>(_ xs: [T], _ less: (T, T) throws -> Bool) rethrows -> [T] {
@@ -1380,8 +1801,15 @@ func _headOption(_ xs: V) -> V { rtItems(xs).first ?? .vNull }
 func _lastOption(_ xs: V) -> V { _last(xs) }
 func _reverse(_ xs: V) -> V { rtArr(rtItems(xs).reversed()) }
 func _distinct(_ xs: V) -> V {
+    let items = rtItems(xs)
+    // (a long one by its values' hashes: compared each with all before it, a few thousand names took seconds)
+    if items.count > 16 {
+        let keys = RtKeys()
+        for e in items { _ = keys.add(e) }
+        return rtArr(keys.all)
+    }
     var r: [V] = []
-    for e in rtItems(xs) where !r.contains(where: { rtEq($0, e) }) { r.append(e) }
+    for e in items where !r.contains(where: { rtEq($0, e) }) { r.append(e) }
     return rtArr(r)
 }
 func _sum(_ xs: V) -> V { rtItems(xs).reduce(.vInt(0), +) }
@@ -1390,9 +1818,9 @@ func _minList(_ xs: V) -> V { rtItems(xs).min { rtCompare($0, $1) < 0 } ?? .vNul
 func _minBy(_ xs: V, _ cl: V, _ least: Bool) throws -> V {
     let items = rtItems(xs)
     guard var best = items.first else { return .vNull }
-    var bk = try RtInvoke(cl, rtArr([best]))
+    var bk = try RtCall(cl, best)
     for e in items.dropFirst() {
-        let k = try RtInvoke(cl, rtArr([e]))
+        let k = try RtCall(cl, e)
         if least ? rtCompare(k, bk) < 0 : rtCompare(k, bk) > 0 {
             best = e
             bk = k
@@ -1403,7 +1831,7 @@ func _minBy(_ xs: V, _ cl: V, _ least: Bool) throws -> V {
 func _maxList(_ xs: V) -> V { rtItems(xs).max { rtCompare($0, $1) < 0 } ?? .vNull }
 func _arrFoldLeft(_ xs: V, _ z: V, _ cl: V) throws -> V {
     var acc = z
-    for e in rtItems(xs) { acc = try RtInvoke(cl, rtArr([acc, e])) }
+    for e in rtItems(xs) { acc = try RtCall(cl, acc, e) }
     return acc
 }
 func _zip(_ xs: V, _ ys: V) -> V {
@@ -1423,11 +1851,11 @@ func _toIncl(_ a: V, _ b: V) -> V {
 func _sortedPrim(_ xs: V) -> V { rtArr(rtStableSort(rtItems(xs)) { rtCompare($0, $1) < 0 }) }
 /** `xs.sorted` over Ordered elements: stable, calling each element's `compare` slot. */
 func _sortedOrdered(_ xs: V) throws -> V {
-    rtArr(try rtStableSort(rtItems(xs)) { a, b in try rtCompare(a["compare"](a, b), .vInt(0)) < 0 })
+    rtArr(try rtStableSort(rtItems(xs)) { a, b in try rtCompare(a[Name.n_compare](a, b), .vInt(0)) < 0 })
 }
 func Tuple2(_ a: V = .vNull, _ b: V = .vNull) -> V { rtMake(Shape.pair, a, b) }
-func Tuple3(_ a: V = .vNull, _ b: V = .vNull, _ c: V = .vNull) -> V { rtObj(["_1": a, "_2": b, "_3": c]) }
-func Tuple4(_ a: V = .vNull, _ b: V = .vNull, _ c: V = .vNull, _ d: V = .vNull) -> V { rtObj(["_1": a, "_2": b, "_3": c, "_4": d]) }
+func Tuple3(_ a: V = .vNull, _ b: V = .vNull, _ c: V = .vNull) -> V { rtObj([Name.n__1: a, Name.n__2: b, Name.n__3: c]) }
+func Tuple4(_ a: V = .vNull, _ b: V = .vNull, _ c: V = .vNull, _ d: V = .vNull) -> V { rtObj([Name.n__1: a, Name.n__2: b, Name.n__3: c, Name.n__4: d]) }
 func wrapRefArray(_ a: V = .vNull) -> V { a }
 func wrapIntArray(_ a: V = .vNull) -> V { a }
 func wrapLongArray(_ a: V = .vNull) -> V { a }
@@ -1441,67 +1869,68 @@ func intWrapper(_ x: V = .vNull) -> V { x }
 
 // MARK: - Option (a nullable: Some(x) is x, None is null)
 
-func _optMap(_ o: V, _ cl: V) throws -> V { if case .vNull = o { return .vNull }; return try RtInvoke(cl, rtArr([o])) }
+// (`_someValue`, in CollectionsRuntime.swift: what one that is there holds, which is itself but for a `Some(None)`)
+func _optMap(_ o: V, _ cl: V) throws -> V { if case .vNull = o { return .vNull }; return try RtCall(cl, _someValue(o)) }
 @discardableResult
-func _optForeach(_ o: V, _ cl: V) throws -> V { if case .vNull = o {} else { _ = try RtInvoke(cl, rtArr([o])) }; return .vNull }
-func _getOrElse(_ o: V, _ d: V) -> V { if case .vNull = o { return d }; return o }
-func _getOrElseThunk(_ o: V, _ alt: V) throws -> V { if case .vNull = o { return try RtForce(alt) }; return o }
+func _optForeach(_ o: V, _ cl: V) throws -> V { if case .vNull = o {} else { _ = try RtCall(cl, _someValue(o)) }; return .vNull }
+func _getOrElse(_ o: V, _ d: V) -> V { if case .vNull = o { return d }; return _someValue(o) }
+func _getOrElseThunk(_ o: V, _ alt: V) throws -> V { if case .vNull = o { return try RtForce(alt) }; return _someValue(o) }
 func _optOrElse(_ o: V, _ alt: V) throws -> V { if case .vNull = o { return try RtForce(alt) }; return o }
 func _optFilter(_ o: V, _ cl: V) throws -> V {
     if case .vNull = o { return .vNull }
-    return try RtInvoke(cl, rtArr([o])).rtTrue ? o : .vNull
+    return try RtCall(cl, _someValue(o)).rtTrue ? o : .vNull
 }
 func _optFilterNot(_ o: V, _ cl: V) throws -> V {
     if case .vNull = o { return .vNull }
-    return try RtInvoke(cl, rtArr([o])).rtTrue ? .vNull : o
+    return try RtCall(cl, _someValue(o)).rtTrue ? .vNull : o
 }
-func _optForall(_ o: V, _ cl: V) throws -> V { if case .vNull = o { return .vBool(true) }; return try RtInvoke(cl, rtArr([o])) }
-func _optExists(_ o: V, _ cl: V) throws -> V { if case .vNull = o { return .vBool(false) }; return try RtInvoke(cl, rtArr([o])) }
-func _optFold(_ o: V, _ ifEmpty: V, _ cl: V) throws -> V { if case .vNull = o { return ifEmpty }; return try RtInvoke(cl, rtArr([o])) }
-func _optContains(_ o: V, _ x: V) -> V { if case .vNull = o { return .vBool(false) }; return _eq(o, x) }
+func _optForall(_ o: V, _ cl: V) throws -> V { if case .vNull = o { return .vBool(true) }; return try RtCall(cl, _someValue(o)) }
+func _optExists(_ o: V, _ cl: V) throws -> V { if case .vNull = o { return .vBool(false) }; return try RtCall(cl, _someValue(o)) }
+func _optFold(_ o: V, _ ifEmpty: V, _ cl: V) throws -> V { if case .vNull = o { return ifEmpty }; return try RtCall(cl, _someValue(o)) }
+func _optContains(_ o: V, _ x: V) -> V { if case .vNull = o { return .vBool(false) }; return _eq(_someValue(o), x) }
 
 // MARK: - Try / Either
 
-func Success(_ v: V) -> V { rtObj(["_cls": .vStr("Success"), "value": v, "_fields": rtArr([.vStr("value")])]) }
+func Success(_ v: V) -> V { rtObj([Name.n__cls: .vStr("Success"), Name.n_value: v, Name.n__fields: rtArr([.vStr("value")])]) }
 func Failure(_ e: V) -> V {
-    rtObj(["_cls": .vStr("Failure"), "exception": e, "error": e, "_fields": rtArr([.vStr("exception")])])
+    rtObj([Name.n__cls: .vStr("Failure"), Name.n_exception: e, Name.n_error: e, Name.n__fields: rtArr([.vStr("exception")])])
 }
-func RtLeft(_ v: V) -> V { rtObj(["_cls": .vStr("Left"), "value": v, "_fields": rtArr([.vStr("value")])]) }
-func RtRight(_ v: V) -> V { rtObj(["_cls": .vStr("Right"), "value": v, "_fields": rtArr([.vStr("value")])]) }
-func rtIsRight(_ t: V) -> Bool { let c = rtS(t["_cls"]); return c == "Success" || c == "Right" }
+func RtLeft(_ v: V) -> V { rtObj([Name.n__cls: .vStr("Left"), Name.n_value: v, Name.n__fields: rtArr([.vStr("value")])]) }
+func RtRight(_ v: V) -> V { rtObj([Name.n__cls: .vStr("Right"), Name.n_value: v, Name.n__fields: rtArr([.vStr("value")])]) }
+func rtIsRight(_ t: V) -> Bool { let c = rtS(t[Name.n__cls]); return c == "Success" || c == "Right" }
 func _tryMap(_ t: V, _ cl: V) throws -> V {
-    rtIsRight(t) ? rtObj(["_cls": t["_cls"], "value": try RtInvoke(cl, rtArr([t["value"]])), "_fields": t["_fields"]]) : t
+    rtIsRight(t) ? rtObj([Name.n__cls: t[Name.n__cls], Name.n_value: try RtCall(cl, t[Name.n_value]), Name.n__fields: t[Name.n__fields]]) : t
 }
-func _tryFlatMap(_ t: V, _ cl: V) throws -> V { rtIsRight(t) ? try RtInvoke(cl, rtArr([t["value"]])) : t }
+func _tryFlatMap(_ t: V, _ cl: V) throws -> V { rtIsRight(t) ? try RtCall(cl, t[Name.n_value]) : t }
 func _tryFold(_ t: V, _ fa: V, _ fb: V) throws -> V {
-    let c = rtS(t["_cls"])
+    let c = rtS(t[Name.n__cls])
     if c == "Failure" || c == "Left" {
-        var arg = t["error"]
-        if case .vNull = arg { arg = t["value"] }
-        return try RtInvoke(fa, rtArr([arg]))
+        var arg = t[Name.n_error]
+        if case .vNull = arg { arg = t[Name.n_value] }
+        return try RtCall(fa, arg)
     }
-    return try RtInvoke(fb, rtArr([t["value"]]))
+    return try RtCall(fb, t[Name.n_value])
 }
-func _tryGetOrElse(_ t: V, _ d: V) -> V { rtIsRight(t) ? t["value"] : d }
-func _tryToOption(_ t: V) -> V { rtIsRight(t) ? t["value"] : .vNull }
+func _tryGetOrElse(_ t: V, _ d: V) -> V { rtIsRight(t) ? t[Name.n_value] : d }
+func _tryToOption(_ t: V) -> V { rtIsRight(t) ? t[Name.n_value] : .vNull }
 func _tryIsRight(_ t: V) -> V { .vBool(rtIsRight(t)) }
 func _tryIsLeft(_ t: V) -> V { .vBool(!rtIsRight(t)) }
 func _tryForeach(_ t: V, _ cl: V) throws -> V {
-    if rtIsRight(t) { _ = try RtInvoke(cl, rtArr([t["value"]])) }
+    if rtIsRight(t) { _ = try RtCall(cl, t[Name.n_value]) }
     return .vNull
 }
-func _tryExists(_ t: V, _ cl: V) throws -> V { rtIsRight(t) ? try RtInvoke(cl, rtArr([t["value"]])) : .vBool(false) }
-func _tryForall(_ t: V, _ cl: V) throws -> V { rtIsRight(t) ? try RtInvoke(cl, rtArr([t["value"]])) : .vBool(true) }
-func _tryContains(_ t: V, _ x: V) -> V { rtIsRight(t) ? _eq(t["value"], x) : .vBool(false) }
+func _tryExists(_ t: V, _ cl: V) throws -> V { rtIsRight(t) ? try RtCall(cl, t[Name.n_value]) : .vBool(false) }
+func _tryForall(_ t: V, _ cl: V) throws -> V { rtIsRight(t) ? try RtCall(cl, t[Name.n_value]) : .vBool(true) }
+func _tryContains(_ t: V, _ x: V) -> V { rtIsRight(t) ? _eq(t[Name.n_value], x) : .vBool(false) }
 /// `orElse`: the alternative (a thunk) where there is no value.
 func _tryOrElse(_ t: V, _ alt: V) throws -> V { rtIsRight(t) ? t : try RtForce(alt) }
 /// `filterOrElse`: a Right whose value fails the test becomes a Left of the alternative (a thunk).
 func _eitherFilterOrElse(_ t: V, _ cl: V, _ alt: V) throws -> V {
-    if rtIsRight(t), !(try RtInvoke(cl, rtArr([t["value"]]))).rtTrue { return RtLeft(try RtForce(alt)) }
+    if rtIsRight(t), !(try RtCall(cl, t[Name.n_value])).rtTrue { return RtLeft(try RtForce(alt)) }
     return t
 }
-func _eitherSwap(_ t: V) -> V { rtIsRight(t) ? RtLeft(t["value"]) : RtRight(t["value"]) }
-func _eitherMerge(_ t: V) -> V { t["value"] }
+func _eitherSwap(_ t: V) -> V { rtIsRight(t) ? RtLeft(t[Name.n_value]) : RtRight(t[Name.n_value]) }
+func _eitherMerge(_ t: V) -> V { t[Name.n_value] }
 
 // MARK: - immutable Set (array-backed, `==` membership)
 
@@ -1529,6 +1958,7 @@ func rtIds(_ a: Arr) -> Set<ObjectIdentifier>? {
 /// `xs.contains(x)` by Scala's `==`: for an object compared by identity in a large collection of them, by their
 /// identities (`rtIds`, kept with the collection) rather than an item at a time.
 func rtSetHas(_ xs: V, _ x: V) -> Bool {
+    if case .vArr(let a) = xs, let t = a.table { return t.find(x) >= 0 }
     if case .vArr(let a) = xs, a.items.count > 8, let o = rtIdentityObj(x), let ids = rtIds(a) {
         return ids.contains(ObjectIdentifier(o))
     }
@@ -1563,9 +1993,9 @@ func _setIntersect(_ a: V, _ b: V) -> V { rtArr(rtItems(a).filter { rtSetHas(b, 
 
 // MARK: - immutable Map with object keys (an entry list)
 
-func _mapEmpty() -> V { rtObj(["_map": .vBool(true), "entries": rtArr([])]) }
-func _rtIsEntryMap(_ m: V) -> Bool { rtHas(m, "_map") }
-func _mapSize(_ m: V) -> V { _rtIsEntryMap(m) ? rtCount(m["entries"]) : rtCount(m) }
+func _mapEmpty() -> V { rtObj([Name.n__map: .vBool(true), Name.n_entries: rtArr([])]) }
+func _rtIsEntryMap(_ m: V) -> Bool { rtHas(m, Name.n__map) }
+func _mapSize(_ m: V) -> V { _rtIsEntryMap(m) ? rtCount(m[Name.n_entries]) : rtCount(m) }
 /// Where each String key of a large map is in its entries, made the first time the map is looked in and kept with it
 /// (`_index`): a map is never changed in place (`_mapPut` makes another), so it stays true. A table of an app's words
 /// (thousands of them) was searched from its start at every lookup, and made one copy of itself per entry.
@@ -1574,34 +2004,36 @@ final class RtMapIndex {
     init(_ at: [String: Int]) { self.at = at }
 }
 func rtMapIndex(_ m: V) -> RtMapIndex? {
-    if case .vRef(let o) = m["_index"], let index = o as? RtMapIndex { return index }
-    let entries = rtItems(m["entries"])
+    if case .vRef(let o) = m[Name.n__index], let index = o as? RtMapIndex { return index }
+    let entries = rtItems(m[Name.n_entries])
     if entries.count < 16 { return nil }
     var at: [String: Int] = [:]
     for (i, e) in entries.enumerated() {
-        guard case .vStr(let k) = e["k"] else { return nil }
+        guard case .vStr(let k) = e[Name.n_k] else { return nil }
         if at[k] == nil { at[k] = i }
     }
     let index = RtMapIndex(at)
-    m["_index"] = .vRef(index)
+    m[Name.n__index] = .vRef(index)
     return index
 }
-/// The entry of `k`, or -1: by the index where the map is large and keyed by Strings.
+/// The entry of `k`, or -1: by the table of a map that is changed in place (MutableRuntime.swift), or by the index where
+/// the map is large and keyed by Strings.
 func _mapFind(_ m: V, _ k: V) -> Int {
+    if let t = rtMapTable(m) { return t.find(k) }
     if case .vStr(let s) = k, let index = rtMapIndex(m) { return index.at[s] ?? -1 }
-    return rtItems(m["entries"]).firstIndex { rtEq($0["k"], k) } ?? -1
+    return rtItems(m[Name.n_entries]).firstIndex { rtEq($0[Name.n_k], k) } ?? -1
 }
 func _mapGet(_ m: V, _ k: V) -> V {
     if case .vNull = m { return .vNull }
     if !_rtIsEntryMap(m) { return m[rtS(k)] }
     let i = _mapFind(m, k)
-    return i < 0 ? .vNull : rtItems(m["entries"])[i]["v"]
+    return i < 0 ? .vNull : rtItems(m[Name.n_entries])[i][Name.n_v]
 }
 /// A collection Scala reads as a function (`run.map(heights)`): a sequence as its element at an index, a map as its
 /// value at a key, a set as whether it holds a value.
-func _seqAsFn(_ xs: V) -> V { rtClosure({ env, args in env["xs"][args[V.vInt(0)]] }, rtObj(["xs": xs])) }
-func _mapAsFn(_ m: V) -> V { rtClosure({ env, args in _mapGet(env["m"], args[V.vInt(0)]) }, rtObj(["m": m])) }
-func _setAsFn(_ s: V) -> V { rtClosure({ env, args in _setHas(env["s"], args[V.vInt(0)]) }, rtObj(["s": s])) }
+func _seqAsFn(_ xs: V) -> V { rtClosure({ env, args in env[Name.n_xs][args[V.vInt(0)]] }, rtObj([Name.n_xs: xs])) }
+func _mapAsFn(_ m: V) -> V { rtClosure({ env, args in _mapGet(env[Name.n_m], args[V.vInt(0)]) }, rtObj([Name.n_m: m])) }
+func _setAsFn(_ s: V) -> V { rtClosure({ env, args in _setHas(env[Name.n_s], args[V.vInt(0)]) }, rtObj([Name.n_s: s])) }
 func _mapHas(_ m: V, _ k: V) -> V {
     if case .vNull = m { return .vBool(false) }
     if !_rtIsEntryMap(m) { return .vBool(rtHas(m, rtS(k))) }
@@ -1616,21 +2048,21 @@ func _mapPut(_ m0: V, _ k: V, _ v: V) -> V {
     if case .vNull = m0 { m = _mapEmpty() } else { m = m0 }
     var entries: [V] = []
     var replaced = false
-    for e in rtItems(m["entries"]) {
-        if !replaced && rtEq(e["k"], k) { entries.append(rtObj(["k": k, "v": v])); replaced = true }
+    for e in rtItems(m[Name.n_entries]) {
+        if !replaced && rtEq(e[Name.n_k], k) { entries.append(rtObj([Name.n_k: k, Name.n_v: v])); replaced = true }
         else { entries.append(e) }
     }
-    if !replaced { entries.append(rtObj(["k": k, "v": v])) }
-    return rtObj(["_map": .vBool(true), "entries": rtArr(entries)])
+    if !replaced { entries.append(rtObj([Name.n_k: k, Name.n_v: v])) }
+    return rtObj([Name.n__map: .vBool(true), Name.n_entries: rtArr(entries)])
 }
-func _mapPutT(_ m: V, _ t: V) -> V { _mapPut(m, t["_1"], t["_2"]) }
+func _mapPutT(_ m: V, _ t: V) -> V { _mapPut(m, t[Name.n__1], t[Name.n__2]) }
 func _mapRemove(_ m: V, _ k: V) -> V {
     if case .vNull = m { return _mapEmpty() }
-    return rtObj(["_map": .vBool(true), "entries": rtArr(rtItems(m["entries"]).filter { !rtEq($0["k"], k) })])
+    return rtObj([Name.n__map: .vBool(true), Name.n_entries: rtArr(rtItems(m[Name.n_entries]).filter { !rtEq($0[Name.n_k], k) })])
 }
-func _mapKeys(_ m: V) -> V { rtArr(rtItems(m["entries"]).map { $0["k"] }) }
-func _mapValues(_ m: V) -> V { rtArr(rtItems(m["entries"]).map { $0["v"] }) }
-func _mapToList(_ m: V) -> V { rtArr(rtItems(m["entries"]).map { Tuple2($0["k"], $0["v"]) }) }
+func _mapKeys(_ m: V) -> V { rtArr(rtItems(m[Name.n_entries]).map { $0[Name.n_k] }) }
+func _mapValues(_ m: V) -> V { rtArr(rtItems(m[Name.n_entries]).map { $0[Name.n_v] }) }
+func _mapToList(_ m: V) -> V { rtArr(rtItems(m[Name.n_entries]).map { Tuple2($0[Name.n_k], $0[Name.n_v]) }) }
 /// A map of `pairs`, a later key's value in place of an earlier's: in one pass where every key is a String, as an
 /// app's table of words is, where a put per pair copied the whole map each time.
 func _mapFromPairs(_ pairs: V) -> V {
@@ -1639,20 +2071,20 @@ func _mapFromPairs(_ pairs: V) -> V {
     var entries: [V] = []
     entries.reserveCapacity(items.count)
     for p in items {
-        guard case .vStr(let k) = p["_1"] else { return items.reduce(_mapEmpty()) { _mapPut($0, $1["_1"], $1["_2"]) } }
-        let e = rtObj(["k": p["_1"], "v": p["_2"]])
+        guard case .vStr(let k) = p[Name.n__1] else { return items.reduce(_mapEmpty()) { _mapPut($0, $1[Name.n__1], $1[Name.n__2]) } }
+        let e = rtObj([Name.n_k: p[Name.n__1], Name.n_v: p[Name.n__2]])
         if let i = at[k] { entries[i] = e } else { at[k] = entries.count; entries.append(e) }
     }
-    return rtObj(["_map": .vBool(true), "entries": rtArr(entries)])
+    return rtObj([Name.n__map: .vBool(true), Name.n_entries: rtArr(entries)])
 }
-func _mapConcat(_ m: V, _ pairs: V) -> V { rtItems(pairs).reduce(m) { _mapPut($0, $1["_1"], $1["_2"]) } }
+func _mapConcat(_ m: V, _ pairs: V) -> V { rtItems(pairs).reduce(m) { _mapPut($0, $1[Name.n__1], $1[Name.n__2]) } }
 func _mapRemoveAll(_ m: V, _ keys: V) -> V { rtItems(keys).reduce(m) { _mapRemove($0, $1) } }
 func _mapEq(_ a: V, _ b: V) -> V {
-    let ae = rtItems(a["entries"]), be = rtItems(b["entries"])
+    let ae = rtItems(a[Name.n_entries]), be = rtItems(b[Name.n_entries])
     if ae.count != be.count { return .vBool(false) }
     for e in ae {
-        let i = _mapFind(b, e["k"])
-        if i < 0 || !rtEq(be[i]["v"], e["v"]) { return .vBool(false) }
+        let i = _mapFind(b, e[Name.n_k])
+        if i < 0 || !rtEq(be[i][Name.n_v], e[Name.n_v]) { return .vBool(false) }
     }
     return .vBool(true)
 }
@@ -1668,14 +2100,14 @@ func _mapEq(_ a: V, _ b: V) -> V {
 // marks through objects' fields and never into a Swift closure, so a task waiting on a request across a collection
 // otherwise had its map function and its callback cleared under it, and the request answered into nothing.
 func RtTask(_ keep: [V], _ run: @escaping (V) throws -> V) -> V {
-    rtObj(["_cls": .vStr("Task"), "run": rtClosure({ _, args in try run(rtArg(rtItems(args), 0)) }, rtArr(keep))])
+    rtObj([Name.n__cls: .vStr("Task"), Name.n_run: rtClosure({ _, args in try run(rtArg(rtItems(args), 0)) }, rtArr(keep))])
 }
 func RtCb(_ keep: [V], _ f: @escaping (V, V) throws -> V) -> V {
     rtClosure({ _, args in let a = rtItems(args); return try f(rtArg(a, 0), rtArg(a, 1)) }, rtArr(keep))
 }
 func rtThunk(_ keep: [V], _ f: @escaping () throws -> V) -> V { rtClosure({ _, _ in try f() }, rtArr(keep)) }
 func rtB(_ v: V) -> Bool { if case .vBool(let b) = v { return b }; return false }
-func rtCall(_ cb: V, _ ok: Bool, _ v: V) throws { _ = try RtInvoke(cb, rtArr([.vBool(ok), v])) }
+func rtCall(_ cb: V, _ ok: Bool, _ v: V) throws { _ = try RtCall(cb, .vBool(ok), v) }
 /** The exception value of a thrown error, as the emitted `catch` sees it. */
 func rtErrorValue(_ error: Error) -> V {
     if let e = error as? RtError { return e.v }
@@ -1683,12 +2115,12 @@ func rtErrorValue(_ error: Error) -> V {
 }
 func RapidTask_run(_ t: V, _ cb: V) throws -> V {
     if case .vNull = t { try rtCall(cb, true, .vNull); return .vNull }
-    if rtS(t["_cls"]) == "Completable" {
-        if rtB(t["done"]) { try rtCall(cb, rtB(t["ok"]), t["value"]) }
-        else if case .vArr(let ws) = t["waiters"] { ws.items.append(cb) }
+    if rtS(t[Name.n__cls]) == "Completable" {
+        if rtB(t[Name.n_done]) { try rtCall(cb, rtB(t[Name.n_ok]), t[Name.n_value]) }
+        else if case .vArr(let ws) = t[Name.n_waiters] { ws.items.append(cb) }
         return .vNull
     }
-    _ = try RtInvoke(t["run"], rtArr([cb]))
+    _ = try RtCall(t[Name.n_run], cb)
     return .vNull
 }
 func RapidTaskObj_pure(_ v: V) -> V { RtTask([v]) { cb in try rtCall(cb, true, v); return .vNull } }
@@ -1717,13 +2149,13 @@ func RapidTaskObj_sleep(_ d: V) -> V {
     }
 }
 func RapidTaskObj_completable() -> V {
-    rtObj(["_cls": .vStr("Completable"), "done": .vBool(false), "ok": .vBool(false), "value": .vNull, "waiters": rtArr([])])
+    rtObj([Name.n__cls: .vStr("Completable"), Name.n_done: .vBool(false), Name.n_ok: .vBool(false), Name.n_value: .vNull, Name.n_waiters: rtArr([])])
 }
 func RtTaskComplete(_ c: V, _ ok: Bool, _ v: V) throws -> V {
-    if rtB(c["done"]) { return .vNull }
-    c["done"] = .vBool(true); c["ok"] = .vBool(ok); c["value"] = v
-    let ws = rtItems(c["waiters"])
-    c["waiters"] = rtArr([])
+    if rtB(c[Name.n_done]) { return .vNull }
+    c[Name.n_done] = .vBool(true); c[Name.n_ok] = .vBool(ok); c[Name.n_value] = v
+    let ws = rtItems(c[Name.n_waiters])
+    c[Name.n_waiters] = rtArr([])
     for w in ws { try rtCall(w, ok, v) }
     return .vNull
 }
@@ -1734,7 +2166,7 @@ func RapidTask_map(_ t: V, _ f: V) -> V {
         try RapidTask_run(t, RtCb([f, cb]) { ok, v in
             if !rtB(ok) { try rtCall(cb, false, v); return .vNull }
             let r: V
-            do { r = try RtInvoke(f, rtArr([v])) } catch { try rtCall(cb, false, rtErrorValue(error)); return .vNull }
+            do { r = try RtCall(f, v) } catch { try rtCall(cb, false, rtErrorValue(error)); return .vNull }
             try rtCall(cb, true, r)
             return .vNull
         })
@@ -1745,7 +2177,7 @@ func RapidTask_flatMap(_ t: V, _ f: V) -> V {
         try RapidTask_run(t, RtCb([f, cb]) { ok, v in
             if !rtB(ok) { try rtCall(cb, false, v); return .vNull }
             let nt: V
-            do { nt = try RtInvoke(f, rtArr([v])) } catch { try rtCall(cb, false, rtErrorValue(error)); return .vNull }
+            do { nt = try RtCall(f, v) } catch { try rtCall(cb, false, rtErrorValue(error)); return .vNull }
             return try RapidTask_run(nt, cb)
         })
     }
@@ -1755,7 +2187,7 @@ func RapidTask_handleError(_ t: V, _ f: V) -> V {
         try RapidTask_run(t, RtCb([f, cb]) { ok, v in
             if rtB(ok) { try rtCall(cb, true, v); return .vNull }
             let nt: V
-            do { nt = try RtInvoke(f, rtArr([v])) } catch { try rtCall(cb, false, rtErrorValue(error)); return .vNull }
+            do { nt = try RtCall(f, v) } catch { try rtCall(cb, false, rtErrorValue(error)); return .vNull }
             return try RapidTask_run(nt, cb)
         })
     }
@@ -1779,16 +2211,16 @@ func RapidTask_attempt(_ t: V) -> V {
 func RapidTask_timeout(_ t: V, _ d: V) -> V {
     let ms = rtDouble(RtDurationMs(d))
     return RtTask([t]) { cb in
-        let state = rtObj(["fired": .vBool(false)])
+        let state = rtObj([Name.n_fired: .vBool(false)])
         RtSetTimeout(ms, rtThunk([state, cb]) {
-            if rtB(state["fired"]) { return .vNull }
-            state["fired"] = .vBool(true)
+            if rtB(state[Name.n_fired]) { return .vNull }
+            state[Name.n_fired] = .vBool(true)
             try rtCall(cb, false, rtException("TimeoutException", "Task timed out after \(Int(ms)) ms"))
             return .vNull
         })
         return try RapidTask_run(t, RtCb([state, cb]) { ok, v in
-            if rtB(state["fired"]) { return .vNull }
-            state["fired"] = .vBool(true)
+            if rtB(state[Name.n_fired]) { return .vNull }
+            state[Name.n_fired] = .vBool(true)
             try rtCall(cb, rtB(ok), v)
             return .vNull
         })
@@ -1809,16 +2241,16 @@ func RapidTask_start(_ t: V) throws -> V {
 }
 func RapidTask_startUnit(_ t: V) throws -> V { _ = try RapidTask_start(t); return .vNull }
 func RapidTask_sync(_ t: V) throws -> V {
-    let box = rtObj(["done": .vBool(false), "ok": .vBool(false), "v": .vNull])
+    let box = rtObj([Name.n_done: .vBool(false), Name.n_ok: .vBool(false), Name.n_v: .vNull])
     _ = try RapidTask_run(t, RtCb([box]) { ok, v in
-        box["done"] = .vBool(true); box["ok"] = ok; box["v"] = v
+        box[Name.n_done] = .vBool(true); box[Name.n_ok] = ok; box[Name.n_v] = v
         return .vNull
     })
-    if !rtB(box["done"]) {
+    if !rtB(box[Name.n_done]) {
         try RtThrow(rtException("IllegalStateException", "Task.sync: the task did not complete at once (one thread)"))
     }
-    if !rtB(box["ok"]) { try RtThrow(box["v"]) }
-    return box["v"]
+    if !rtB(box[Name.n_ok]) { try RtThrow(box[Name.n_v]) }
+    return box[Name.n_v]
 }
 /** A one-shot timer on the main queue: `cb` (a zero-argument closure) runs after `ms`, held for the cycle collector
   * until then, and what it throws is reported (RtReportError) as nothing caught it, the timer said with it
@@ -1835,7 +2267,7 @@ func RtSetTimeout(_ ms: Double, _ cb: V) {
 
 /** The timers set (RtSetTimeout, uiAfter, uiLater), each numbered for what it says should it fail. */
 enum RtTimers {
-    static var next = 0
+    @exclusivity(unchecked) static var next = 0
 }
 
 /** A timer's closure run (the timer `id`, set `seconds` ahead): what it throws, or a closure that is not one any more,
@@ -1850,7 +2282,7 @@ func RtTimerRun(_ id: Int, _ seconds: Double, _ cb: V) {
         RtReportProblem(place(), "the timer's closure is gone: " + rtKindName(cb), "")
         return
     }
-    do { _ = try RtInvoke(cb, rtArr([])) }
+    do { _ = try RtCall(cb) }
     catch { RtReportError(place(), error) }
 }
 
@@ -1861,15 +2293,15 @@ func RtDescribe(_ v: V, _ depth: Int) -> String {
     guard case .vObj(let o) = v else { return rtKindName(v) }
     if o.fields.isEmpty { return "an object the collector cleared" }
     guard rtIsFn(v) else {
-        if case .vStr(let c) = v["_cls"] { return "a " + c }
+        if case .vStr(let c) = v[Name.n__cls] { return "a " + c }
         return "an object"
     }
-    switch v["env"] {
+    switch v[Name.n_env] {
     case .vObj(let env):
         let me = env.fields["self"] ?? .vNull
         var owner = "an object"
-        if case .vStr(let c) = me["_cls"] { owner = c } else if case .vNull = me { owner = "no object" }
-        let names = env.fields.keys.filter { $0 != "self" }.sorted()
+        if case .vStr(let c) = me[Name.n__cls] { owner = c } else if case .vNull = me { owner = "no object" }
+        let names = env.fields.keys.filter { $0 != "self" && $0 != "fn" }.sorted()
         return "a closure of " + owner + (names.isEmpty ? "" : " holding " + names.joined(separator: ", "))
     case .vArr(let kept):
         let inner = kept.items.filter { rtIsFn($0) }
@@ -1885,7 +2317,7 @@ func RtDescribe(_ v: V, _ depth: Int) -> String {
 /** A closure value the program made: an object with its `fn` (a `.vFn` alone is a runtime's own slot). The emitted
   * code makes every lambda one of these, so a hook is checked with this and never with `case .vFn`. */
 func rtIsFn(_ v: V) -> Bool {
-    if case .vObj = v, case .vFn = v["fn"] { return true }
+    if case .vObj = v, case .vFn = v[Name.n_fn] { return true }
     return false
 }
 
@@ -1893,10 +2325,10 @@ func rtIsFn(_ v: V) -> Bool {
   * keeps to call later. The cycle collector sees only what the program's own objects reach, so each is a root
   * (`RtHeld.roots`) until it is let go, or its fields would be cleared under it and the call later find nothing. */
 enum RtHeld {
-    static var values: [Int: V] = [:]
-    static var next = 0
+    @exclusivity(unchecked) static var values: [Int: V] = [:]
+    @exclusivity(unchecked) static var next = 0
     /** More roots, asked for at each collection: a view's handlers, kept with the view and gone with it. */
-    static var providers: [() -> [V]] = []
+    @exclusivity(unchecked) static var providers: [() -> [V]] = []
 
     /** `v` held until `release(the answer)`. */
     static func hold(_ v: V) -> Int {
@@ -1918,9 +2350,9 @@ enum RtHeld {
 /** What nothing caught: told to the app's hook (Platform.onError), counted, and written to the console. */
 enum RtErrors {
     /** `(message, stack)`, a closure of the program's (uiOnError), or null. */
-    static var hook: V = .vNull
-    static var seen = 0
-    static var reporting = false
+    @exclusivity(unchecked) static var hook: V = .vNull
+    @exclusivity(unchecked) static var seen = 0
+    @exclusivity(unchecked) static var reporting = false
 }
 
 /** `error`, thrown out of `place` (a key, a frame, a timer, a task) with nothing to catch it: written to the console
@@ -1946,7 +2378,7 @@ func RtReportProblem(_ place: String, _ message: String, _ stack: String) {
     print("[error] in " + place + ": " + message)
     if !rtIsFn(RtErrors.hook) || RtErrors.reporting { return }
     RtErrors.reporting = true
-    do { _ = try RtInvoke(RtErrors.hook, rtArr([.vStr(message), .vStr(stack)])) }
+    do { _ = try RtCall(RtErrors.hook, .vStr(message), .vStr(stack)) }
     catch { print("[error] the error hook failed too: " + rtS(_getMessage(rtErrorValue(error)))) }
     RtErrors.reporting = false
 }
@@ -2010,6 +2442,9 @@ func rtToJsonAny(_ v: V) -> Any {
         for (k, x) in o.fields { d[k] = rtToJsonAny(x) }
         return d
     case .vArr(let a): return a.items.map(rtToJsonAny)
+    case .vRef:
+        if case .vRef = _decJson(v) { return rtS(v) }
+        return rtToJsonAny(_decJson(v))
     default: return rtS(v)
     }
 }
@@ -2028,7 +2463,7 @@ func _jsonGet(_ j: V, _ key: V) -> V {
 func _jsonOpt(_ j: V, _ key: V) -> V { _jsonGet(j, key) }
 func _jsonObj(_ pairs: V) -> V {
     var fields: [String: V] = [:]
-    for p in rtItems(pairs) { fields[rtS(p["_1"])] = p["_2"] }
+    for p in rtItems(pairs) { fields[rtS(p[Name.n__1])] = p[Name.n__2] }
     return rtBag(fields)
 }
 func _json_asString(_ j: V) -> V { _str(j) }
@@ -2064,60 +2499,66 @@ func _json_toString(_ j: V) -> V { _jsonFormat(j) }
 /// RW.static an empty object. Option, List, Set and Map wrap their elements' codecs, and a Map of other keys than
 /// Strings is an array of key and value pairs (`_rwMapKV`). `_rwNone` is a codec the compiler could not make (a gap
 /// of the emit): it throws rather than pass a value through as JSON. As the Roku's (RokuEmitter's codecShimsBrs).
-func _rw(_ name: V) -> V { rtObj(["_cls": .vStr("RW"), "name": name]) }
+func _rw(_ name: V) -> V { rtObj([Name.n__cls: .vStr("RW"), Name.n_name: name]) }
 func _rwGen(_ cls: V, _ keys: V, _ slots: V, _ rws: V, _ ctor: V, _ defs: V = .vNull, _ has: V = .vNull) -> V {
-    rtObj(["_cls": .vStr("RW"), "kind": .vStr("case"), "cls": cls, "keys": keys, "slots": slots, "rws": rws, "ctor": ctor,
-           "defs": defs, "has": has])
+    rtObj([Name.n__cls: .vStr("RW"), Name.n_kind: .vStr("case"), Name.n_cls: cls, Name.n_keys: keys, Name.n_slots: slots, Name.n_rws: rws, Name.n_ctor: ctor,
+           Name.n_defs: defs, Name.n_has: has])
 }
-func _rwOpt(_ inner: V) -> V { rtObj(["_cls": .vStr("RW"), "kind": .vStr("opt"), "inner": inner]) }
-func _rwList(_ inner: V) -> V { rtObj(["_cls": .vStr("RW"), "kind": .vStr("list"), "inner": inner]) }
-func _rwSet(_ inner: V) -> V { rtObj(["_cls": .vStr("RW"), "kind": .vStr("set"), "inner": inner]) }
-func _rwMap(_ inner: V) -> V { rtObj(["_cls": .vStr("RW"), "kind": .vStr("map"), "inner": inner]) }
-func _rwMapKV(_ key: V, _ inner: V) -> V { rtObj(["_cls": .vStr("RW"), "kind": .vStr("mapkv"), "key": key, "inner": inner]) }
+func _rwOpt(_ inner: V) -> V { rtObj([Name.n__cls: .vStr("RW"), Name.n_kind: .vStr("opt"), Name.n_inner: inner]) }
+func _rwList(_ inner: V) -> V { rtObj([Name.n__cls: .vStr("RW"), Name.n_kind: .vStr("list"), Name.n_inner: inner]) }
+/// A tuple's, by each of its values': a list of them.
+func _rwTuple(_ rws: V) -> V { rtObj([Name.n__cls: .vStr("RW"), Name.n_kind: .vStr("tuple"), Name.n_rws: rws]) }
+func _rwSet(_ inner: V) -> V { rtObj([Name.n__cls: .vStr("RW"), Name.n_kind: .vStr("set"), Name.n_inner: inner]) }
+func _rwMap(_ inner: V) -> V { rtObj([Name.n__cls: .vStr("RW"), Name.n_kind: .vStr("map"), Name.n_inner: inner]) }
+func _rwMapKV(_ key: V, _ inner: V) -> V { rtObj([Name.n__cls: .vStr("RW"), Name.n_kind: .vStr("mapkv"), Name.n_key: key, Name.n_inner: inner]) }
 /// Values by their names: an enum's (`Priority.High`, read too by its case alone, any case), or RW.enumeration's
 /// (`names` an array, or its `asString` to name each value by), read in any case unless `caseSensitive`.
 func _rwNamed(_ values: V, _ names: V, _ mode: V, _ caseSensitive: V) throws -> V {
     var named = names
-    if case .vArr = names {} else { named = rtArr(try rtItems(values).map { try RtInvoke(names, rtArr([$0])) }) }
-    return rtObj(["_cls": .vStr("RW"), "kind": .vStr("named"), "values": values, "names": named, "mode": mode,
-                  "cs": caseSensitive])
+    if case .vArr = names {} else { named = rtArr(try rtItems(values).map { try RtCall(names, $0) }) }
+    return rtObj([Name.n__cls: .vStr("RW"), Name.n_kind: .vStr("named"), Name.n_values: values, Name.n_names: named, Name.n_mode: mode,
+                  Name.n_cs: caseSensitive])
 }
-func _rwVia(_ w: V, _ r: V) -> V { rtObj(["_cls": .vStr("RW"), "kind": .vStr("via"), "w": w, "r": r]) }
-func _rwStatic(_ value: V) -> V { rtObj(["_cls": .vStr("RW"), "kind": .vStr("static"), "value": value]) }
+func _rwVia(_ w: V, _ r: V) -> V { rtObj([Name.n__cls: .vStr("RW"), Name.n_kind: .vStr("via"), Name.n_w: w, Name.n_r: r]) }
+func _rwStatic(_ value: V) -> V { rtObj([Name.n__cls: .vStr("RW"), Name.n_kind: .vStr("static"), Name.n_value: value]) }
 /// A sealed trait's cases, or RW.poly's: each by its wire name, the leaf an older wire form names it by ("" for
 /// none), what tells its values (its class's `_cls`, or the singleton itself), its codec, and whether that codec is
 /// polymorphic itself and reads the whole object; `wrap` puts a case written as other than an object under `value`
 /// (RW.gen's), where RW.poly's writes the `type` alone.
 func _rwPoly(_ field: V, _ wires: V, _ leaves: V, _ tags: V, _ rws: V, _ nested: V, _ wrap: V) -> V {
-    rtObj(["_cls": .vStr("RW"), "kind": .vStr("poly"), "field": field, "wires": wires, "leaves": leaves, "tags": tags,
-           "rws": rws, "nested": nested, "wrap": wrap])
+    rtObj([Name.n__cls: .vStr("RW"), Name.n_kind: .vStr("poly"), Name.n_field: field, Name.n_wires: wires, Name.n_leaves: leaves, Name.n_tags: tags,
+           Name.n_rws: rws, Name.n_nested: nested, Name.n_wrap: wrap])
 }
-func _rwNone(_ what: V) -> V { rtObj(["_cls": .vStr("RW"), "kind": .vStr("none"), "what": what]) }
+func _rwNone(_ what: V) -> V { rtObj([Name.n__cls: .vStr("RW"), Name.n_kind: .vStr("none"), Name.n_what: what]) }
 func rwThrow(_ message: String) throws -> V { try RtThrow(rtException("RuntimeException", message)) }
 /// JSON → value
 func _rwRead(_ rw: V, _ j: V) throws -> V {
-    guard case .vObj = rw, case .vStr(let kind) = rw["kind"] else { return j }
+    guard case .vObj = rw, case .vStr(let kind) = rw[Name.n_kind] else { return try rwPlainRead(rw, j) }
     if case .vNull = j { return j }
     switch kind {
-    case "opt": return try _rwRead(rw["inner"], j)
-    case "list": return rtArr(try rtItems(j).map { try _rwRead(rw["inner"], $0) })
-    case "set": return _distinct(rtArr(try rtItems(j).map { try _rwRead(rw["inner"], $0) }))
+    case "opt": return try _rwRead(rw[Name.n_inner], j)
+    case "tuple":
+        let rws = rtItems(rw[Name.n_rws]), all = rtItems(j)
+        if rws.count != all.count { _ = try RtThrow(rtException("RuntimeException", "Invalid shape for tuple\(rws.count): \(rtS(j))")) }
+        return rtTuple(try zip(rws, all).map { try _rwRead($0, $1) })
+    case "list": return rtArr(try rtItems(j).map { try _rwRead(rw[Name.n_inner], $0) })
+    case "set": return _distinct(rtArr(try rtItems(j).map { try _rwRead(rw[Name.n_inner], $0) }))
     case "map":
         var m = _mapEmpty()
-        if case .vObj(let o) = j { for (k, x) in o.fields { m = _mapPut(m, .vStr(k), try _rwRead(rw["inner"], x)) } }
+        if case .vObj(let o) = j { for (k, x) in o.fields { m = _mapPut(m, .vStr(k), try _rwRead(rw[Name.n_inner], x)) } }
         return m
     case "mapkv":
         var m = _mapEmpty()
-        for e in rtItems(j) { m = _mapPut(m, try _rwRead(rw["key"], e["key"]), try _rwRead(rw["inner"], e["value"])) }
+        for e in rtItems(j) { m = _mapPut(m, try _rwRead(rw[Name.n_key], e[Name.n_key]), try _rwRead(rw[Name.n_inner], e[Name.n_value])) }
         return m
     case "named": return try rwNamedRead(rw, j)
     case "poly": return try rwPolyRead(rw, j)
-    case "via": return try RtInvoke(rw["r"], rtArr([j]))
-    case "static": return rw["value"]
-    case "none": return try rwThrow("no codec for " + rtS(rw["what"]) + " on this device")
+    case "via": return try RtCall(rw[Name.n_r], j)
+    case "static": return rw[Name.n_value]
+    case "none": return try rwThrow("no codec for " + rtS(rw[Name.n_what]) + " on this device")
     default:
-        let keys = rtItems(rw["keys"]), slots = rtItems(rw["slots"]), rws = rtItems(rw["rws"])
-        let defs = rtItems(rw["defs"]), has = rtItems(rw["has"])
+        let keys = rtItems(rw[Name.n_keys]), slots = rtItems(rw[Name.n_slots]), rws = rtItems(rw[Name.n_rws])
+        let defs = rtItems(rw[Name.n_defs]), has = rtItems(rw[Name.n_has])
         var args: [V] = []
         for i in keys.indices {
             let key = rtS(keys[i])
@@ -2127,8 +2568,8 @@ func _rwRead(_ rw: V, _ j: V) throws -> V {
             if missing && i < has.count && has[i].rtTrue { args.append(defs[i]) }
             else { args.append(try _rwRead(rws[i], j[key])) }
         }
-        if case .vFn(let f) = rw["ctor"] { return try f.call(args) }
-        let o = rtObj(["_cls": rw["cls"], "_fields": rw["slots"]])
+        if case .vFn(let f) = rw[Name.n_ctor] { return try f.call(args) }
+        let o = rtObj([Name.n__cls: rw[Name.n_cls], Name.n__fields: rw[Name.n_slots]])
         for i in slots.indices { o[rtS(slots[i])] = args[i] }
         return o
     }
@@ -2139,8 +2580,8 @@ func rwSame(_ a: String, _ b: String, _ caseSensitive: Bool) -> Bool {
 func rwLeaf(_ s: String) -> String { s.split(separator: ".").last.map(String.init) ?? s }
 func rwNamedRead(_ rw: V, _ j: V) throws -> V {
     guard case .vStr(let name) = j else { return try rwThrow("expected a string for an enumeration, got " + rtS(_jsonFormat(j))) }
-    let names = rtItems(rw["names"]).map(rtS), values = rtItems(rw["values"])
-    let isEnum = rtS(rw["mode"]) == "enum", cs = rw["cs"].rtTrue
+    let names = rtItems(rw[Name.n_names]).map(rtS), values = rtItems(rw[Name.n_values])
+    let isEnum = rtS(rw[Name.n_mode]) == "enum", cs = rw[Name.n_cs].rtTrue
     // the name as written (an enum's exactly), then the last part of it alone (an enum's in any case)
     if let i = names.firstIndex(where: { rwSame($0, name, isEnum || cs) }) { return values[i] }
     let leaves = names.indices.filter { rwSame(rwLeaf(names[$0]), name, !isEnum && cs) }
@@ -2150,11 +2591,11 @@ func rwNamedRead(_ rw: V, _ j: V) throws -> V {
 }
 func rwPolyRead(_ rw: V, _ j: V) throws -> V {
     guard case .vObj(let o) = j else { return try rwThrow("expected a JSON object for a polymorphic type, got " + rtS(_jsonFormat(j))) }
-    let field = rtS(rw["field"])
+    let field = rtS(rw[Name.n_field])
     guard case .vStr(let t) = j[field] else {
         return try rwThrow("missing or invalid '\(field)' field in JSON for a polymorphic type")
     }
-    let wires = rtItems(rw["wires"]).map(rtS), leaves = rtItems(rw["leaves"]).map(rtS)
+    let wires = rtItems(rw[Name.n_wires]).map(rtS), leaves = rtItems(rw[Name.n_leaves]).map(rtS)
     var found = wires.firstIndex(of: t)
     if found == nil {
         // an older wire form: the case's name alone, in any case, where it names one case
@@ -2163,67 +2604,68 @@ func rwPolyRead(_ rw: V, _ j: V) throws -> V {
         found = matches.first
     }
     guard let i = found else { return try rwThrow("unknown type discriminator: \(t)") }
-    let codec = rtItems(rw["rws"])[i]
-    if rtItems(rw["nested"])[i].rtTrue { return try _rwRead(codec, j) }
+    let codec = rtItems(rw[Name.n_rws])[i]
+    if rtItems(rw[Name.n_nested])[i].rtTrue { return try _rwRead(codec, j) }
     var fields = o.fields
     fields[field] = nil
     return try _rwRead(codec, rtBag(fields))
 }
 /// value → JSON
 func _rwWrite(_ rw: V, _ v: V) throws -> V {
-    guard case .vObj = rw, case .vStr(let kind) = rw["kind"] else { return v }
+    guard case .vObj = rw, case .vStr(let kind) = rw[Name.n_kind] else { return _decJson(v) }
     if case .vNull = v { return v }
     switch kind {
-    case "opt": return try _rwWrite(rw["inner"], v)
-    case "list", "set": return rtArr(try rtItems(v).map { try _rwWrite(rw["inner"], $0) })
+    case "opt": return try _rwWrite(rw[Name.n_inner], _someValue(v))
+    case "list", "set": return rtArr(try rtItems(v).map { try _rwWrite(rw[Name.n_inner], $0) })
+    case "tuple": return rtArr(try rtItems(rw[Name.n_rws]).enumerated().map { try _rwWrite($1, v["_\($0 + 1)"]) })
     case "map":
         var fields: [String: V] = [:]
-        for t in rtItems(_mapToList(v)) { fields[rtS(t["_1"])] = try _rwWrite(rw["inner"], t["_2"]) }
+        for t in rtItems(_mapToList(v)) { fields[rtS(t[Name.n__1])] = try _rwWrite(rw[Name.n_inner], t[Name.n__2]) }
         return rtBag(fields)
     case "mapkv":
         return rtArr(try rtItems(_mapToList(v)).map {
-            rtObj(["key": try _rwWrite(rw["key"], $0["_1"]), "value": try _rwWrite(rw["inner"], $0["_2"])])
+            rtObj([Name.n_key: try _rwWrite(rw[Name.n_key], $0[Name.n__1]), Name.n_value: try _rwWrite(rw[Name.n_inner], $0[Name.n__2])])
         })
     case "named":
-        let values = rtItems(rw["values"])
-        if let i = values.firstIndex(where: { rtEq($0, v) }) { return rtItems(rw["names"])[i] }
+        let values = rtItems(rw[Name.n_values])
+        if let i = values.firstIndex(where: { rtEq($0, v) }) { return rtItems(rw[Name.n_names])[i] }
         return try rwThrow("no name for " + rtS(v))
     case "poly": return try rwPolyWrite(rw, v)
-    case "via": return try RtInvoke(rw["w"], rtArr([v]))
+    case "via": return try RtCall(rw[Name.n_w], v)
     case "static": return rtBag([:])
-    case "none": return try rwThrow("no codec for " + rtS(rw["what"]) + " on this device")
+    case "none": return try rwThrow("no codec for " + rtS(rw[Name.n_what]) + " on this device")
     default:
-        let keys = rtItems(rw["keys"]), slots = rtItems(rw["slots"]), rws = rtItems(rw["rws"])
+        let keys = rtItems(rw[Name.n_keys]), slots = rtItems(rw[Name.n_slots]), rws = rtItems(rw[Name.n_rws])
         var fields: [String: V] = [:]
         for i in keys.indices { fields[rtS(keys[i])] = try _rwWrite(rws[i], v[rtS(slots[i])]) }
         return rtBag(fields)
     }
 }
 func rwPolyWrite(_ rw: V, _ v: V) throws -> V {
-    let tags = rtItems(rw["tags"])
+    let tags = rtItems(rw[Name.n_tags])
     let found = tags.firstIndex(where: { tag in
         switch tag {
-        case .vStr(let cls): return rtS(v["_cls"]) == cls
+        case .vStr(let cls): return rtS(v[Name.n__cls]) == cls
         case .vNull: return false
         default: return rtEq(v, tag)
         }
     })
     guard let i = found else { return try rwThrow("unknown subtype: " + rtS(v)) }
-    let field = rtS(rw["field"]), wire = rtItems(rw["wires"])[i]
-    let j = try _rwWrite(rtItems(rw["rws"])[i], v)
+    let field = rtS(rw[Name.n_field]), wire = rtItems(rw[Name.n_wires])[i]
+    let j = try _rwWrite(rtItems(rw[Name.n_rws])[i], v)
     if case .vObj = j {
         j[field] = wire
         return j
     }
     var fields: [String: V] = [field: wire]
-    if rw["wrap"].rtTrue { fields["value"] = j }
+    if rw[Name.n_wrap].rtTrue { fields["value"] = j }
     return rtBag(fields)
 }
 /// A Scala 3 enum's simple case: one singleton per (enum, case), named by `toString`, ordered by `ordinal`.
 func RtEnum(_ cls: V, _ name: V, _ ordinal: V) -> V {
     let key = "__enum_" + rtS(cls) + "_" + rtS(name)
     if case .vObj = ga[key] { return ga[key] }
-    let e = rtObj(["_cls": cls, "_enum": name, "ordinal": ordinal, "toString": rtFn { (s: V) in s["_enum"] }])
+    let e = rtObj([Name.n__cls: cls, Name.n__enum: name, Name.n_ordinal: ordinal, Name.n_toString: rtFn { (s: V) in s[Name.n__enum] }])
     ga[key] = e
     return e
 }
@@ -2232,16 +2674,16 @@ func RtEnum(_ cls: V, _ name: V, _ ordinal: V) -> V {
 func RtEnumOf(_ cs: V, _ vt: V, _ cls: V, _ name: V, _ ordinal: V) -> V {
     guard case .vObj(let t) = vt, let c = t.cls else { return RtEnum(cls, name, ordinal) }
     let e = rtNewOf(c)
-    e["_enum"] = name
-    e["ordinal"] = ordinal
-    if !t.has(Names.id("toString")) { e["toString"] = rtFn { (s: V) in s["_enum"] } }
+    e[Name.n__enum] = name
+    e[Name.n_ordinal] = ordinal
+    if !t.has(Names.id("toString")) { e[Name.n_toString] = rtFn { (s: V) in s[Name.n__enum] } }
     if case .vArr(let a) = cs { a.items.append(e) }
     return e
 }
 /// An enum with members' `values`: its cases, in an array of their own.
 func _enumValues(_ cs: V) -> V { rtArr(rtItems(cs)) }
 /// An Ordered value of the program's compared with another by its `compare` (`a < b` is `_ordCompare(a, b) < 0`).
-func _ordCompare(_ a: V, _ b: V) throws -> V { try a["compare"](a, b) }
+func _ordCompare(_ a: V, _ b: V) throws -> V { try a[Name.n_compare](a, b) }
 /// The greatest (`max`) or least of Ordered values, the first of equals, as Scala's `max` and `min` are.
 func _extremeOrdered(_ xs: V, _ greatest: Bool) throws -> V {
     let items = rtItems(xs)
@@ -2254,7 +2696,7 @@ func _extremeOrdered(_ xs: V, _ greatest: Bool) throws -> V {
 }
 /// An enum's `valueOf(name)` over its `values`, throwing as the JVM does for no such case.
 func _enumValueOf(_ values: V, _ name: V) throws -> V {
-    if let e = rtItems(values).first(where: { rtS($0["_enum"]) == rtS(name) }) { return e }
+    if let e = rtItems(values).first(where: { rtS($0[Name.n__enum]) == rtS(name) }) { return e }
     return try RtThrow(IllegalArgumentException_new(.vStr("enum case not found: " + rtS(name))))
 }
 /// An enum's `fromOrdinal(i)` over its `values`, throwing as the JVM does for no such case.
@@ -2268,56 +2710,56 @@ func _enumFromOrdinal(_ values: V, _ i: V) throws -> V {
 
 // MARK: - java.lang.Object: `new Object` is a lock (a synchronized block is just the block), so any distinct value does
 
-func Object_new() -> V { rtObj(["_cls": .vStr("Object")]) }
+func Object_new() -> V { rtObj([Name.n__cls: .vStr("Object")]) }
 
 // MARK: - java.util.concurrent.ConcurrentHashMap, AtomicLong / AtomicInteger, UUID, System, scribe
 
-func ConcurrentHashMap_new() -> V { rtObj(["_cls": .vStr("ConcurrentHashMap"), "m": rtBag([:])]) }
-func ConcurrentHashMap_put(_ s: V, _ k: V, _ v: V) -> V { let m = s["m"]; let old = m[rtS(k)]; m[rtS(k)] = v; return old }
-func ConcurrentHashMap_get(_ s: V, _ k: V) -> V { s["m"][rtS(k)] }
+func ConcurrentHashMap_new() -> V { rtObj([Name.n__cls: .vStr("ConcurrentHashMap"), Name.n_m: rtBag([:])]) }
+func ConcurrentHashMap_put(_ s: V, _ k: V, _ v: V) -> V { let m = s[Name.n_m]; let old = m[rtS(k)]; m[rtS(k)] = v; return old }
+func ConcurrentHashMap_get(_ s: V, _ k: V) -> V { s[Name.n_m][rtS(k)] }
 func ConcurrentHashMap_remove(_ s: V, _ k: V) -> V {
-    let m = s["m"]; let old = m[rtS(k)]
+    let m = s[Name.n_m]; let old = m[rtS(k)]
     if case .vObj(let o) = m { o.remove(rtS(k)) }
     return old
 }
-func ConcurrentHashMap_getOrDefault(_ s: V, _ k: V, _ d: V) -> V { rtHas(s["m"], rtS(k)) ? s["m"][rtS(k)] : d }
-func ConcurrentHashMap_containsKey(_ s: V, _ k: V) -> V { .vBool(rtHas(s["m"], rtS(k))) }
+func ConcurrentHashMap_getOrDefault(_ s: V, _ k: V, _ d: V) -> V { rtHas(s[Name.n_m], rtS(k)) ? s[Name.n_m][rtS(k)] : d }
+func ConcurrentHashMap_containsKey(_ s: V, _ k: V) -> V { .vBool(rtHas(s[Name.n_m], rtS(k))) }
 func ConcurrentHashMap_computeIfAbsent(_ s: V, _ k: V, _ f: V) throws -> V {
-    let m = s["m"]
+    let m = s[Name.n_m]
     if rtHas(m, rtS(k)) { return m[rtS(k)] }
-    let v = try RtInvoke(f, rtArr([k]))
+    let v = try RtCall(f, k)
     m[rtS(k)] = v
     return v
 }
-func ConcurrentHashMap_values(_ s: V) -> V { if case .vObj(let o) = s["m"] { return rtArr(Array(o.fields.values)) }; return rtArr([]) }
-func ConcurrentHashMap_size(_ s: V) -> V { if case .vObj(let o) = s["m"] { return .vInt(o.fields.count) }; return .vInt(0) }
-func ConcurrentHashMap_isEmpty(_ s: V) -> V { if case .vObj(let o) = s["m"] { return .vBool(o.fields.isEmpty) }; return .vBool(true) }
-func ConcurrentHashMap_clear(_ s: V) -> V { if case .vObj(let o) = s["m"] { o.clear() }; return .vNull }
+func ConcurrentHashMap_values(_ s: V) -> V { if case .vObj(let o) = s[Name.n_m] { return rtArr(Array(o.fields.values)) }; return rtArr([]) }
+func ConcurrentHashMap_size(_ s: V) -> V { if case .vObj(let o) = s[Name.n_m] { return .vInt(o.fields.count) }; return .vInt(0) }
+func ConcurrentHashMap_isEmpty(_ s: V) -> V { if case .vObj(let o) = s[Name.n_m] { return .vBool(o.fields.isEmpty) }; return .vBool(true) }
+func ConcurrentHashMap_clear(_ s: V) -> V { if case .vObj(let o) = s[Name.n_m] { o.clear() }; return .vNull }
 func ConcurrentHashMap_forEach(_ s: V, _ f: V) throws -> V {
-    if case .vObj(let o) = s["m"] { for (k, v) in o.fields { _ = try RtInvoke(f, rtArr([.vStr(k), v])) } }
+    if case .vObj(let o) = s[Name.n_m] { for (k, v) in o.fields { _ = try RtCall(f, .vStr(k), v) } }
     return .vNull
 }
-func ConcurrentLinkedQueue_new() -> V { rtObj(["_cls": .vStr("ConcurrentLinkedQueue"), "items": rtArr([])]) }
-func ConcurrentLinkedQueue_add(_ s: V, _ x: V) -> V { if case .vArr(let a) = s["items"] { a.items.append(x) }; return .vBool(true) }
+func ConcurrentLinkedQueue_new() -> V { rtObj([Name.n__cls: .vStr("ConcurrentLinkedQueue"), Name.n_items: rtArr([])]) }
+func ConcurrentLinkedQueue_add(_ s: V, _ x: V) -> V { if case .vArr(let a) = s[Name.n_items] { a.items.append(x) }; return .vBool(true) }
 func ConcurrentLinkedQueue_offer(_ s: V, _ x: V) -> V { ConcurrentLinkedQueue_add(s, x) }
 func ConcurrentLinkedQueue_poll(_ s: V) -> V {
-    if case .vArr(let a) = s["items"], !a.items.isEmpty { return a.items.removeFirst() }
+    if case .vArr(let a) = s[Name.n_items], !a.items.isEmpty { return a.items.removeFirst() }
     return .vNull
 }
-func ConcurrentLinkedQueue_peek(_ s: V) -> V { rtItems(s["items"]).first ?? .vNull }
-func ConcurrentLinkedQueue_isEmpty(_ s: V) -> V { .vBool(rtItems(s["items"]).isEmpty) }
-func ConcurrentLinkedQueue_size(_ s: V) -> V { .vInt(rtItems(s["items"]).count) }
-func ConcurrentLinkedQueue_clear(_ s: V) -> V { if case .vArr(let a) = s["items"] { a.items.removeAll() }; return .vNull }
-func AtomicLong_new(_ v: V = .vInt(0)) -> V { rtObj(["_cls": .vStr("AtomicLong"), "value": v]) }
-func AtomicInteger_new(_ v: V = .vInt(0)) -> V { rtObj(["_cls": .vStr("AtomicInteger"), "value": v]) }
-func AtomicLong_get(_ s: V) -> V { s["value"] }
-func AtomicLong_set(_ s: V, _ v: V) -> V { s["value"] = v; return .vNull }
-func AtomicLong_incrementAndGet(_ s: V) -> V { s["value"] = s["value"] + .vInt(1); return s["value"] }
-func AtomicLong_decrementAndGet(_ s: V) -> V { s["value"] = s["value"] - .vInt(1); return s["value"] }
-func AtomicLong_getAndIncrement(_ s: V) -> V { let old = s["value"]; s["value"] = old + .vInt(1); return old }
-func AtomicLong_addAndGet(_ s: V, _ d: V) -> V { s["value"] = s["value"] + d; return s["value"] }
+func ConcurrentLinkedQueue_peek(_ s: V) -> V { rtItems(s[Name.n_items]).first ?? .vNull }
+func ConcurrentLinkedQueue_isEmpty(_ s: V) -> V { .vBool(rtItems(s[Name.n_items]).isEmpty) }
+func ConcurrentLinkedQueue_size(_ s: V) -> V { .vInt(rtItems(s[Name.n_items]).count) }
+func ConcurrentLinkedQueue_clear(_ s: V) -> V { if case .vArr(let a) = s[Name.n_items] { a.items.removeAll() }; return .vNull }
+func AtomicLong_new(_ v: V = .vInt(0)) -> V { rtObj([Name.n__cls: .vStr("AtomicLong"), Name.n_value: v]) }
+func AtomicInteger_new(_ v: V = .vInt(0)) -> V { rtObj([Name.n__cls: .vStr("AtomicInteger"), Name.n_value: v]) }
+func AtomicLong_get(_ s: V) -> V { s[Name.n_value] }
+func AtomicLong_set(_ s: V, _ v: V) -> V { s[Name.n_value] = v; return .vNull }
+func AtomicLong_incrementAndGet(_ s: V) -> V { s[Name.n_value] = s[Name.n_value] + .vInt(1); return s[Name.n_value] }
+func AtomicLong_decrementAndGet(_ s: V) -> V { s[Name.n_value] = s[Name.n_value] - .vInt(1); return s[Name.n_value] }
+func AtomicLong_getAndIncrement(_ s: V) -> V { let old = s[Name.n_value]; s[Name.n_value] = old + .vInt(1); return old }
+func AtomicLong_addAndGet(_ s: V, _ d: V) -> V { s[Name.n_value] = s[Name.n_value] + d; return s[Name.n_value] }
 func AtomicLong_compareAndSet(_ s: V, _ expect: V, _ update: V) -> V {
-    if rtPrimEq(s["value"], expect) { s["value"] = update; return .vBool(true) }
+    if rtPrimEq(s[Name.n_value], expect) { s[Name.n_value] = update; return .vBool(true) }
     return .vBool(false)
 }
 func _uuid() -> V { .vStr(UUID().uuidString.lowercased()) }
@@ -2329,48 +2771,35 @@ func Scribe_log(_ level: V, _ msgs: V) throws -> V {
     return .vNull
 }
 func _getMessage(_ e: V) -> V {
-    if case .vObj = e, rtHas(e, "message") { return e["message"] }
+    if case .vObj = e, rtHas(e, Name.n_message) { return e[Name.n_message] }
     return _str(e)
 }
 func _clsName(_ x: V) -> V {
-    if case .vObj = x, rtHas(x, "_name") { return _str(x["_name"]) }
-    if case .vObj = x, rtHas(x, "_cls") { return _str(x["_cls"]) }
+    if case .vObj = x, rtHas(x, Name.n__name) { return _str(x[Name.n__name]) }
+    if case .vObj = x, rtHas(x, Name.n__cls) { return _str(x[Name.n__cls]) }
     return .vStr(rtKindName(x))
 }
 // x.getClass, for comparing: its class's name (not a case object's own, which _clsName gives), else its kind
 func _clsOf(_ x: V) -> V {
-    if case .vObj = x, rtHas(x, "_cls") { return _str(x["_cls"]) }
+    if case .vObj = x, rtHas(x, Name.n__cls) { return _str(x[Name.n__cls]) }
     return .vStr(rtKindName(x))
 }
-func _regex(_ pattern: V) -> V { .vRef(try! NSRegularExpression(pattern: rtS(pattern))) }
-/// A Regex's first match in a String, as its groups (the whole match first), or None.
-func _regexFirstMatch(_ re: V, _ s: V) -> V {
-    guard case .vRef(let r) = re, let rx = r as? NSRegularExpression else { return .vNull }
-    let str = rtS(s), ns = str as NSString
-    guard let m = rx.firstMatch(in: str, range: NSRange(location: 0, length: ns.length)) else { return .vNull }
-    let groups: [V] = (0..<m.numberOfRanges).map { i in
-        let g = m.range(at: i)
-        return g.location == NSNotFound ? .vNull : .vStr(ns.substring(with: g))
-    }
-    return rtObj(["_cls": .vStr("Match"), "groups": rtArr(groups)])
-}
-func _matchGroup(_ m: V, _ i: V) -> V { m["groups"][i] }
-func _strMatches(_ s: V, _ p: V) -> V { .vBool(rtS(s).range(of: "^(?:" + rtS(p) + ")$", options: .regularExpression) != nil) }
+// (regular expressions are TextRuntime.swift's)
 
 // MARK: - java.util.concurrent.atomic.AtomicBoolean, java.lang.ThreadLocal (one thread)
 
-func AtomicBoolean_new(_ v: V = .vBool(false)) -> V { rtObj(["_cls": .vStr("AtomicBoolean"), "value": v]) }
-func AtomicBoolean_get(_ s: V) -> V { s["value"] }
-func AtomicBoolean_set(_ s: V, _ v: V) -> V { s["value"] = v; return .vNull }
+func AtomicBoolean_new(_ v: V = .vBool(false)) -> V { rtObj([Name.n__cls: .vStr("AtomicBoolean"), Name.n_value: v]) }
+func AtomicBoolean_get(_ s: V) -> V { s[Name.n_value] }
+func AtomicBoolean_set(_ s: V, _ v: V) -> V { s[Name.n_value] = v; return .vNull }
 func AtomicBoolean_compareAndSet(_ s: V, _ expect: V, _ update: V) -> V {
-    if rtPrimEq(s["value"], expect) { s["value"] = update; return .vBool(true) }
+    if rtPrimEq(s[Name.n_value], expect) { s[Name.n_value] = update; return .vBool(true) }
     return .vBool(false)
 }
 
 @discardableResult
-func ThreadLocal__install(_ s: V) -> V { s["initialValue"] = rtFn(ThreadLocal_initialValue); return .vNull }
+func ThreadLocal__install(_ s: V) -> V { s[Name.n_initialValue] = rtFn(ThreadLocal_initialValue); return .vNull }
 @discardableResult
-func ThreadLocal_init(_ s: V) -> V { s["__tlSet"] = .vBool(false); s["__tlValue"] = .vNull; return .vNull }
+func ThreadLocal_init(_ s: V) -> V { s[Name.n___tlSet] = .vBool(false); s[Name.n___tlValue] = .vNull; return .vNull }
 func ThreadLocal_new() -> V {
     let s = rtNew("ThreadLocal")
     ThreadLocal__install(s)
@@ -2379,39 +2808,38 @@ func ThreadLocal_new() -> V {
 }
 func ThreadLocal_initialValue(_ s: V) -> V { .vNull }
 func ThreadLocal_get(_ s: V) throws -> V {
-    if !s["__tlSet"].rtTrue {
-        s["__tlValue"] = try s["initialValue"](s)
-        s["__tlSet"] = .vBool(true)
+    if !s[Name.n___tlSet].rtTrue {
+        s[Name.n___tlValue] = try s[Name.n_initialValue](s)
+        s[Name.n___tlSet] = .vBool(true)
     }
-    return s["__tlValue"]
+    return s[Name.n___tlValue]
 }
-func ThreadLocal_set(_ s: V, _ v: V) -> V { s["__tlValue"] = v; s["__tlSet"] = .vBool(true); return .vNull }
-func ThreadLocal_remove(_ s: V) -> V { s["__tlSet"] = .vBool(false); s["__tlValue"] = .vNull; return .vNull }
+func ThreadLocal_set(_ s: V, _ v: V) -> V { s[Name.n___tlValue] = v; s[Name.n___tlSet] = .vBool(true); return .vNull }
+func ThreadLocal_remove(_ s: V) -> V { s[Name.n___tlSet] = .vBool(false); s[Name.n___tlValue] = .vNull; return .vNull }
 
 // MARK: - scala.concurrent Promise / Future (callback-completed, one thread)
 
 func Promise_new() -> V {
-    rtObj(["_cls": .vStr("Promise"), "done": .vBool(false), "value": .vNull, "callbacks": rtArr([])])
+    rtObj([Name.n__cls: .vStr("Promise"), Name.n_done: .vBool(false), Name.n_value: .vNull, Name.n_callbacks: rtArr([])])
 }
 func _promiseSuccess(_ p: V, _ v: V) throws -> V {
-    if p["done"].rtTrue { try RtThrow(rtException("IllegalStateException", "Promise already completed.")) }
-    p["done"] = .vBool(true)
-    p["value"] = v
-    let callbacks = rtItems(p["callbacks"])
-    p["callbacks"] = rtArr([])
-    for cb in callbacks { _ = try RtInvoke(cb, rtArr([v])) }
+    if p[Name.n_done].rtTrue { try RtThrow(rtException("IllegalStateException", "Promise already completed.")) }
+    p[Name.n_done] = .vBool(true)
+    p[Name.n_value] = v
+    let callbacks = rtItems(p[Name.n_callbacks])
+    p[Name.n_callbacks] = rtArr([])
+    for cb in callbacks { _ = try RtCall(cb, v) }
+    try rtTellWatchers(p)
     return p
 }
 func _futureOnSuccess(_ f: V, _ cb: V) throws -> V {
-    if f["done"].rtTrue { _ = try RtInvoke(cb, rtArr([f["value"]])) }
-    else { f["callbacks"] = _append(f["callbacks"], cb) }
+    if f[Name.n_done].rtTrue { if !rtHas(f, Name.n_error) { _ = try RtCall(cb, f[Name.n_value]) } }
+    else { f[Name.n_callbacks] = _append(f[Name.n_callbacks], cb) }
     return .vNull
 }
 func _futureMap(_ f: V, _ fn: V) throws -> V {
-    let r = Promise_new()
-    _ = try _futureOnSuccess(f, rtClosure({ env, args in try _promiseSuccess(env["r"], try RtInvoke(env["fn"], rtArr([args[.vInt(0)]]))) },
-                                          rtObj(["r": r, "fn": fn])))
-    return r
+    // (one that failed, or whose function throws, is a failure: CollectionsRuntime.swift)
+    try rtFutureThen(f, [fn], { rtIsRight($0) ? Success(try RtCall(fn, $0[Name.n_value])) : $0 }, plain: true)
 }
 
 // MARK: - case classes
@@ -2453,7 +2881,7 @@ func rtCollectCycles(_ roots: [V]) -> Int {
         case .vArr(let a):
             if a.mark != epoch {
                 a.mark = epoch
-                for f in a.items {
+                a.each { f in
                     switch f {
                     case .vObj, .vArr: stack.append(f)
                     default: break
@@ -2466,12 +2894,7 @@ func rtCollectCycles(_ roots: [V]) -> Int {
     }
     // The sweep holds the garbage strongly while their fields are cleared: an object that frees during the
     // clearing unlinks itself from the list, so the list is not walked at the same time.
-    var garbage: [Obj] = []
-    var o = Rt.sentinel.next
-    while o !== Rt.sentinel {
-        if o.mark != epoch { garbage.append(o) }
-        o = o.next
-    }
+    let garbage = Obj.unmarked(epoch)
     for g in garbage { g.clear() }
     Rt.allocated = 0
     return garbage.count
@@ -2541,12 +2964,12 @@ func _strLastIndexOf(_ s: V, _ x: V) -> V { rtLastIndexOf(s, x) }
 func _strTakeWhile(_ s: V, _ cl: V, _ keeping: Bool) throws -> V {
     let cs = rtChars(s)
     var at = cs.count
-    for (i, c) in cs.enumerated() where !(try RtInvoke(cl, rtArr([c])).rtTrue) { at = i; break }
+    for (i, c) in cs.enumerated() where !(try RtCall(cl, c).rtTrue) { at = i; break }
     return .vStr((keeping ? cs[..<at] : cs[at...]).map(rtS).joined())
 }
 /// A String's characters that pass a test (`filter`, keep) or fail it (`filterNot`).
 func _strFilter(_ s: V, _ cl: V, _ keep: Bool) throws -> V {
-    .vStr(try rtChars(s).filter { try RtInvoke(cl, rtArr([$0])).rtTrue == keep }.map(rtS).joined())
+    .vStr(try rtChars(s).filter { try RtCall(cl, $0).rtTrue == keep }.map(rtS).joined())
 }
 /// A String reversed, a String still (`s.reverse`).
 func _strReverse(_ s: V) -> V { .vStr(String(rtS(s).reversed())) }
@@ -2555,7 +2978,8 @@ func _strCapitalize(_ s: V) -> V {
     guard let first = t.first else { return .vStr("") }
     return .vStr(String(first).uppercased() + t.dropFirst())
 }
-func _strCompare(_ s: V, _ o: V) -> V { .vInt(rtCompare(_str(s), _str(o))) }
+/// Java's `compareTo`: less than 0, 0 or more, by how far apart the first characters that differ are, or the lengths.
+func _strCompare(_ s: V, _ o: V) -> V { .vInt(rtJavaCompare(rtS(s), rtS(o))) }
 /// A String read as a whole number or a fraction (`toInt`, `toDouble`), throwing NumberFormatException as Java does.
 func _strToInt(_ s: V) throws -> V {
     let n = _strToIntOpt(s)
@@ -2602,19 +3026,9 @@ func _json_isBoolean(_ j: V) -> V { .vBool(rtKindName(j) == "b") }
 func _arrNew(_ n: V, _ z: V) -> V { rtArr(Array(repeating: z, count: max(0, Int(rtDouble(n))))) }
 /// `Seq.tabulate(n)(f)` and `Seq.fill(n)(x)`, x evaluated for every slot.
 func _tabulate(_ n: V, _ cl: V) throws -> V {
-    rtArr(try (0..<max(0, Int(rtDouble(n)))).map { try RtInvoke(cl, rtArr([.vInt($0)])) })
+    rtArr(try (0..<max(0, Int(rtDouble(n)))).map { try RtCall(cl, .vInt($0)) })
 }
 func _fill(_ n: V, _ thunk: V) throws -> V { rtArr(try (0..<max(0, Int(rtDouble(n)))).map { _ in try RtForce(thunk) }) }
-/// `Iterator.iterate(z)(f).takeWhile(p)`, made whole.
-func _iterateWhile(_ z: V, _ f: V, _ p: V) throws -> V {
-    var xs: [V] = []
-    var x = z
-    while try RtInvoke(p, rtArr([x])).rtTrue {
-        xs.append(x)
-        x = try RtInvoke(f, rtArr([x]))
-    }
-    return rtArr(xs)
-}
 /// `start until end by step` and `to … by …` (`incl`), and `Range(a, b)`.
 func _rangeBy(_ a: V, _ b: V, _ stride: V, _ incl: Bool) -> V {
     var r: [V] = []
@@ -2636,16 +3050,16 @@ func _lift(_ xs: V, _ i: V) -> V {
     guard case .vInt(let n) = i, n >= 0, n < items.count else { return .vNull }
     return items[n]
 }
-func _liftCall(_ env: V, _ args: V) throws -> V { _lift(env["xs"], args[V.vInt(0)]) }
-func _seqAsFnCall(_ env: V, _ args: V) throws -> V { env["xs"][args[V.vInt(0)]] }
-func _mapAsFnCall(_ env: V, _ args: V) throws -> V { _mapGet(env["m"], args[V.vInt(0)]) }
-func _setAsFnCall(_ env: V, _ args: V) throws -> V { _setHas(env["s"], args[V.vInt(0)]) }
+func _liftCall(_ env: V, _ args: V) throws -> V { _lift(env[Name.n_xs], args[V.vInt(0)]) }
+func _seqAsFnCall(_ env: V, _ args: V) throws -> V { env[Name.n_xs][args[V.vInt(0)]] }
+func _mapAsFnCall(_ env: V, _ args: V) throws -> V { _mapGet(env[Name.n_m], args[V.vInt(0)]) }
+func _setAsFnCall(_ env: V, _ args: V) throws -> V { _setHas(env[Name.n_s], args[V.vInt(0)]) }
 /// A collection's elements, a String's its characters.
 func rtSeqItems(_ xs: V) -> [V] { if case .vStr = xs { return rtChars(xs) }; return rtItems(xs) }
 func _flatten(_ xs: V) -> V {
     var r: [V] = []
     for e in rtItems(xs) {
-        if case .vArr(let a) = e { r.append(contentsOf: a.items) } else if case .vNull = e {} else { r.append(e) }
+        if case .vArr(let a) = e { r.append(contentsOf: a.items) } else if case .vNull = e {} else { r.append(_someValue(e)) }
     }
     return rtArr(r)
 }
@@ -2679,21 +3093,21 @@ func _slice(_ xs: V, _ from: V, _ until: V) -> V {
 func _takeWhile(_ xs: V, _ cl: V, _ keeping: Bool) throws -> V {
     let items = rtItems(xs)
     var at = items.count
-    for (i, x) in items.enumerated() where !(try RtInvoke(cl, rtArr([x])).rtTrue) { at = i; break }
+    for (i, x) in items.enumerated() where !(try RtCall(cl, x).rtTrue) { at = i; break }
     return rtArr(Array(keeping ? items[..<at] : items[at...]))
 }
 func _arrIndexWhereFrom(_ xs: V, _ cl: V, _ from: V) throws -> V {
     let items = rtSeqItems(xs)
     var i = max(0, Int(rtDouble(from)))
     while i < items.count {
-        if try RtInvoke(cl, rtArr([items[i]])).rtTrue { return .vInt(i) }
+        if try RtCall(cl, items[i]).rtTrue { return .vInt(i) }
         i += 1
     }
     return .vInt(-1)
 }
 func _arrLastIndexWhere(_ xs: V, _ cl: V) throws -> V {
     let items = rtSeqItems(xs)
-    for i in stride(from: items.count - 1, through: 0, by: -1) where try RtInvoke(cl, rtArr([items[i]])).rtTrue {
+    for i in stride(from: items.count - 1, through: 0, by: -1) where try RtCall(cl, items[i]).rtTrue {
         return .vInt(i)
     }
     return .vInt(-1)
@@ -2710,7 +3124,7 @@ func _seqUpdated(_ xs: V, _ i: V, _ x: V) throws -> V {
 }
 func _partition(_ xs: V, _ cl: V) throws -> V {
     var yes: [V] = [], no: [V] = []
-    for x in rtSeqItems(xs) { if try RtInvoke(cl, rtArr([x])).rtTrue { yes.append(x) } else { no.append(x) } }
+    for x in rtSeqItems(xs) { if try RtCall(cl, x).rtTrue { yes.append(x) } else { no.append(x) } }
     return Tuple2(rtArr(yes), rtArr(no))
 }
 func _reduce(_ xs: V, _ op: V) throws -> V {
@@ -2718,12 +3132,12 @@ func _reduce(_ xs: V, _ op: V) throws -> V {
     guard var acc = items.first else {
         return try RtThrow(rtException("UnsupportedOperationException", "empty.reduceLeft"))
     }
-    for x in items.dropFirst() { acc = try RtInvoke(op, rtArr([acc, x])) }
+    for x in items.dropFirst() { acc = try RtCall(op, acc, x) }
     return acc
 }
 /// `sortWith(lt)`, stable as Scala's.
 func _sortWith(_ xs: V, _ lt: V) throws -> V {
-    rtArr(try rtStableSort(rtItems(xs)) { try RtInvoke(lt, rtArr([$0, $1])).rtTrue })
+    rtArr(try rtStableSort(rtItems(xs)) { try RtCall(lt, $0, $1).rtTrue })
 }
 /// `Success(x)` or the Failure of what evaluating x threw (`Try(x)`).
 func _tryApply(_ thunk: V) -> V {
@@ -2739,14 +3153,15 @@ func _identityHash(_ o: V) -> V {
 /// `x.isInstanceOf[T]` and `case x: T` for a class or trait of the program's own: whether its `_isa` (its class's name
 /// and its ancestors', between bars) names the class. A string, a number or a Boolean is none of the program's, null
 /// is nothing, and anything else without an `_isa` (a record or a view of the runtime's) answers yes.
-func RtIsA(_ v: V, _ tag: V) -> V {
+func RtIsA(_ v: V, _ tag: V) -> V { RtIsA(v, Tag(rtS(tag))) }
+func RtIsA(_ v: V, _ tag: Tag) -> V {
     switch v {
     case .vNull, .vStr, .vInt, .vDbl, .vBool: return .vBool(false)
     case .vObj:
         guard case .vObj(let o) = v else { return .vBool(true) }
-        if let known = o.cls?._withUnsafeGuaranteedRef({ $0.isA(rtS(tag)) }) { return .vBool(known) }
-        guard case .vStr(let s) = v["_isa"] else { return .vBool(true) }
-        return .vBool(s.contains(rtS(tag)))
+        if let known = o.cls?._withUnsafeGuaranteedRef({ $0.isA(tag) }) { return .vBool(known) }
+        guard case .vStr(let s) = v[Name.n__isa] else { return .vBool(true) }
+        return .vBool(s.contains(tag.text))
     default: return .vBool(true)
     }
 }
@@ -2765,29 +3180,30 @@ func RtTypeIs(_ v: V, _ kind: V) -> V {
 }
 /// `x.asInstanceOf[T]` for a class or trait of the program's own: x where it is one (or null), else a
 /// ClassCastException, as the JVM throws.
-func RtCast(_ v: V, _ tag: V) throws -> V {
+func RtCast(_ v: V, _ tag: V) throws -> V { try RtCast(v, Tag(rtS(tag))) }
+func RtCast(_ v: V, _ tag: Tag) throws -> V {
     if case .vNull = v { return v }
     if RtIsA(v, tag).rtTrue { return v }
-    let t = rtS(tag)
+    let t = tag.text
     let cls: String
-    if case .vStr(let c) = v["_cls"] { cls = "class " + c } else { cls = "a " + rtKindName(v) }
+    if case .vStr(let c) = v[Name.n__cls] { cls = "class " + c } else { cls = "a " + rtKindName(v) }
     return try RtThrow(rtException("ClassCastException",
         cls + " cannot be cast to class " + String(t.dropFirst().dropLast())))
 }
 func Tuple5(_ a: V = .vNull, _ b: V = .vNull, _ c: V = .vNull, _ d: V = .vNull, _ e: V = .vNull) -> V {
-    rtObj(["_1": a, "_2": b, "_3": c, "_4": d, "_5": e])
+    rtObj([Name.n__1: a, Name.n__2: b, Name.n__3: c, Name.n__4: d, Name.n__5: e])
 }
 func Tuple6(_ a: V = .vNull, _ b: V = .vNull, _ c: V = .vNull, _ d: V = .vNull, _ e: V = .vNull, _ f: V = .vNull) -> V {
-    rtObj(["_1": a, "_2": b, "_3": c, "_4": d, "_5": e, "_6": f])
+    rtObj([Name.n__1: a, Name.n__2: b, Name.n__3: c, Name.n__4: d, Name.n__5: e, Name.n__6: f])
 }
 func Tuple7(_ a: V = .vNull, _ b: V = .vNull, _ c: V = .vNull, _ d: V = .vNull, _ e: V = .vNull, _ f: V = .vNull, _ g: V = .vNull) -> V {
-    rtObj(["_1": a, "_2": b, "_3": c, "_4": d, "_5": e, "_6": f, "_7": g])
+    rtObj([Name.n__1: a, Name.n__2: b, Name.n__3: c, Name.n__4: d, Name.n__5: e, Name.n__6: f, Name.n__7: g])
 }
 func Tuple8(_ a: V = .vNull, _ b: V = .vNull, _ c: V = .vNull, _ d: V = .vNull, _ e: V = .vNull, _ f: V = .vNull, _ g: V = .vNull, _ h: V = .vNull) -> V {
-    rtObj(["_1": a, "_2": b, "_3": c, "_4": d, "_5": e, "_6": f, "_7": g, "_8": h])
+    rtObj([Name.n__1: a, Name.n__2: b, Name.n__3: c, Name.n__4: d, Name.n__5: e, Name.n__6: f, Name.n__7: g, Name.n__8: h])
 }
 func Tuple9(_ a: V = .vNull, _ b: V = .vNull, _ c: V = .vNull, _ d: V = .vNull, _ e: V = .vNull, _ f: V = .vNull, _ g: V = .vNull, _ h: V = .vNull, _ i: V = .vNull) -> V {
-    rtObj(["_1": a, "_2": b, "_3": c, "_4": d, "_5": e, "_6": f, "_7": g, "_8": h, "_9": i])
+    rtObj([Name.n__1: a, Name.n__2: b, Name.n__3: c, Name.n__4: d, Name.n__5: e, Name.n__6: f, Name.n__7: g, Name.n__8: h, Name.n__9: i])
 }
 /// Predef's wrappers, which are the array (or the Option as a collection) itself here.
 func refArrayOps(_ a: V = .vNull) -> V { a }

@@ -35,8 +35,8 @@ class InputView(secure: Boolean = false, multiline: Boolean = false)
   val autofill: Var[Option[Autofill]] = own(Var(None))
   /** What it asks for in the end: `autofill`, else the app's `Autofill.fallback`. */
   val asked: Val[Option[Autofill]] = own(Val(Autofill.resolve(autofill())))
-  /** A username field that also offers the site's passkeys in its autofill (the web's `webauthn`), for a WebAuthn
-    * request with conditional mediation to sign in with (the app's own, until EveryUI has one). */
+  /** A username field that also offers the site's passkeys in its autofill (the web's `webauthn`, and over an iPhone's
+    * and an iPad's keyboard), while a sign-in with one waits (`Passkeys.autofill`). */
   val passkey: Var[Boolean] = own(Var(false))
   /** Which of a form's groups it belongs to where one form asks twice ("shipping", "billing", or a name of the app's):
     * the delivery address kept apart from the billing one. */

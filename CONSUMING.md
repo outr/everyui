@@ -6833,6 +6833,8 @@ the push service with 404 or 410 at the next send; delete it then, and the app s
   icon as a silhouette and a full-colour launcher icon shows as a blank square; the app's icon where it has none. The
   app's own notices and its ongoing ones use it too, unless a push or notice names a Material icon of its own
   (`noticeIcon`).
+- **iPhone, iPad** (0.2.0): Apple's push service, a `PushToken` of `service` `"apns"`, and iOS showing each push itself:
+  [On an iPhone and an iPad](#on-an-iphone-and-an-ipad-01150) has what the app and its server need, and what differs.
 - **Desktop, Roku, Apple TV**: none; `supported` is false and `subscribe` answers `PushUnsupported`. A desktop app
   hears its server over its own connection while it runs, and tells the person with its own notices
   (`Platform.showNotice`, below), which the desktop shows while the app runs; with the app closed nothing is pushed to
@@ -6905,11 +6907,11 @@ Push.signedOut().flatMap(_ => server.signOut()).start()
   a notification's picture itself as it is shown, so one whose mark changes just then can show for a moment before the
   worker closes it. A browser runs the worker of the last version it loaded: one from before 0.1.107 shows every push
   until the person next opens the app.
-- **Apple**: EveryUI has no push in an app on an Apple device; a web app on an iPhone's home screen is as the web
-  above. For an app of its own: the system shows an alert push itself with the app closed, and the app cannot stop
-  it. A Notification Service Extension can change its words but not hold it back (without an entitlement Apple grants on
-  request). So the server sends an alert that says nothing ("New message") with `mutable-content` and the words sealed
-  or beside it, and the extension puts them in only where `onlyFor` is the mark the app keeps in its app group.
+- **iPhone, iPad**: compared by the app, and with the app closed by its extension, which can change an alert's words but
+  not hold it back (without an entitlement Apple grants on request): so the server sends an alert that says nothing ("New
+  message") with `mutable-content` and the words beside it, and the extension puts them in only where `onlyFor` is the
+  mark the app keeps in its app group ([On an iPhone and an iPad](#on-an-iphone-and-an-ipad-01150)). A web app on an iPhone's
+  home screen is as the web above.
 - **Desktop, Roku, Apple TV**: no push, so nothing is kept (and both answer true). The app's own notices
   (`Platform.showNotice`) are shown by the app while it runs, which knows who is signed in.
 
@@ -7012,8 +7014,7 @@ same group with `groupSummary` and its `lines` (JSON text of an array, the newes
 - **Web**: a browser stacks nothing, so a group is the tag of a push that has none, and a group shows as one
   notification, the newest in place of the last; a summary shows its lines under its body; silent is the
   notification's `silent`. Channels are Android's alone.
-- **Apple**: EveryUI has no push on an Apple device (an Apple TV shows none). For an app of its own the server's
-  `group` is APNs' `thread-id`.
+- **iPhone, iPad**: the `group` is APNs' `thread-id`, which iOS stacks by and heads itself; a summary is not shown there.
 
 ### Channel importance (`channelImportance`, `Push.channels`, `Push.openChannelSettings`)
 
@@ -7105,7 +7106,8 @@ well as closed, never `Push.acted`'s.
 - **Web**: Chrome's action `type: "text"` where a browser takes it, the words heard by `Push.acted` in
   `PushAction.text` (a page has no background); where it does not, a plain button with no text. The browser takes the
   notification away as a button is chosen, so the answer has nothing to do there.
-- **Apple**: none here; an app of its own would make it a `UNTextInputNotificationAction`.
+- **iPhone, iPad**: a `UNTextInputNotificationAction`, to `onPushReply` with the app closed or open; iOS takes the
+  notification away as the words are sent.
 
 `demo=background`'s "Mail for three accounts" pushes three accounts' mail as a server would, on Android: each account
 a channel under "Mail" and a stack under its summary, a stack of one among them, and Reply on each message, which
@@ -7140,7 +7142,8 @@ by `onPushAction` or `Push.acted`.
   `requiresUnlock` changes nothing for it on any Android. (`PushButton.opensToUnlock(sdk)` says which.)
 - **Web**: nothing to do: a browser's notification is not on a lock screen. The service worker carries the key with
   the button to the app, where `PushAction.button` has it.
-- **Apple**: none here; an app of its own would give the action `UNNotificationActionOptions.authenticationRequired`.
+- **iPhone, iPad**: the action's `authenticationRequired`: the phone unlocked first, and the button then run in the
+  background.
 
 `demo=background`'s "An approval" has Approve require the unlock, and Deny not.
 
@@ -7176,8 +7179,7 @@ well, when they hear it as any background button. `requiresUnlock` asks for the 
 - **Web**: a browser writes the clipboard only from a page, as the person acts in it, so the service worker leaves a
   copy button off the notification. A window of the app in sight is handed the push with it, for the app to offer
   the copy its own way (`PushAction.button`, `copyText`).
-- **Apple**: none here (for later); an app of its own would handle the action in its notification delegate (an
-  action without `.foreground` runs with the app in the background) and set `UIPasteboard.general.string`, untried.
+- **iPhone, iPad**: the button opens the app, which copies: iOS keeps an app in the background from the pasteboard.
 
 `demo=background`'s "A one-time code" pushes the code with Copy (it stays, or "Copy closes it") and Open, and "Read
 the clipboard" shows what the clipboard holds.
@@ -7237,9 +7239,9 @@ So `PushText.plain("**Done.** See [the log](https://x.io/7).\n\n- `build` passed
   and lines (`WebPushText`, a small reader of its own in JavaScript that gives `PushText.plain`'s words on the
   constructs above, which a spec checks; indented code and CommonMark's finer corners it reads more simply). The
   window is handed the push as it was sent.
-- **Apple**: EveryUI has no push on an Apple device. For an app of its own, the body as an `AttributedString(markdown:)`
-  where the notification's text takes one (a Notification Content extension), else `PushText.plain`'s words in the
-  `alert`'s `body`, which is all a standard notification shows.
+- **iPhone, iPad**: a notification shows no styles, so plain words: `PushText.plain`'s for what the app shows itself. The
+  extension takes the marks off inside a line and leaves a list's and a heading's, and an alert's own words are shown as
+  they are, so a server sends those plain.
 - **Desktop, Roku, Apple TV**: no push.
 
 `demo=background`'s "An answer in Markdown" pushes an agent's answer with bold, slanted and code words
@@ -7295,7 +7297,8 @@ ones name an icon and a colour in code:
   its own (the service worker sets no other). All three reach the window as `PushMessage`'s fields. The worker draws
   no glyph circle: it has no Material Icons face of its own to draw with, and a browser shows the site's icon where
   there is none.
-- **Apple, desktop, Roku, Apple TV**: no push; the fields are read as anywhere.
+- **iPhone, iPad**: [On an iPhone and an iPad](#on-an-iphone-and-an-ipad-01150).
+- **Desktop, Roku, Apple TV**: no push; the fields are read as anywhere.
 
 ### Conversations (`noticeConversation`, `PushConversation`)
 
@@ -7356,7 +7359,8 @@ icon does not head), with the conversation's recent messages stacked in it:
   "Ann · Team chat" (the sender alone in a one-to-one conversation; `PushConversation.heading`), its icon the
   sender's face, else the conversation's, where the push names neither `icon` nor `noticePicture`; the keys reach
   the window with the rest (`PushMessage.conversation`).
-- **Apple, desktop, Roku, Apple TV**: no push; the fields are read as anywhere.
+- **iPhone, iPad**: [On an iPhone and an iPad](#on-an-iphone-and-an-ipad-01150).
+- **Desktop, Roku, Apple TV**: no push; the fields are read as anywhere.
 
 ### Notification pictures (0.1.93)
 
@@ -7404,7 +7408,8 @@ sent:
   notification gone while the app's process was not there to hear it.
 - **Web**: the service worker sets the notification's `image` to it (an http or https URL), which Chrome and Edge show
   large under the words and Firefox and Safari leave out; the keys reach the window with the rest.
-- **Apple, desktop, Roku, Apple TV**: no push; the fields are read as anywhere.
+- **iPhone, iPad**: [On an iPhone and an iPad](#on-an-iphone-and-an-ipad-01150).
+- **Desktop, Roku, Apple TV**: no push; the fields are read as anywhere.
 
 ### Lock-screen visibility (0.1.93)
 
@@ -7426,7 +7431,8 @@ A push says how much of it a locked screen shows:
   device is locked. A conversation's notification honours it as any other. What the person chose in the settings
   still wins: a screen set to show no notifications shows none.
 - **Web**: a page has no say over a locked screen; the keys are read, handed to the window, and change nothing.
-- **Apple, desktop, Roku, Apple TV**: no push; the fields are read as anywhere.
+- **iPhone, iPad**: [On an iPhone and an iPad](#on-an-iphone-and-an-ipad-01150).
+- **Desktop, Roku, Apple TV**: no push; the fields are read as anywhere.
 
 ### Data pushes (`dataOnly`, `BackgroundApp.onPush`, `Push.data`)
 
@@ -7483,10 +7489,9 @@ it: `"silent": "true"` still means a notification shown with no sound.
   open (the page says so over its own connection), or accepts Chrome's notice; better, an open page hears its server
   over that connection and needs no push. An app with a push module in its worker (`WebPushModule`, 0.1.98) has the
   worker word a data push itself, or show its stand-in: [Decrypted pushes](#decrypted-pushes-in-the-apps-own-words-onpushnotice-pushshow-webpushmodule-0198).
-- **Apple**: EveryUI has no push on an Apple device. An app of its own sends a background notification,
-  `{"aps": {"content-available": 1}, "sync": "mail"}` with `apns-push-type: background` and `apns-priority: 5`, heard
-  by `application(_:didReceiveRemoteNotification:fetchCompletionHandler:)` with about 30 seconds; iOS delivers two or
-  three an hour at most, and none to an app the person force-quit. That handler would call `onPush`.
+- **iPhone, iPad**: a background notification, `{"aps": {"content-available": 1}, "sync": "mail"}` with `apns-push-type:
+  background` and `apns-priority: 5`, starts the app in the background for `onPush`, which has 25 seconds. iOS delivers a
+  few an hour at most, late where it likes, and none to an app the person closed from the app switcher.
 - **Desktop, Roku, Apple TV**: no push.
 
 `demo=background`'s "Data pushes (sync now)" delivers them in three seconds (`Push.deliver`): one heard by `Push.data`
@@ -7660,8 +7665,10 @@ WebBundle.seal(out)
   Reply is a plain button that opens the app at the push's path, as before. Buttons show in Chrome and Edge, at most
   two; Firefox and Safari show none.
 
-**Apple, the desktop, a Roku, an Apple TV**: no push here (an iPhone app of its own would decrypt in a Notification
-Service Extension, `UNNotificationServiceExtension`, which has about 30 seconds). `onPushNotice` is never called;
+**iPhone, iPad.** The push is an alert whose words are the stand-in, and wakes the app, whose `onPushNotice` takes its place:
+[On an iPhone and an iPad](#on-an-iphone-and-an-ipad-01150).
+
+**The desktop, a Roku, an Apple TV**: no push here. `onPushNotice` is never called;
 `Push.show` shows nothing.
 
 `demo=background`'s "Sealed pushes" pushes, in three seconds, sealed messages as a server sends them, on Android:
@@ -7671,6 +7678,149 @@ Reply and Mark read, the second's reply answered `ReplyFailed`; one it cannot op
 Chrome (tools/check.sh, "web: the service worker's push module"), and WebAppPushModuleSpec (seo) the worker's routing
 in Node.
 
+
+### On an iPhone and an iPad (0.2.0)
+
+The same API, through Apple's push service (APNs) and iOS's notification centre: `Push.supported` is true, and the token
+is `PushToken("apns", …)`, or `"apns-sandbox"` for a build signed for development, whose pushes go to Apple's other
+server. An Apple TV stays without. What is different is who shows a push. On Android the app shows each one, from a data
+message, with its own code. iOS shows an alert itself, with none of the app's code run, and wakes the app only when it
+sees fit; so what must always come is sent as an alert, and what the app itself does with a push may come late or never.
+
+**What the app has.** In its code, `Background.register(AppBackground)` in `main`, at once and before anything `main`
+waits for: iOS starts the app in the background for a button or a reply, `main` and its screens with it, and the handler
+is that object's. (Android finds it by the build's `everyuiBackground`.) `Push.received`, `opened`, `acted`, `data` and
+`tokens` are attached to there too. In its build:
+
+```scala
+AppleApp.version(out, version.value, 42)
+AppleApp.notices(out, group = Some("group.com.example.app"), badge = false)   // UIBackgroundModes, EveryUIAppGroup, EveryUINoIconBadge
+AppleApp.noticeExtension(out, everyuiNoticeExtension.value)                   // out/extension, built below
+```
+
+At Apple, by the account's owner: an App ID with Push Notifications (and App Groups, for the extension), one more for
+the extension (`<bundle id>.notices`), a provisioning profile for each, and one APNs authentication key (a `.p8` file with
+its key id, good for every app of the team), which the server holds and the app never does. The app is signed with these
+entitlements, the last two only where they are used:
+
+| Entitlement | For |
+|---|---|
+| `aps-environment` (`development`, `production`) | pushes at all: without it `subscribe` answers `PushFailed` with Apple's words |
+| `com.apple.security.application-groups` (`group.com.example.app`), the app and the extension | `onlyFor` in the extension |
+| `com.apple.developer.usernotifications.time-sensitive` | `high` and `urgent` breaking through a Focus; without it they come as any other |
+
+The app's own notices (`Platform.showNotice`, `Push.show`) need none of that, nor a push key.
+
+**What the server sends**: an HTTP/2 POST to `https://api.push.apple.com/3/device/<token>` (`api.sandbox.push.apple.com`
+for an `apns-sandbox` token), signed with the key as a JWT (ES256, made again every 20 to 60 minutes). The payload, at
+most 4 KB, is the push's own keys as Android has them, at the top, beside Apple's `aps`; `actions` may be an array or its
+JSON text. An approval:
+
+```
+apns-topic: com.example.app      apns-push-type: alert      apns-priority: 10
+apns-collapse-id: approval-7     apns-expiration: 1798761600
+```
+```json
+{"aps": {"alert": {"title": "Run a command?", "body": "ls -la ~/projects"}, "sound": "default",
+         "thread-id": "approvals", "mutable-content": 1},
+ "path": "/approvals/7", "tag": "approval-7", "request": "7",
+ "actions": [{"id": "approve", "label": "Approve", "background": true, "requiresUnlock": true},
+             {"id": "deny", "label": "Deny", "background": true}]}
+```
+
+- **Replaced**: the next push of the same `tag`, with the same `apns-collapse-id` (at most 64 bytes: a hash of a longer
+  tag), takes its place. It sounds again unless its server leaves `sound` out, or the extension sees that it does not say
+  `"renotify": true`.
+- **Closed** in silence, once it was answered elsewhere:
+
+  ```
+  apns-topic: com.example.app      apns-push-type: background      apns-priority: 5
+  ```
+  ```json
+  {"aps": {"content-available": 1}, "close": "approval-7"}
+  ```
+
+  iOS wakes the app, which takes it away and says nothing. It is a wish and no order: Apple holds an app to a few of these
+  an hour, puts them off while the battery is low or the device sleeps, keeps only the last for a device that is away,
+  and delivers none where the person turned Background App Refresh off or closed the app from the app switcher (until
+  they open it again). So a close may also ride on the next alert that is sent anyway (`"close": "approval-7"` beside its
+  words): the extension does it, and an alert always comes. And the app closes what is out of date as it opens
+  (`Push.close`). A button on one that is already answered must be harmless on the server.
+- **Grouped**: `thread-id` is the stack, the push's `group`, or its conversation's id. iOS heads a stack itself, so a
+  group's summary (`groupSummary`) is not to be sent to an iPhone; `Push.show` of one shows nothing.
+- **Straight to Apple, or through Firebase?** Straight. The token the app has is Apple's; Firebase's would need its SDK in
+  the app, which EveryUI does not bring, to reach the same service with one more party on the way, reading what is not
+  sealed. A server that speaks to Firebase for Android adds one HTTP/2 call and one key. A token Apple answers 410 to is
+  forgotten; 400 `BadDeviceToken` mostly means the other of the two servers.
+
+**The notification service extension.** iOS shows a push's buttons only by the name of a category the app told it of
+before, and fetches no picture. So a push that says `"mutable-content": 1` is handed first to a small program in the
+app's bundle, `PlugIns/Notices.appex` (EveryUI's `swift/extension`), app open or closed, which has 30 seconds: it registers
+the push's buttons, fetches its picture (`noticeImage`, else `noticePicture`, else the sender's face; 10 seconds), titles
+a conversation's message with its sender and the conversation's name beneath, puts the push's own `title` and `body` in
+place of the alert's where it has them, quiets one that replaces another, sets a private push's public words for a locked
+screen, and does a `close`. **Without it a push shows its alert's words, and no buttons.** Built on the Mac by swiftc
+alone, after the app's bundle is put together and before that is signed (EveryUI's `tools/notice-extension.sh`, which
+`tools/tvos-run.sh --ios` runs):
+
+```sh
+mkdir -p App.app/PlugIns/Notices.appex
+xcrun -sdk iphoneos swiftc -O -parse-as-library -application-extension -module-name Notices -target arm64-apple-ios15.0 \
+  -Xlinker -e -Xlinker _NSExtensionMain extension/*.swift -o App.app/PlugIns/Notices.appex/Notices
+cp extension/Info.plist App.app/PlugIns/Notices.appex/
+cp Notices.mobileprovision App.app/PlugIns/Notices.appex/embedded.mobileprovision
+codesign --force --sign "$IDENTITY" --entitlements Notices.entitlements App.app/PlugIns/Notices.appex
+```
+
+A build that copies `out` into the bundle leaves `extension/` out, as it leaves out the Swift.
+
+**What each thing does here**, where it is not as on Android:
+
+| | On an iPhone and an iPad |
+|---|---|
+| Permission | asked once by the system (`subscribe`, `permit`, `askNotificationPermission`); after a no, only Settings changes it (`Push.openChannelSettings` opens the app's page there) |
+| A push in front of the app | an alert shows nothing: `Push.received`, or `Push.data` for a data push |
+| A press | with the app closed starts it at the path, as elsewhere; while it runs `Push.opened`, then the path |
+| Buttons | up to three. A background one runs `onPushAction` with the app closed or behind another, within 25 seconds, and `Push.acted` only with the app in front. (Android tells `Push.acted` wherever the screens run: here iOS lets the app run only until its handler has answered.) An app with no `BackgroundApp` hears `Push.acted` either way, with ten seconds |
+| `requiresUnlock` | `.authenticationRequired`: Face ID, Touch ID or the passcode, then it runs in the background. Without it a button runs from the locked screen |
+| A reply | typed into the notification, to `onPushReply`. iOS takes the notification away as it is sent: `ReplyShown` and `ReplyClosed` leave it so, `ReplyUpdated` shows its message quietly, `ReplyFailed` shows the push again with its "Not sent: …", with a sound, since the person has seen it go |
+| A copy button | opens the app, which copies: iOS keeps an app in the background from the pasteboard. The copy stays on this device |
+| A conversation | each message its own in the conversation's stack, unless they share a `tag`; the face is the picture at its side. No Conversations section: that needs Siri's intents and an entitlement of its own |
+| Channels, importance | none: the person's settings are the app's. `min` and `low` come quietly (in the list, no banner, no sound), `high` and `urgent` are time-sensitive |
+| `noticeIcon`, `noticeColor` | the app's icon stands in every notification |
+| `visibility` | iOS hides the words of all or none, as the person set it: a private push's public words then stand in for them; `secret` hides nothing by itself |
+| `onlyIfShowing`, `noticeTimeoutAfter`, `noticeSet` | the first for what the app shows itself; the second done as the app next runs; no sets |
+| `onlyFor` | the app and the extension compare it. An alert cannot be held back: for somebody else its alert's words show, quietly, with no buttons and no path. So its `alert` says nothing ("Voidcraft", "New message"), and the words go in `title` and `body` beside `aps`, which the extension puts in for the right person alone |
+| Ongoing notices, a notice drawn by the app | none (`Ongoing.supported` is false; `Notice.view` is left out and its title and body show) |
+| `BackgroundApp.onPush` | for a push with `content-available`, as rarely and as late as a close; 25 seconds |
+| `Background.supported`, `Work` | false, and in the app while it is open, as before |
+
+**The count on the icon.** `Platform.setBadge(n)` sets it, and so does a server's `aps.badge`; an app that wants none
+calls neither, or says `badge = false` above: then nothing sets it, whatever the shared code calls, and the permission is
+asked without it. iOS may clear the app's notifications as the count goes from one to 0.
+
+**A sealed push** (`onPushNotice`) is an alert whose words are the stand-in, which wakes the app as well:
+
+```json
+{"aps": {"alert": {"title": "Voidcraft", "body": "New message"}, "sound": "default", "mutable-content": 1,
+         "content-available": 1},
+ "dataOnly": "true", "tag": "c:42", "path": "/c/42", "conversationId": "42", "sealed": "<…>"}
+```
+
+The stand-in shows at once, always. Where iOS wakes the app, the same `onPushNotice` as on Android opens the message, and
+what it answers takes the stand-in's place by its `tag`, with a banner and no second sound; `NoNotice` takes the stand-in
+away. Where it does not (the limits of the close above), the stand-in stays, and a press opens the app at the
+conversation. To have the words in the first notification, always, they must be opened in the extension, which has none of
+the app's Scala, some 24 MB of memory, and only what the two share: a key in a Keychain access group, files in the app
+group. An app that can do that gives its own `NoticeOpener.swift` (`AppleApp.noticeExtension(out, files, opener =
+Some(file))`), `open(keys, done)` answering the keys to show it by, and leaves `content-available` out. EveryUI's opens
+nothing. A ratcheting scheme (MLS) needs its state shared and locked between the two processes, which is the app's
+library's to do.
+
+`demo=notices` on a phone (PhoneNoticesDemo) shows a message with a reply and an approval five seconds later, a notice of
+its own, the close and the count, and logs what is done of each (`notices: …`) and the device's token. A simulator takes a
+payload from a file, with no key: `xcrun simctl push booted com.outr.everyui approval.apns`, its `aps` and the rest as
+above.
 
 ## The app's own notifications and the unread badge (`Platform.showNotice`, `Platform.setBadge`)
 
@@ -7694,7 +7844,8 @@ Platform.showNotice(Notice(sender, preview, tag = "conversation:" + id), () => o
   other the browser draws); an icon on another origin that does not allow it to be read, or none, gives the circle
   alone. At 0 the page's own icon links are put back, the same elements where they stood. An installed app's badge
   (`navigator.setAppBadge`, `clearAppBadge`) is set too where the browser has one. On a Mac's desktop app, the Dock
-  icon's badge; elsewhere (Windows, Linux, Android, a Roku, an Apple TV) nothing: an Android launcher shows a dot or
+  icon's badge, and on an iPhone or an iPad the app icon's (0.2.0), once notifications are allowed, unless the app says
+  it wants none (`AppleApp.notices(out, badge = false)`); elsewhere (Windows, Linux, Android, a Roku, an Apple TV) nothing: an Android launcher shows a dot or
   count for the app's notifications on its own. The title's "(3)" stays the app's (`setTitle`).
 - `notificationPermission`: a `Val[everyui.Permission]`, `Granted`, `Refused` or `NotAsked`, followed as the person
   changes it in the browser's settings (the Permissions API's change, and read again whenever the page comes back into
@@ -7722,7 +7873,10 @@ Platform.showNotice(Notice(sender, preview, tag = "conversation:" + id), () => o
   recently in front; with none open it opens the app, and that click runs nothing, the page that asked being gone. A
   page served with an older `sw.js` still shows notices, but its clicks only focus a window: rebuild with this
   `WebApp.write`. On Android it is posted on the channel push uses ("everyui.push", "Notifications"), and a tap on one
-  after the app was closed only opens it. A Roku and an Apple TV show nothing.
+  after the app was closed only opens it. On an iPhone or an iPad (0.2.0) it is a notification of iOS's, its
+  buttons and replies run by the `BackgroundApp` with the app closed too; there `importance` and the rest are as
+  [On an iPhone and an iPad](#on-an-iphone-and-an-ipad-01150) has them, and one tapped after the app was closed goes to its `tap`'s path. A
+  Roku and an Apple TV show nothing.
 
   On the Linux desktop (the Qt backend, both editions, and the JavaFX desktop on Linux; `everyui.tray.DesktopNotices`)
   it goes through the desktop's notification server, `org.freedesktop.Notifications` (KDE's, GNOME's, dunst, mako),
@@ -12230,7 +12384,9 @@ strip it with `xcrun bitcode_strip -r` should a later release have some.
 ```
 
 On the Mac, compile `MediaRuntime.swift` with the other runtime files (every `*Runtime.swift`: 0.1.128 has two more,
-`PinRuntime.swift` and `SealRuntime.swift`, and 0.1.129 `RelayRuntime.swift`, without which the app does not build), and
+`PinRuntime.swift` and `SealRuntime.swift`, 0.1.129 `RelayRuntime.swift`, and 0.2.0 `CollectionsRuntime.swift`,
+`MutableRuntime.swift`, `TextRuntime.swift`, `NoticeKitRuntime.swift`, `NoticeRuntime.swift` and `SignInRuntime.swift`,
+without which the app does not build), and
 for the slice being built
 (`tvos-arm64`, `tvos-arm64_x86_64-simulator`, `ios-arm64_armv7_armv7s`, `ios-arm64_x86_64-simulator`):
 
@@ -13255,11 +13411,52 @@ This follows RFC 8252.
   closed.
 - **Closing**: a browser the person closes tells the app nothing, so only the time running out is None.
 
-### Roku and Apple TV, and iOS
+### iPhone and iPad (0.2.0)
+
+- **Redirect**: `callback.scheme + ":" + callback.path`, as on Android.
+- **Window**: the system's own sheet for signing in (ASWebAuthenticationSession), a browser over the app that the app
+  sees nothing of. It has Safari's cookies, so a person signed in to the provider in Safari has only to agree.
+- **A question first**: for those cookies iOS asks, each time, whether the app may use the site to sign in, naming the
+  app and the domain of the address it is given. The app cannot word it or leave it out. Where the address is your
+  server's and sends the person on, it names your server. A no is None.
+- **Return**: the sheet takes the redirect itself and closes, so no other app can claim it and the Info.plist declares no
+  URL type. The person closing the sheet is None. An address that is not `http` or `https` is None at once.
+- **Nothing to set up at Apple**: no entitlement and no capability of the App ID.
+
+SFSafariViewController asks nothing, but it keeps cookies of its own for each app, so the person would type their
+password again, and it hands an address back only through a URL type that any app may claim.
+
+### Roku and Apple TV
 
 A television has no browser to sign in in, so `signInWith` answers None at once there. Sign in with a code shown on
-the screen instead. EveryUI has no iOS target yet. Where it does, signing in will be an ASWebAuthenticationSession
-with `callback.scheme`, registered as one of the app's URL types; tvOS has no such session.
+the screen instead.
+
+### Where the server finishes it (`SignIn.show`, 0.2.0)
+
+Where the provider's redirect is an address of your server's, which ends the sign-in there, the app has nothing to be
+handed. It shows the page, hears over its own connection that it is signed in, and closes the page:
+
+```scala
+val page = SignIn.show()(server.authorizeUrl("google"))   // from a press; a Task[String], "" for none
+server.signedIn.attach(_ => page.close())                 // the app's own connection
+page.closed.attach(over => if (over) status @= "")
+```
+
+`page.closed` is true once the page is over: closed by either side, never shown, or up for `minutes` (10). It says
+nothing of whether the person signed in; ask your server. `close()` before the address has come shows nothing. The page
+the server ends at stays on the screen until the app closes it, so let it say that the person is signed in and may
+close it.
+
+| | the page | `close()` | the person closing it |
+|---|---|---|---|
+| iPhone, iPad | the sheet above, with its question | takes it away | `closed` at once |
+| Android | a Custom Tab | takes it away by bringing the app forward; does nothing where the person has gone on to another app | `closed` as the app is back in front |
+| Web | a window of its own | closes it, but not once the provider's page has parted it from the app (Cross-Origin-Opener-Policy): let the server's last page call `window.close()` too | `closed` once the app's window has the focus; a parted window looks closed while it is open |
+| Desktop | the system's browser | cannot close the tab; brings the app's window forward | not told: `closed` only after `minutes` |
+| Roku, Apple TV | none | nothing | `closed` at once (`SignIn.supported` is false) |
+
+Where a web browser opens no window, the page is `closed` at once, and the app does not leave its own page. On an
+Apple device `demo=passkeys page=<address>` tries both ways.
 
 ### The account's own details (`everyui.auth.AccountDetails`)
 
@@ -13487,6 +13684,10 @@ the browser can (Chromium, Safari, Firefox). A page has one request at a time, s
 "Sign in with a passkey" button) ends the one waiting, which answers `PasskeyCancelled`; start `autofill` again if the
 sign-in is still showing.
 
+An iPhone and an iPad (iOS 16, 0.2.0) offer them over the keyboard of the same field, with the same calls. iOS offers
+them over a username field's keyboard only, so a `passkey` field that asks for an email address, or for nothing, is a
+username's to iOS.
+
 - **Web**: `navigator.credentials.create` and `get` (conditional mediation for `autofill`), over HTTPS or on
   `localhost`. The `rp.id` is the site's domain or one it is under.
 - **Android**: Credential Manager (androidx.credentials, part of `EveryUILibraries.android`). Android 14 and later
@@ -13497,8 +13698,64 @@ sign-in is still showing.
   `delegate_permission/common.get_login_creds`. There is no autofill (`autofill` answers `PasskeyUnsupported`).
 - **Desktop** (Qt, both editions, and JavaFX): handed to the person's own browser, below; `supported` once the app
   names its passkey page (`Passkeys.browserPage`), `PasskeyUnsupported` until then. No autofill.
-- **Roku, Apple TV**: none; `supported` is false and every request answers `PasskeyUnsupported`. Sign in on another
-  device.
+- **iPhone, iPad, Apple TV** (0.2.0): AuthenticationServices, below.
+- **Roku**: none; `supported` is false and every request answers `PasskeyUnsupported`. Sign in on another device.
+
+**On an iPhone, an iPad and an Apple TV.** The system's sheet makes the passkey, or signs in with one it has, one on a
+phone or tablet nearby, or one of another password manager the person has turned on. An Apple TV needs tvOS 16, and has
+the person's phone do it. None of this has been tried on a device yet. The site and the app
+must each name the other, or every request is a `PasskeyFailed` with the system's words for it:
+
+1. **The app's entitlement**, in the file it is signed with, one `webcredentials` a domain, the options' `rp.id` with no
+   `https://` and no path. `AppDomains.entitlements` writes it:
+
+   ```xml
+   <key>com.apple.developer.associated-domains</key>
+   <array>
+     <string>webcredentials:example.com</string>
+   </array>
+   ```
+
+   The App ID has to have the Associated Domains capability at Apple, and the provisioning profile has to be made after
+   it was turned on.
+2. **The site's file**, at `https://example.com/.well-known/apple-app-site-association`, with no extension:
+
+   ```json
+   {
+     "webcredentials": {"apps": ["TEAMID.com.example.app"]}
+   }
+   ```
+
+   `TEAMID` is the ten characters of the Apple team, and what follows is the app's bundle id. `AppDomains.write` writes the
+   file and `everyui.seo.WellKnown` answers it. It has to be served as `application/json` over https with a valid
+   certificate, with status 200, no redirect and no sign-in before it. **Apple's own servers fetch it**, not the phone,
+   so it has to be reachable from the internet, and a change can take a day to be seen. While developing,
+   `webcredentials:example.com?mode=developer` has the phone ask the site itself (an app signed for development, with
+   Associated Domains Development turned on in the phone's Developer settings). An app that also has the site's links
+   open in it adds `applinks` to the same file (`AppDomains(links = true)`).
+
+What differs from Android:
+
+- **The origin** in `clientDataJSON` is the site's own, `https://<rp.id>`, as from the web, where Android's is
+  `android:apk-key-hash:…`. A server that takes the web's passkeys takes these with nothing added.
+- **`rp.id` (`rpId` in a sign-in) is required**: an app has no address for it to be taken from. Without it the request is
+  a `PasskeyFailed` that says so.
+- **ES256 alone** (`-7` in `pubKeyCredParams`): options without it are a `PasskeyFailed` ("NotSupportedError").
+- **`excludeCredentials`** is kept from iOS 17.4. iOS 18 answers a passkey this device has already as `PasskeyFailed`
+  ("InvalidStateError…"); before 18 it comes with the system's own words, and before 17.4, and on an Apple TV, the list
+  is passed by.
+- **`timeout`, `attestation` and `authenticatorAttachment` are passed by**: the sheet is up until the person answers it,
+  and the attestation is always "none". So the server's challenge has to live as long as a person may take.
+- **No passkey for the site**: iOS shows its sheet all the same, offering one on another device, where Android answers at
+  once. The person closing it is `PasskeyCancelled`.
+- **Autofill**, which Android has not.
+- **A request the app replaces** answers `PasskeyCancelled`, as on the web. Before iOS 16 and tvOS 18 the system cannot
+  take back a sheet that is up.
+- **Security keys** are not asked for: the sheet is for passkeys.
+
+The credential's JSON has what the web's has: a registration's `response` its `attestationObject`, `authenticatorData`,
+`publicKey`, `publicKeyAlgorithm` and `transports` (always "hybrid" and "internal", as the system does not say), and
+`clientExtensionResults.credProps` where the options ask for it.
 
 **On the desktop: the browser on the app's own origin.** Linux has no WebAuthn of its own for an app to ask, so the
 desktop (both Qt editions, and the JavaFX desktop on every system; `everyui.passkey.BrowserPasskeys`) hands each
@@ -13591,7 +13848,10 @@ Where it works:
   older EveryUI gives `prf` None, or puts the results in the address; update the server with the app. There is no
   native macOS (AuthenticationServices) or Windows (webauthn.dll) passkey path in EveryUI; the browser is the path
   there too.
-- **Roku, Apple TV**: no passkeys, so no PRF.
+- **iPhone, iPad** (0.2.0): iOS 18 and later, for a new passkey, a sign-in and autofill alike. The salts and results
+  pass between the app and the system as bytes, never in a JSON. iOS says whether a new passkey has a PRF
+  (`prfEnabled`), and may give its results as it is made. Before iOS 18 `prf` is None. Not yet checked on a device.
+- **Roku, Apple TV**: no PRF (tvOS has no such extension).
 
 **Pages in a WebView.** A page shown in a `WebView` on Qt that asks for a passkey (`navigator.credentials`) reaches
 security keys through Qt WebEngine (Qt 6.7 and later, the bundle's 6.12 among them; found by Qt's meta-objects as the
@@ -13603,7 +13863,8 @@ or phones of its own; for those, sign in through `Passkeys` (the browser, above)
 either renderer: the request was told and handed to nothing.)
 
 `demo=platform` makes a passkey and signs in with it, with options made on the page (`rp=<domain>` names the site),
-logging the credential's JSON.
+logging the credential's JSON. On an Apple device it is `demo=passkeys` (`rp=<domain>`), which logs what came and never
+the credential.
 
 ## Embeds
 

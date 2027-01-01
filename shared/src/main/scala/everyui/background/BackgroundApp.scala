@@ -12,6 +12,11 @@ import everyui.update.UpdateEvent
   * registers it as it starts (`Background.register`), which on the other platforms runs its scheduled work while the
   * app is open.
   *
+  * On an iPhone or an iPad `main` registers it, at once and before anything it waits for: iOS starts the app in the
+  * background, `main` with it, for a notification's button or reply, one cleared, or a push that asks for it, and holds it
+  * 25 seconds for `onPushAction`, `onPushReply`, `onPush`, `onPushNotice`, `onNoticeAction`, `onNoticeReply` and
+  * `onNoticeDismissed`. Nothing else runs there with the app closed but a visit's end (`onVisit`).
+  *
   * A handler runs where there may be no window: it reads the settings, the secrets, the store and the network, and
   * never touches a component. It is started on the thread that draws, as the app's own tasks are, so heavy work goes
   * `Task.off`. The platform holds its process until the task answers or a deadline passes: about ten seconds for

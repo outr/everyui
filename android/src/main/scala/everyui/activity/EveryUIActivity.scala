@@ -333,7 +333,8 @@ abstract class EveryUIActivity extends Activity {
   // notices (Platform.showNotice), or with extras of its own (Platform.onLaunch), which launchArg reads from now on
   override def onNewIntent(sent: android.content.Intent): Unit = {
     super.onNewIntent(sent)
-    val intent = everyui.render.LaunchSeal.opened(this, sent)
+    // (asked for by the app itself, to take a sign-in's tab away, it is told nothing)
+    val intent = if (everyui.render.SignInAccess.closed(sent)) null else everyui.render.LaunchSeal.opened(this, sent)
     if (intent != null) held match {
       // run now rather than as it resumes: an app's own onNewIntent finds its app running once this returns
       case Some(before) =>

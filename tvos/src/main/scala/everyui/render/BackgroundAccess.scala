@@ -5,11 +5,15 @@ import everyui.background.WorkRequest
 import everyui.push.OngoingNotice
 
 /** What runs with the app closed (`everyui.background`), ongoing notices (`everyui.push.Ongoing`) and the settings
-  * pages (`everyui.SystemSettings`). An Apple TV app runs nothing of its own once it is closed, and has no ongoing
-  * notices; its Settings app is not opened from here yet: nothing is scheduled or shown, and every answer is no. */
+  * pages (`everyui.SystemSettings`). iOS and tvOS schedule nothing here, so `supported` is false and
+  * scheduled work runs while the app is open, as on the web, and there are no ongoing notices; Settings is not opened from
+  * here yet: every answer is no. On an iPhone or an iPad the handlers of notifications (a push's buttons and replies, a data
+  * push, a notice's actions) do run with the app closed all the same, iOS starting it for them (`AppleNotices`,
+  * `PushAccess`). */
 object BackgroundAccess {
-  /** The app registered its BackgroundApp (`Background.register`): nothing waits for it here. */
-  def registered(): Unit = ()
+  /** The app registered its BackgroundApp (`Background.register`): what is done of the app's notifications on an iPhone
+    * or an iPad is heard from now on, and what waited for it runs (`AppleNotices`). */
+  def registered(): Unit = AppleNotices.registered()
 
   def supported(): Boolean = false
 

@@ -65,6 +65,10 @@ object Golden {
     show("older", older.json)
     same("older", older, Extras(Mode.Light, Theme.Plain, Size.Small, Point(5, 6), List(Msg.Bye(), Msg.Ping),
       List(Animal.Dog("fido"), Animal.Cat(1)), Map(7 -> "seven"), Set.empty, None, None, tone = Tone.Warm))
+    val pairs = List(("a", 3, Option(Mode.Dark)), ("b", 4, Option.empty[Mode]))
+    show("tuples", pairs.json)
+    same("tuples", JsonParser(JsonFormatter.Compact(pairs.json)).as[List[(String, Int, Option[Mode])]], pairs)
+    show("pairs", List("a" -> 1.5).json)
     println("RW done")
   }
 }

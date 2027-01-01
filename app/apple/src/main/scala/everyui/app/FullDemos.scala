@@ -1,6 +1,10 @@
 package everyui.app
 
-/** The demos an Apple device runs beside `Main`'s: of `app/full`'s, the pinned origin's, and what it keeps sealed. */
+import everyui.render.Platform
+import everyui.tvos.uiNoticeFront
+
+/** The demos an Apple device runs beside `Main`'s: of `app/full`'s, the pinned origin's, what it keeps sealed, and
+  * signing in; and its notifications, on an iPhone or an iPad. */
 object FullDemos {
   /** Run the demo named `demo`, if it is one of these. Whether it was. */
   def run(demo: String): Boolean =
@@ -12,6 +16,18 @@ object FullDemos {
     else if (demo == "sealed") {
       // records kept sealed (SealedStore) under a key in the Keychain (SecureKeys), one of them from the launch before
       SealedDemo.run()
+      true
+    }
+    else if (demo == "passkeys") {
+      // passkeys (`rp=`) and another site's page to sign in at (`page=`)
+      PasskeyDemo.run()
+      true
+    }
+    // (iOS starts the app with no demo named for a press on one of its notifications, and in the background for a button)
+    else if (demo == "notices" || Platform.path().startsWith("/notices") ||
+      (demo.isEmpty && !Platform.tv() && !uiNoticeFront())) {
+      // an iPhone's and an iPad's notifications: shown, replied to, approved, pressed and closed
+      PhoneNoticesDemo.run()
       true
     }
     else false

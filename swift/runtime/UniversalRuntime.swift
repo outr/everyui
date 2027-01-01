@@ -42,6 +42,12 @@ enum UI {
     static var tick: V = .vNull
     /// The key hook, a Scala closure (uiOnKey).
     static var key: V = .vNull
+    /// The program started, where a launch in the background shows it no screen to start with (main.swift).
+    static var begin: (() -> Void)? = nil
+    /// The path the app is to start at, where something of the system's opened it at one before the program asked, and
+    /// who hears of one after that (uiOnOpenPath).
+    static var openPath = ""
+    static var opener: V = .vNull
     static var link: CADisplayLink?
     static var frames = 0
     static var collections = 0
@@ -80,6 +86,8 @@ enum UI {
     static var button = 0
     /// The app's reading direction (uiSetDirection), which a label's start follows.
     static var rtl = false
+    /// How many times it has changed: a label made or styled before the last is styled again (OutlinedLabel.turned).
+    static var turns = 0
 }
 
 /// The program's closures the runtime holds itself, roots of the collector with what RtHeld holds.
@@ -109,6 +117,8 @@ func place(_ v: UIView, _ g: Geo) {
     // The root is the view controller's view: the screen owns its geometry (`ui.size` is set to the screen's
     // size, which must not resize the root to 1920x0 between the two writes).
     if v === UI.root { return }
+    // Words changed and not yet the label's own: placed with them, before they are drawn
+    if let l = v as? OutlinedLabel, l.owes() { return }
     // Text that was never given a size takes its natural size, as a `div` or a SceneGraph `Label` does; text that wraps
     // at a width it was given is as tall as its lines there.
     var w = g.w, h = g.h
@@ -116,11 +126,11 @@ func place(_ v: UIView, _ g: Geo) {
         // (a label of several lines that does not wrap is as wide as its longest, whatever it was given: UIKit wraps
         // any label of more than one line at its width, which code laid out as it is written must not be)
         if let o = l as? OutlinedLabel, !o.wraps, l.numberOfLines > 1 {
-            w = max(w, Double(l.intrinsicContentSize.width))
+            w = max(w, Double(o.natural.width))
         }
         if w > 0 && h <= 0 && l.numberOfLines != 1 { h = labelHeight(l, w) }
-        else {
-            let natural = l.intrinsicContentSize
+        else if w <= 0 || h <= 0 {
+            let natural = (l as? OutlinedLabel)?.natural ?? l.intrinsicContentSize
             if w <= 0 { w = Double(natural.width) }
             if h <= 0 { h = Double(natural.height) }
         }
@@ -205,11 +215,6 @@ func uiRoot() -> V { .vRef(UI.root) }
 
 func uiText() -> V {
     let l = OutlinedLabel()
-    l.numberOfLines = 1
-    l.lineBreakMode = .byClipping
-    l.textColor = uiColor("#1c1b1f")
-    l.font = UIFont.systemFont(ofSize: 32, weight: .semibold)
-    l.layer.anchorPoint = CGPoint(x: 0.5, y: 0.5)
     place(l, Geo())
     return .vRef(l)
 }
@@ -225,7 +230,8 @@ func uiSetText(_ node: V, _ text: V) -> V {
     if fieldSetText(view(node), rtS(text)) { return .vNull }
     guard let l = view(node) as? UILabel else { return .vNull }
     let s = rtS(text)
-    l.numberOfLines = (l as? OutlinedLabel)?.wraps == true ? 0 : uiLineCount(s)
+    let lines = (l as? OutlinedLabel)?.wraps == true ? 0 : uiLineCount(s)
+    if l.numberOfLines != lines { l.numberOfLines = lines }
     l.text = s
     place(l, geo(l))
     return .vNull
@@ -233,6 +239,7 @@ func uiSetText(_ node: V, _ text: V) -> V {
 
 /// How tall a label's words are laid out `width` wide, as it draws them: whole pixels, so its last line is never cut.
 func labelHeight(_ l: UILabel, _ width: Double) -> Double {
+    (l as? OutlinedLabel)?.settle()
     let room = CGRect(x: 0, y: 0, width: width, height: 100_000)
     let r = l.textRect(forBounds: room, limitedToNumberOfLines: l.numberOfLines)
     return Double(r.height.rounded(.up))
@@ -268,7 +275,12 @@ func uiSetTextAlign(_ node: V, _ align: V, _ direction: V) -> V {
 /// as before.
 func uiSetDirection(_ rtl: V) -> V {
     UI.rtl = rtB(rtl)
-    for l in OutlinedLabel.all.allObjects { l.styled(l.text) }
+    // (every label on the page now; one that is not is turned as it comes on it, OutlinedLabel.didMoveToWindow)
+    UI.turns += 1
+    var views: [UIView] = [UI.root]
+    while let v = views.popLast() {
+        if let l = v as? OutlinedLabel { l.turned() } else { views.append(contentsOf: v.subviews) }
+    }
     fieldsRestyle()
     return .vNull
 }
@@ -467,13 +479,28 @@ func italicOf(_ f: UIFont) -> UIFont {
     return UIFont(descriptor: d.withMatrix(CGAffineTransform(a: 1, b: 0, c: 0.2, d: 1, tx: 0, ty: 0)), size: f.pointSize)
 }
 
+/// How wide `words` are on one line in `face`, unrounded; nil where another face draws some of them, or a line breaks.
+func lineWidth(_ words: String, _ face: UIFont) -> CGFloat? {
+    if words.utf8.contains(10) || words.utf8.contains(13) { return nil }
+    let line = CTLineCreateWithAttributedString(NSAttributedString(string: words, attributes: [.font: face]))
+    for run in (CTLineGetGlyphRuns(line) as? [CTRun]) ?? [] {
+        guard let drawn = (CTRunGetAttributes(run) as NSDictionary)[kCTFontAttributeName] as? UIFont,
+              drawn.fontName == face.fontName else { return nil }
+    }
+    return CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil))
+}
+
 /// A label's text width at exactly `size` points of its face: the advance width, as a browser measures it, its
 /// letter spacing with it.
 func uiTextWidth(_ node: V, _ uri: V, _ size: V) -> V {
     if let w = fieldWidth(view(node), dbl(size)) { return .vDbl(w) }
     guard let l = view(node) as? UILabel else { return .vDbl(0) }
-    let f = l.font.withSize(dbl(size))
-    let w = ((l.text ?? "") as NSString).size(withAttributes: [.font: f, .kern: (l as? OutlinedLabel)?.kern ?? 0]).width
+    let points = CGFloat(dbl(size))
+    let f: UIFont = l.font.pointSize == points ? l.font : l.font.withSize(points)
+    let kern = (l as? OutlinedLabel)?.kern ?? 0
+    if kern == 0, let words = l.text, let w = lineWidth(words, f) { return .vDbl(Double(w)) }
+    // (a spacing of none is left out: UIKit takes one of 0 for letters not to be kerned, which the label's are)
+    let w = ((l.text ?? "") as NSString).size(withAttributes: kern == 0 ? [.font: f] : [.font: f, .kern: kern]).width
     return .vDbl(Double(w))
 }
 
@@ -482,14 +509,14 @@ func uiGetWidth(_ node: V) -> V {
     guard let v = view(node) else { return .vDbl(0) }
     let g = geo(v)
     if g.w > 0 { return .vDbl(g.w) }
-    if let l = v as? UILabel { return .vDbl(Double(l.intrinsicContentSize.width)) }
+    if let l = v as? OutlinedLabel { return .vDbl(Double(l.natural.width)) }
     return .vDbl(0)
 }
 func uiGetHeight(_ node: V) -> V {
     guard let v = view(node) else { return .vDbl(0) }
     let g = geo(v)
     if g.h > 0 { return .vDbl(g.h) }
-    if let l = v as? UILabel { return .vDbl(Double(l.intrinsicContentSize.height)) }
+    if let l = v as? OutlinedLabel { return .vDbl(Double(l.natural.height)) }
     return .vDbl(0)
 }
 
@@ -2225,6 +2252,19 @@ func uiSealedClear(_ place: V, _ store: V, _ done: V) -> V {
     return uiSealWork(done, { uiSealedWhy { try SealFiles.at(p).clear(s) } }, { [.vStr($0)] })
 }
 
+/// The app opened at `path` by the system (a notification pressed): where it starts, or, where the program has asked for
+/// that already, told to it.
+func uiOpenAt(_ path: String) {
+    if rtIsFn(UI.opener) { RtGuard("a path opened", UI.opener, [.vStr(path)]) } else { UI.openPath = path }
+}
+
+/// The path the app was opened at so far, or "", and `f(path)` for each after (Platform.path).
+func uiOnOpenPath(_ f: V) -> V {
+    _ = RtHeld.hold(f)   // held for the collector for good, as the hook is
+    UI.opener = f
+    return .vStr(UI.openPath)
+}
+
 /// `--<name>=value` on the launch, or "".
 func uiLaunchArg(_ name: V) -> V {
     let prefix = "--" + rtS(name) + "="
@@ -2492,6 +2532,10 @@ func uiSetOpacity(_ node: V, _ opacity: V) -> V {
 /// A label that can draw an edge round its letters (TextView.textOutline): the words drawn twice, as a stroke in the
 /// edge's colour and then filled in their own, so the edge is outside every letter rather than eating into it, as
 /// Android's OutlinedText draws it. UIKit's text has a shadow and no outline; this is the outline.
+///
+/// Its words, face and colour are kept here as they are set and given to UIKit together, as it is next laid out, and it
+/// is measured and placed then: UIKit works the whole label out again at each thing set, and a row's words being made
+/// have some ten things set, which was half the time a long table took. What is asked of it before that is answered.
 final class OutlinedLabel: UILabel {
     var edgeWidth: CGFloat = 0
     var edgeColor: UIColor = .clear
@@ -2499,37 +2543,137 @@ final class OutlinedLabel: UILabel {
     /// own), where its lines sit ("start", "center", "end") and which way its words run ("" the app's, "auto", "ltr",
     /// "rtl"), and whether it wraps at its width. Where any is not as it starts the words are attributed text, which a
     /// font or a colour set later is applied over, keeping them.
-    var kern: CGFloat = 0 { didSet { styled(text) } }
-    var advance: CGFloat = 0 { didSet { styled(text) } }
-    var align = "start" { didSet { styled(text) } }
-    var direction = "" { didSet { styled(text) } }
-    var wraps = false { didSet { styled(text) } }
+    var kern: CGFloat = 0 { didSet { restyle() } }
+    var advance: CGFloat = 0 { didSet { restyle() } }
+    var align = "start" { didSet { restyle() } }
+    var direction = "" { didSet { restyle() } }
+    var wraps = false { didSet { restyle() } }
+
+    private static let firstFace = UIFont.systemFont(ofSize: 32, weight: .semibold)
+    private static let firstInk = uiColor("#1c1b1f")
+    private var words: String?
+    private var face = OutlinedLabel.firstFace
+    private var ink = OutlinedLabel.firstInk
+    /// What UIKit has yet to be given, and whether it is to be placed once it has been.
+    private var wordsOwed = true
+    private var faceOwed = true
+    private var inkOwed = true
+    private var placeOwed = false
+    private var made = false
+    private var size: CGSize?
+
     override var text: String? {
-        get { super.text }
-        set { styled(newValue) }
+        get { made ? words : super.text }
+        set { words = newValue; restyle() }
     }
-    /// Every label made, held weakly: the app's direction changes the side each starts on (uiSetDirection).
-    static let all = NSHashTable<OutlinedLabel>.weakObjects()
+    override var font: UIFont! {
+        get { made ? face : super.font }
+        set {
+            guard made, let f = newValue else { super.font = newValue; return }
+            face = f
+            faceOwed = true
+            changed()
+        }
+    }
+    override var textColor: UIColor! {
+        get { made && !drawing ? ink : super.textColor }
+        set {
+            guard made, !drawing, let c = newValue else { super.textColor = newValue; return }
+            ink = c
+            inkOwed = true
+            setNeedsLayout()
+        }
+    }
+    func restyle() {
+        wordsOwed = true
+        changed()
+    }
+    private func changed() {
+        size = nil
+        placeOwed = true
+        setNeedsLayout()
+    }
+    /// Whether it waits to be given what was set, and so is placed then.
+    func owes() -> Bool {
+        if !wordsOwed && !faceOwed { return false }
+        placeOwed = true
+        return true
+    }
+    /// UIKit given what was set: the words, their face, colour and paragraph in one, where each apart had it work the
+    /// label out again.
+    func settle() {
+        if !faceOwed && !wordsOwed {
+            if inkOwed { inkOwed = false; super.textColor = ink }
+            return
+        }
+        faceOwed = false
+        inkOwed = false
+        wordsOwed = false
+        var look: [NSAttributedString.Key: Any] = [.font: face, .foregroundColor: ink, .paragraphStyle: paragraph()]
+        if kern != 0 { look[.kern] = kern }
+        super.attributedText = NSAttributedString(string: words ?? "", attributes: look)
+    }
+    /// A line of one face, measured by itself: exactly what UIKit's label says of it (the simulator's compared over
+    /// faces, sizes and words), in a fifth of the time and with nothing given to the label. nil for words some of which
+    /// another face draws, whose line UIKit may make taller.
+    private func line() -> CGSize? {
+        guard numberOfLines == 1, kern == 0, advance == 0 else { return nil }
+        guard let words = words, !words.isEmpty else { return .zero }
+        guard let width = lineWidth(words, face) else { return nil }
+        let scale = UIScreen.main.scale
+        return CGSize(width: (width * scale).rounded(.up) / scale, height: (face.lineHeight * scale).rounded(.up) / scale)
+    }
+    /// The size of its words, laid out as they are.
+    var natural: CGSize {
+        if let known = size { return known }
+        if let s = line() {
+            size = s
+            return s
+        }
+        settle()
+        let s = intrinsicContentSize
+        size = s
+        return s
+    }
+    override func layoutSubviews() {
+        settle()
+        if placeOwed {
+            placeOwed = false
+            place(self, geo(self))
+        }
+        super.layoutSubviews()
+    }
+
     override init(frame: CGRect) {
         super.init(frame: frame)
-        OutlinedLabel.all.add(self)
+        made = true
+    }
+    /// The app's direction changes the side each label starts on: styled again where it has turned since this was.
+    private var turns = UI.turns
+    func turned() {
+        if turns != UI.turns { turns = UI.turns; restyle() }
+    }
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        turned()
     }
     required init?(coder: NSCoder) { super.init(coder: coder) }
 
-    func styled(_ words: String?) {
+    /// The paragraphs of labels with no line height of their own, by side, breaking and direction: a few in all.
+    private static var paragraphs: [Int: NSParagraphStyle] = [:]
+    private func paragraph() -> NSParagraphStyle {
         let rtl = uiRightToLeft(direction, words ?? "")
         let side: NSTextAlignment = align == "center" ? .center : ((align == "end") != rtl ? .right : .left)
-        let breaking: NSLineBreakMode = wraps ? .byWordWrapping : .byClipping
-        textAlignment = side
-        lineBreakMode = breaking
-        if kern == 0 && advance == 0 && !rtl && direction.isEmpty { super.text = words; return }
-        let paragraph = NSMutableParagraphStyle()
-        paragraph.alignment = side
-        paragraph.lineBreakMode = breaking
-        paragraph.baseWritingDirection = rtl ? .rightToLeft : .leftToRight
-        if advance > 0 { paragraph.minimumLineHeight = advance; paragraph.maximumLineHeight = advance }
-        super.attributedText = NSAttributedString(string: words ?? "", attributes: [.kern: kern, .font: font as Any,
-            .foregroundColor: textColor as Any, .paragraphStyle: paragraph])
+        let running: NSWritingDirection = rtl ? .rightToLeft : (direction.isEmpty ? .natural : .leftToRight)
+        let key = (side.rawValue * 4 + running.rawValue + 1) * 2 + (wraps ? 1 : 0)
+        if advance == 0, let known = OutlinedLabel.paragraphs[key] { return known }
+        let p = NSMutableParagraphStyle()
+        p.alignment = side
+        p.lineBreakMode = wraps ? .byWordWrapping : .byClipping
+        p.baseWritingDirection = running
+        if advance > 0 { p.minimumLineHeight = advance; p.maximumLineHeight = advance }
+        else { OutlinedLabel.paragraphs[key] = p }
+        return p
     }
     // the colour is swapped for the edge's while the stroke is drawn, and a label redraws itself whenever its colour
     // is set: that is held off for the one pass

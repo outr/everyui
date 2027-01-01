@@ -676,10 +676,13 @@ class RenderNode(val sg: SGNode) {
     * offers AutoFill and the Keychain's passwords, a code from Messages), the keyboard for it (an email address's, a
     * web address's, a phone number's, a number pad for digits, `numeric` whatever the token), a password's hidden
     * words, and capitals to start sentences and corrections offered (Android's `prose`) except where it holds a
-    * sign-in, an address, a code or text meant as it is typed (`literal`), which neither. `section`, `name` and
-    * `passkey` are the web's: UIKit has nothing for them. On an Apple TV nothing fills a field here. */
+    * sign-in, an address, a code or text meant as it is typed (`literal`), which neither. `section` and
+    * `name` are the web's: UIKit has nothing for them. A field that offers `passkey`s is a username's, also where it
+    * asks for an email address or nothing: iOS offers them over the keyboard of no other (`Passkeys.autofill`). On an Apple TV nothing fills a field
+    * here. */
   def setAutofill(token: String, section: String, name: String, passkey: Boolean, literal: Boolean,
-    numeric: Boolean): Unit = if (field) uiFieldHint(sg, token, literal, numeric)
+    numeric: Boolean): Unit =
+    if (field) uiFieldHint(sg, if (passkey && (token.isEmpty || token == "email")) "username" else token, literal, numeric)
   // a form (`everyui.form.Form`) is a container here: nothing sends it but the app, and nothing offers to save it
   def onSubmit(f: () => Unit): Unit = ()
   def formDone(saved: Boolean): Unit = ()
@@ -1096,15 +1099,17 @@ object Platform {
   /** At once: VoiceOver has no other way to say it than `announce`. */
   def alert(words: String): Unit = announce(words)
   def setTitle(title: String): Unit = ()
-  /** A count of what is new on the app's icon: no badge is shown here. */
-  def setBadge(count: Int): Unit = ()
-  /** Whether the person lets the app show notifications (`showNotice`): there are none here, so never. */
-  def notificationPermission: reactify.Val[everyui.Permission] = noNotices
-  private val noNotices = reactify.Var[everyui.Permission](everyui.Permission.Refused)
-  /** Asking for notifications: there is nothing to ask for here. */
-  def askNotificationPermission(): Unit = ()
-  /** A notification: none is shown here. */
-  def showNotice(notice: everyui.push.Notice, onClick: () => Unit): Unit = ()
+  /** A count of what is new on the app's icon on an iPhone or an iPad, once the person allows notifications (iOS shows
+    * it by the same leave), and none at 0; never where the app's Info.plist says EveryUINoIconBadge. Nothing on an Apple
+    * TV. */
+  def setBadge(count: Int): Unit = if (!tv()) uiNoticeBadge(count)
+  /** Whether the person lets the app show notifications (`showNotice`), read as it is first asked and whenever the app
+    * comes back to the front: `Refused` until iOS has answered the first time, and always on an Apple TV. */
+  def notificationPermission: reactify.Val[everyui.Permission] = AppleNotices.permission
+  /** The system's prompt on an iPhone or an iPad, which iOS shows once. */
+  def askNotificationPermission(): Unit = AppleNotices.ask(_ => ())
+  /** A notification of the app's own on an iPhone or an iPad (`AppleNotices`); none on an Apple TV. */
+  def showNotice(notice: everyui.push.Notice, onClick: () => Unit): Unit = AppleNotices.show(notice, onClick)
   /** Whether copyText reaches a clipboard: the pasteboard on an iPhone or an iPad; an Apple TV has none to paste from,
     * so a caller offers something else there. */
   def clipboard(): Boolean = !tv()
@@ -1131,17 +1136,33 @@ object Platform {
   /** Nothing here can scale the screen's colours: an app that wants it dimmed does it itself. */
   def tint(red: Double, green: Double, blue: Double): Boolean = false
 
-  /** No address bar: no path to show, push or follow. */
-  def path(): String = ""
-  def pushPath(path: String): Unit = ()
+  /** No address bar, but a path all the same, as Android has one: the one a notification opened the app at (`openAt`), and
+    * whatever the app pushes after, which a screen with parameters reads them from (`PathActivation`). */
+  def path(): String = {
+    if (!pathAsked) {
+      pathAsked = true
+      val opened = uiOnOpenPath(p => openAt(p))
+      if (pathNow.isEmpty) pathNow = opened
+    }
+    pathNow
+  }
+  def pushPath(path: String): Unit = pathNow = path
+  private var pathNow: String = ""
+  private var pathAsked: Boolean = false
+  /** The app opened at `path` by the system: where its screens start, or, once they run, where they go. */
+  private[render] def openAt(path: String): Unit =
+    if (path.nonEmpty) everyui.app.screen.ScreenManager.running match {
+      case Some(m) => m.go(path)
+      case None => pathNow = path
+    }
   def onPath(f: String => Unit): Unit = ()
 
   /** One thread: `f` runs now. */
   /** No browser history here: the screen manager keeps its own. */
   def historyBack(): Boolean = false
 
-  /** No address bar, and no path to replace. */
-  def replacePath(path: String): Unit = ()
+  /** No address bar: the path is the app's alone, set in place of the one it had. */
+  def replacePath(path: String): Unit = pathNow = path
 
   /** No path history here, so nothing to start afresh (`ScreenManager.clearHistory` forgets the screens). (0.1.119) */
   def clearPaths(): Unit = ()

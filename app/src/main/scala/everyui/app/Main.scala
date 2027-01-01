@@ -258,10 +258,15 @@ import everyui.render.Platform
   *   launcher   shortcuts on Android's launcher, set, renamed, pinned and cleared, and its quick settings tile, changed
   *              and asked for (LauncherDemo); also at a launch to /launcher; not on a Roku or an Apple TV (app/full:
   *              FullDemos)
+  *   notices    notices with an importance and buttons, and one drawn by the app (NoticesDemo); on an iPhone or an iPad
+  *              its notifications: a message to reply to, an approval that asks for the unlock, the count on the icon
+  *              (PhoneNoticesDemo); also at a launch to /notices; not on a Roku (app/full and app/apple: FullDemos)
   *   pinned     a server held to a key (`origin=`, `key=`, `auth=`; `call=`, `picture=`, `video=`, `strict=true`): a call,
   *              a picture and a video from it (PinnedDemo); not on a Roku (app/full and app/apple: FullDemos)
   *   sealed     records kept sealed under a key in the Keychain, one of them from the launch before (SealedDemo); an Apple
   *              TV, an iPhone and an iPad only (app/apple: FullDemos)
+  *   passkeys   passkeys made and signed in with (`rp=<domain>`), and another site's page to sign in at (`page=<address>`,
+  *              `close=<seconds>`) (PasskeyDemo); an Apple TV, an iPhone and an iPad only (app/apple: FullDemos)
   */
 @main def main(): Unit = {
   val demo = Platform.launchArg("demo")

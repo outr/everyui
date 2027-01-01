@@ -90,7 +90,15 @@ if grep -q 'uiMedia(' tvos/out-swift/App*.swift; then
     codesign --force --sign - $B > /dev/null 2>&1"
 fi
 
+# an iPhone's or an iPad's notification service extension, where the app has one (AppleApp.noticeExtension)
+NOTICES="true"
+NOTICED=""
+[ $PLATFORM = ios ] && [ -d tvos/out-swift/extension ] && \
+  NOTICES="bash src/extension/notice-extension.sh EveryUI.app src/extension $SDK arm64-apple-ios15.0-simulator" && \
+  NOTICED="&& test -x EveryUI.app/PlugIns/Notices.appex/Notices"
+
 APP="$MAC_DIR/app-$PLATFORM"
+[ -d tvos/out-swift/extension ] && cp tools/notice-extension.sh tvos/out-swift/extension/
 step "ship to $MAC:$APP"
 $SSH "$MAC" "mkdir -p $APP" > /dev/null 2>&1
 if rsync -a --delete tvos/out-swift/ "$MAC:$APP/src/" > "$LOGS/ship.log" 2>&1; then pass; else fail; exit 1; fi
@@ -110,13 +118,13 @@ $SSH "$MAC" "cd $APP && rm -rf EveryUI.app && mkdir -p EveryUI.app && \
     $LINK src/*Runtime.swift \
     src/App*.swift src/main.swift -o EveryUI.app/EveryUI 2>&1 | grep -v '^\$'; \
   test -x EveryUI.app/EveryUI && cp src/Info.plist EveryUI.app/ && \
-  rsync -a --exclude '*.swift' --exclude Info.plist --exclude Assets.xcassets src/ EveryUI.app/ && \
+  rsync -a --exclude '*.swift' --exclude Info.plist --exclude Assets.xcassets --exclude /extension src/ EveryUI.app/ && \
   plutil -replace UIDeviceFamily -json '$FAMILY' EveryUI.app/Info.plist && \
   xcrun actool src/Assets.xcassets --compile EveryUI.app --platform $SDK $TARGETS --minimum-deployment-target 15.0 \
     --app-icon '$APPICON' --output-partial-info-plist icons.plist > actool.log 2>&1 && \
   /usr/libexec/PlistBuddy -c 'Merge icons.plist' EveryUI.app/Info.plist && \
-  $EMBED && \
-  codesign --force --sign - EveryUI.app > /dev/null 2>&1; test -x EveryUI.app/EveryUI" > "$LOGS/build.log" 2>&1
+  $EMBED && $NOTICES && \
+  codesign --force --sign - EveryUI.app > /dev/null 2>&1; test -x EveryUI.app/EveryUI $NOTICED" > "$LOGS/build.log" 2>&1
 if [ $? = 0 ]; then pass "$OS $SDK_VERSION"; else fail "(target/$PLATFORM/build.log)"; grep -E "error:" "$LOGS/build.log" | head -n 20; exit 1; fi
 
 step "boot: $DEVICE"

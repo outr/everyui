@@ -113,7 +113,7 @@ else
 fi
 rm -rf EveryUI.app && mkdir -p EveryUI.app && cp built/EveryUI EveryUI.app/
 cp src/Info.plist EveryUI.app/ && \
-  rsync -a --exclude '*.swift' --exclude Info.plist --exclude Assets.xcassets src/ EveryUI.app/ && \
+  rsync -a --exclude '*.swift' --exclude Info.plist --exclude Assets.xcassets --exclude /extension src/ EveryUI.app/ && \
   plutil -replace UIDeviceFamily -json '[1,2]' EveryUI.app/Info.plist && \
   xcrun actool src/Assets.xcassets --compile EveryUI.app --platform $SDK --target-device iphone --target-device ipad \
     --minimum-deployment-target 15.0 --app-icon AppIcon \

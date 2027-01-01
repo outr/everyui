@@ -1,5 +1,6 @@
 package everyui.render
 
+import everyui.Window
 import everyui.async.Task
 import everyui.auth.SignInCallback
 
@@ -48,6 +49,34 @@ object SignInAccess {
         }
       }
     }.start()
+  }
+
+  /** The provider in the system's browser, with no way back into the app: nothing is listened for. The browser says
+    * nothing of a tab the person closes, and its tab is not the app's to close, so closing it brings the window that asked
+    * to the front instead, and the page is over by itself only once `minutes` pass. */
+  def show(minutes: Double, address: Task[String], ended: () => Unit): () => Unit = {
+    val asking = Window.current
+    var over = false
+    var opened = false
+    address.map { url =>
+      if (!over) {
+        if (url.isEmpty) ended()
+        else {
+          opened = true
+          try opener(url)
+          catch {
+            case t: Throwable =>
+              Platform.logError("SignIn: the browser would not open", t)
+              ended()
+          }
+        }
+      }
+    }.start()
+    Platform.after(minutes * 60.0, () => ended())
+    () => {
+      over = true
+      if (opened) asking.raise()
+    }
   }
 
   // the redirect's whole address, once a request for `path` comes; None where the time ran out first

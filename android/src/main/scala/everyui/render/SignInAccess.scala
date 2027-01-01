@@ -33,19 +33,72 @@ object SignInAccess {
           // person come back without signing in
           stopResume = Platform.onResume(() => Platform.after(0.5, () => end(None)))
           Platform.after(minutes * 60.0, () => if (waiting.exists(_._2 eq done)) end(None))
-          val intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url))
-          val extras = new android.os.Bundle()
-          extras.putBinder("android.support.customtabs.extra.SESSION", null)
-          intent.putExtras(extras)
-          try Host.activity.startActivity(intent)
-          catch {
-            case _: ActivityNotFoundException =>
-              Platform.log("SignIn: nothing here shows " + url)
-              end(None)
-          }
+          if (!opened(url)) end(None)
         }
       }.start()
     }
+
+  /** The provider in a Custom Tab with no way back into the app: over once the person is back in the app (the tab closed,
+    * Back) or `minutes` pass, and taken away by the app where it is still in front. */
+  def show(minutes: Double, address: Task[String], ended: () => Unit): () => Unit = {
+    var over = false
+    var showing = false
+    var stopWatching: () => Unit = () => ()
+    def finished(): Unit = {
+      showing = false
+      stopWatching()
+      stopWatching = () => ()
+      ended()
+    }
+    address.map { url =>
+      if (!over) {
+        if (url.isEmpty) ended()
+        else {
+          showing = true
+          stopWatching = Platform.onResume(() => Platform.after(0.5, () => if (showing) finished()))
+          Platform.after(minutes * 60.0, () => if (showing) finished())
+          if (!opened(url)) finished()
+        }
+      }
+    }.start()
+    () => {
+      over = true
+      if (showing) {
+        finished()
+        front()
+      }
+    }
+  }
+
+  // the provider's page in a Custom Tab; false where nothing here shows one. Its address is not logged: it has the
+  // sign-in's state in it
+  private def opened(url: String): Boolean = {
+    val intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url))
+    val extras = new android.os.Bundle()
+    extras.putBinder("android.support.customtabs.extra.SESSION", null)
+    intent.putExtras(extras)
+    try {
+      Host.activity.startActivity(intent)
+      true
+    }
+    catch {
+      case _: ActivityNotFoundException =>
+        Platform.log("SignIn: nothing here shows a web page")
+        false
+    }
+  }
+
+  private val closing = "everyui.signin.closing"
+
+  // The app's own activity asked for again, which takes away what is above it in its task: the tab, which has no other
+  // way to be closed. Where the person has gone on to another app by then the system leaves them there.
+  private def front(): Unit =
+    try Host.activity.startActivity(new Intent(Host.activity, Host.activity.getClass)
+      .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP).putExtra(closing, true))
+    catch { case t: Throwable => Platform.logError("SignIn: the app would not come to the front", t) }
+
+  /** Whether the activity was asked for again only to take the tab away (`front`), which is no launch of the app's. */
+  def closed(intent: Intent): Boolean = intent.getBooleanExtra(closing, false)
 
   /** An address the activity was opened with: the sign-in's redirect, where one is waiting for it (true). */
   def returned(address: String): Boolean = waiting match {

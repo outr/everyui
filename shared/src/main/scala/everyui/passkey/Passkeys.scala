@@ -11,7 +11,8 @@ import everyui.render.PasskeyAccess
   * The web asks through `navigator.credentials`; Android through Credential Manager (androidx.credentials, which the
   * app adds: CONSUMING.md). The desktop (Qt and JavaFX), whose system has no passkeys for an app to ask, hands each
   * request to the person's browser on the app's own origin, at its passkey page (`browserPage`), and hears the answer
-  * back on the loopback; `supported` there once the app names that page. A Roku and an Apple TV have none.
+  * back on the loopback; `supported` there once the app names that page. An iPhone, an iPad and an Apple TV
+  * ask AuthenticationServices, for a site that names the app (CONSUMING.md). A Roku has none.
   *
   * A request may also ask the passkey's PRF (WebAuthn's `prf` extension, a `PrfRequest`): a secret of 32 bytes for
   * each salt, the same each time for the same passkey and salt, which the app keeps from its server (it is taken out
@@ -27,7 +28,7 @@ import everyui.render.PasskeyAccess
 object Passkeys {
   /** The address of the app's passkey page on its own origin (`everyui.seo.PasskeyPage`, served by the app's server:
     * "https://example.com/everyui-passkey"), where the desktop hands a request to the person's browser; "" (the
-    * default) for none, and then the desktop has no passkeys. The web and Android ask their own and pass it by. */
+    * default) for none, and then the desktop has no passkeys. Every other platform asks its own and passes it by. */
   val browserPage: reactify.Var[String] = reactify.Var("")
 
   /** Whether this platform makes and signs in with passkeys. */

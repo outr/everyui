@@ -11,6 +11,12 @@ object SignInAccess {
   def start(callback: SignInCallback, minutes: Double, authorize: String => Task[String],
             done: Option[String] => Unit): Unit = done(None)
 
+  /** There is no page to show, so it is closed at once. */
+  def show(minutes: Double, address: Task[String], ended: () => Unit): () => Unit = {
+    ended()
+    () => ()
+  }
+
   def finish(callback: SignInCallback): Boolean = false
   def resumed(callback: SignInCallback): Option[String] = None
 }

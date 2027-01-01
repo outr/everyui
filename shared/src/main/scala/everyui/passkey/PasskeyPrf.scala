@@ -3,7 +3,8 @@ package everyui.passkey
 import everyui.push.PushJson
 
 /** WebAuthn's PRF extension (`prf`, Level 3) in its JSON form, the same on every platform that has passkeys (the web,
-  * Android and the desktop's browser; a Roku and an Apple TV reach none of it): the app's request put into the
+  * Android and the desktop's browser; an iPhone's and an iPad's salts and results go past the JSON, as bytes, and a Roku
+  * and an Apple TV have no PRF): the app's request put into the
   * server's options as `extensions.prf` (`eval` and `evalByCredential`, salts as base64url), and the answer read from
   * the credential's `clientExtensionResults.prf` (`enabled`, and `results.first` and `.second` as base64url). The
   * results are taken out of the JSON the app hands its server: they are the app's secret, and a server that saw them
