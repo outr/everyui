@@ -63,12 +63,24 @@ object SignInDemo {
         Platform.log("signin steps done loaded " + view.loaded().toString)
       }
     }
+    def path(url: String): String = url.stripPrefix(site.base)
+    // the next step once the page that says where it is (`at /two …`) is also the address the view tells: the page's word
+    // and the browser's come by ways of their own, and a step taken on the first alone put another address in the place of
+    // one that was never told
+    var due: Option[String] = None
+    def there(page: String): Boolean = path(view.address()).takeWhile(c => c != '?' && c != '#') == page
     view.hear { said =>
       Platform.log("signin heard " + said)
-      next()
+      val page = if (said.startsWith("at ")) said.substring(3).takeWhile(c => c != ' ' && c != '?' && c != '#') else ""
+      if (page.isEmpty || there(page)) next() else due = Some(page)
     }
-    def path(url: String): String = url.stripPrefix(site.base)
-    view.address.attach(a => Platform.log("signin address " + path(a)))
+    view.address.attach { a =>
+      Platform.log("signin address " + path(a))
+      if (due.exists(there)) {
+        due = None
+        next()
+      }
+    }
     val end = arg("end", "dispose")
     if (end != "off") view.stopAt @= Some { url =>
       Platform.log("signin asked " + path(url))

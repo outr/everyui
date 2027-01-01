@@ -1114,6 +1114,7 @@ private func wordsTaken(_ p: CGPoint) {
     pointerFire("up", Touch.target, p)
     if let root = UI.root, Touch.target !== root { pointerFire("up", root, p) }
     Touch.target = nil
+    Touch.lifted()
     Touch.reached = nil
     Touch.link = nil
 }

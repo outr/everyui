@@ -4214,8 +4214,14 @@ final class FieldBox: UIView, Looked, UITextFieldDelegate, UITextViewDelegate {
             }
         } else {
             editing = false
-            if editor.isFirstResponder { _ = editor.resignFirstResponder() }
-            editor.isUserInteractionEnabled = false
+            // (not under a finger: the keyboard going moves what is over it, and the tap that took the focus from the field
+            // was then of whatever had come under it, so a row chosen with the keyboard up took two)
+            Touch.afterwards { [weak self] in
+                guard let s = self, !s.editing else { return }
+                if s.editor.isFirstResponder { _ = s.editor.resignFirstResponder() }
+                // (and no sooner: UIKit takes the keyboard from a field that hears no touch)
+                s.editor.isUserInteractionEnabled = false
+            }
         }
     }
 
@@ -5120,6 +5126,17 @@ func pointerReached(_ p: CGPoint) -> UIView? {
 
 /// One pointer at a time: the touch (or the trackpad's press) being followed, and what it went down on.
 enum Touch {
+    /// What waits for the finger to be lifted and all it did to be told.
+    private static var waiting: [() -> Void] = []
+    /// `f` now, or once the finger that is down is lifted and its tap has been told.
+    static func afterwards(_ f: @escaping () -> Void) {
+        if target == nil { f() } else { waiting.append(f) }
+    }
+    static func lifted() {
+        let due = waiting
+        waiting = []
+        for f in due { f() }
+    }
     static var target: UIView? = nil
     /// The small control a finger went down near rather than on, whose click its tap is (pointerReached).
     static var reached: UIView? = nil
@@ -5248,6 +5265,7 @@ func uiTouch(_ phase: String, _ p: CGPoint, _ finger: Bool) {
         Touch.link = nil
         Touch.reached = nil
         Touch.target = nil
+        Touch.lifted()
     }
 }
 

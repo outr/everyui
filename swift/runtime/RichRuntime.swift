@@ -1426,7 +1426,10 @@ final class WritingBox: UIView, Looked, UITextViewDelegate, NSLayoutManagerDeleg
     func blur() {
         wanted = false
         DispatchQueue.main.async { [weak self] in
-            if let s = self, !s.wanted, s.text.isFirstResponder { _ = s.text.resignFirstResponder() }
+            // (nor under a finger, as a field's: FieldBox.focus)
+            Touch.afterwards {
+                if let s = self, !s.wanted, s.text.isFirstResponder { _ = s.text.resignFirstResponder() }
+            }
         }
     }
 

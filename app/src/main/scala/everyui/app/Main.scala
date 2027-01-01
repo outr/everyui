@@ -336,6 +336,7 @@ import everyui.render.Platform
   else if (demo == "system") SystemDemo.run()
   else if (demo == "words") WordsDemo.run()
   else if (demo == "hands") HandsDemo.run()
+  else if (demo == "taps") TapsDemo.run()
   else if (demo == "pictures") PicturesDemo.run()
   else if (demo == "wrap") TextWrapDemo.run()
   else if (demo == "completion") CompletionDemo.run()

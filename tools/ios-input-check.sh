@@ -32,7 +32,8 @@
 #   - the notes, a box of lines at the foot of the screen: tapped, the page laid out above the keyboard and scrolled to
 #     it (its frame above the keyboard's), five lines typed with Return as line breaks (the keyboard stays), the box
 #     grown and still above the keyboard.
-# Then demo=holdmenu (HoldMenuDemo), its drive pressing: a finger held on something with no menu of its own.
+# Then demo=holdmenu (HoldMenuDemo), its drive pressing: a finger held on something with no menu of its own; and
+# demo=taps (TapsDemo): what one tap does while the keyboard is up.
 # Each step prints "ok <what>" or "FAILED <what>: <why>"; the last line is "iosInputCheck: <n> failed".
 set -uo pipefail
 
@@ -364,6 +365,33 @@ held "a finger held on a link opens its message's menu, and is no click" hold "m
 held "a finger held on what has a menu of its own opens that" hold "message chip" "" "Of the chip" 900
 held "a finger held where no menu is put up clicks as it lifts" hold "bare link" \
   "hold: bare asked|hold: bare link clicked|" "" 900
+xcrun simctl terminate "$UDID" $BUNDLE > /dev/null 2>&1
+
+# one tap with the keyboard up (demo=taps), which goes only once the tap has been told: a row of the list under the field
+# chosen by the first, though everything moves as the keyboard goes; and a rich editor given the keyboard by one
+log="$LOGS/taps.log"
+launch "$log" --demo=taps --drive=$PORT
+heard "$log" "[ui] drive: listening" "$SECONDS_EACH" || bad "a tap with the keyboard up" "the app never listened on 127.0.0.1:$PORT"
+sleep 3
+# `name`'s middle, or so, and `down` points under it
+at() { drive "find $1" | grep -oE '[0-9.]+,[0-9.]+' | head -n 1 | awk -F, -v d="${2:-0}" '{ print $1 + 10 " " $2 + 8 + d }'; }
+tapped() {
+  local what=$1 name=$2 down=$3 want=$4 said
+  FROM=$(wc -l < "$log" | tr -d ' ')
+  drive "tap $(at "$name" "$down")" > /dev/null
+  sleep 2
+  xcrun simctl io "$UDID" screenshot "$LOGS/taps-${name// /-}-$down.png" > /dev/null 2>&1
+  said=$(tail -n +$((FROM + 1)) "$log" | grep -ao 'taps .*' | tr -d '\r' | tr '\n' '|')
+  if [[ "$said" == *"$want"* ]]; then ok "$what"; else bad "$what" "the app logged \"$said\" (\"$want\" wanted)"; fi
+}
+up=$(at "Row 0")
+tapped "the field tapped, the keyboard up" "Row 0" -44 ""
+if [ "$(at "Row 0")" = "$up" ]; then bad "the keyboard up" "nothing moved as it came ($up)"; fi
+tapped "a row tapped with the keyboard up is chosen at once" "Row 1" 0 "taps chose Row 1"
+tapped "a rich editor tapped has the keyboard" "Row 4" 48 "taps writing true"
+drive "type Hi" > /dev/null
+tapped "a row tapped while it is written in is chosen at once" "Row 3" 0 "taps chose Row 3"
+if grep -aq '\[error\]' "$log"; then bad "demo=taps" "$(grep -a '\[error\]' "$log" | head -n 1)"; fi
 xcrun simctl terminate "$UDID" $BUNDLE > /dev/null 2>&1
 xcrun simctl shutdown "$UDID" > /dev/null 2>&1
 

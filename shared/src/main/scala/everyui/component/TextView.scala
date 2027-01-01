@@ -246,7 +246,9 @@ class TextView(node: RenderNode = Nodes.text()) extends Component(node) {
     val r = roomNow
     if (boxed) {
       if (r > 0.0 && r < cutRoom - 0.5 && math.abs((cutRoom - r) - (drawnBefore - drawnAfter)) < 0.5) followed = true
-      if (r != cutRoom || followed) fitToBox()
+      // (the same room to a hundredth of a point: worked out from widths that are no round numbers it came out 193.26666666666665
+      // and …668 by turns, and the words, fitted again at each look, were taken for ones that cannot settle and drawn whole)
+      if (math.abs(r - cutRoom) > 0.01 || followed) fitToBox()
     }
     else if (r > 0.0 && !followed && measured.width() > r + 0.5) {
       toBox = true

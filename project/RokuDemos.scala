@@ -17,7 +17,7 @@ object RokuDemos {
   val demos: Seq[String] = Seq("", "chat", "markdown", "composer", "seam", "pdf", "textmeasure", "launch", "quality",
     "hello", "bench", "easings", "youibench", "input", "widgets", "blur", "hidden", "autofill", "rtlscroll", "rows",
     "busy", "colors", "richlist", "letterspacing", "italic", "readonly", "bubbles", "menus", "tabs", "panes", "speech",
-    "fields", "screenshot", "net", "looks")
+    "fields", "screenshot", "net", "looks", "taps")
 
   /** What a demo is launched with besides its name: `speech` says on the console what the Audio Guide is told, and `net`
     * asks nothing of any server. */
