@@ -122,6 +122,17 @@ object AppleApp {
     plist
   }
 
+  /** An Apple TV's screen laid out `units` tall, and as wide as that makes it: 540 is what every other TV has (960 by
+    * 540), so a screen designed for one is the same size on all. Without it an Apple TV is laid out in its own points,
+    * 1920 by 1080, everything half as large. Words, shapes, pictures and films are drawn at the screen's own pixels
+    * either way, and `UiScale` multiplies it. Said in the Info.plist in `out` (EveryUITvHeight, after `assemble`), and
+    * nothing to an iPhone or an iPad. */
+  def tvHeight(out: File, units: Int = 540): File = {
+    val plist = out / "Info.plist"
+    IO.write(plist, setKey(IO.read(plist), "EveryUITvHeight", units.max(1).toString))
+    plist
+  }
+
   /** An app with push notifications on an iPhone or an iPad (`everyui.push.Push`): the Info.plist in `out` (after
     * `assemble`) says that a push may wake it in the background ("remote-notification" among its UIBackgroundModes), which
     * a close push, a data push and an app's own words for a sealed one need. `group` is the app group it shares with its

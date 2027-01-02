@@ -2,6 +2,7 @@
 //
 //   --freeze=<seconds>   step the animation that far on a virtual clock and stop (tools/check.sh)
 //   --viewport=WxH       lay out at that size whatever the screen (the frame check on a phone)
+//   --tv-height=<units>  an Apple TV's screen that tall in units, in place of its 1080 points (AppleApp.tvHeight)
 //   --drive=<port>       take a test's input on 127.0.0.1:<port>, in a build compiled with -D EVERYUI_DRIVE
 //                        (tools/apple-drive.sh); EVERYUI_DRIVE=<port> in the environment does the same
 
@@ -229,6 +230,9 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
                 let parts = a.dropFirst("--viewport=".count).split(separator: "x").compactMap { Double($0) }
                 if parts.count == 2 { UI.viewport = CGSize(width: parts[0], height: parts[1]) }
             }
+            #if os(tvOS)
+            if a.hasPrefix("--tv-height=") { UI.tvHeight = Double(a.dropFirst("--tv-height=".count)) ?? 0 }
+            #endif
         }
         uiCrashGuard()
         uiDriveStart()

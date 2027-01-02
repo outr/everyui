@@ -556,6 +556,25 @@ crash=$(crashes "$LOGS/mark" | head -n 1)
 [ -n "$trouble" ] && bad remote "$trouble"
 xcrun simctl terminate "$UDID" $BUNDLE > /dev/null 2>&1
 
+# --- a screen laid out 540 tall, as every other TV's (AppleApp.tvHeight), and in its own points without it --------------
+for tall in 540 0; do
+  log="$LOGS/tv-height-$tall.log"
+  touch "$LOGS/mark"
+  launch "$log" --demo=tv "--tv-height=$tall" --drive=47990
+  [ $tall = 540 ] && want="[ui] tv: screen 960x540 at 2" || want="[ui] tv: screen 1920x1080 at 1"
+  heard "$log" "$want" 15
+  printf 'key Down\n' | nc -w 2 127.0.0.1 47990 > /dev/null 2>&1
+  sleep 1
+  missing=$(in_order "$log" "$want" "[ui] tv: focus" "[ui] tv: focus")
+  trouble=$(console_trouble "$log")
+  crash=$(crashes "$LOGS/mark" | head -n 1)
+  if [ -n "$crash" ]; then bad "screen height $tall" "crashed ($crash)"
+  elif [ -n "$trouble" ]; then bad "screen height $tall" "$trouble"
+  elif [ -n "$missing" ]; then bad "screen height $tall" "never logged \"$missing\": $(grep -a 'tv: screen' "$log" | head -n 1)"
+  else ok "screen height $tall: ${want#*tv: }, and the remote moves the focus"; fi
+  xcrun simctl terminate "$UDID" $BUNDLE > /dev/null 2>&1
+done
+
 # --- VoiceOver: what the accessibility tree reads of demo=speech, and what VoiceOver is given as the focus moves ------
 # Off, the views' labels, traits and values (uiAccess); then as VoiceOver would have it (`--voiceover=heard`, a driven
 # build's: the app takes VoiceOver to be on and says on its console what it is given, so no VoiceOver speaks on the

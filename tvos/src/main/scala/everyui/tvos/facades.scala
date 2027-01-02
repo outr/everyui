@@ -611,6 +611,10 @@ class SGNode
 @native object uiOnColorScheme {
   def apply(f: String => Unit): Unit = native.value
 }
+/** Points to a unit: 1 but on an Apple TV the app lays out at a height of its own (sbt-everyui's `AppleApp.tvHeight`). */
+@native object uiUnitPoints {
+  def apply(): Double = native.value
+}
 /** Screen pixels to a point. */
 @native object uiScreenScale {
   def apply(): Double = native.value

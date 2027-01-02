@@ -14,7 +14,7 @@ import reactify.*
   *
   * It multiplies what the platform already does (a browser's zoom, the screen's density, the system's display
   * scale), never replaces it, and changes take effect at once. A Roku draws the app enlarged as a picture is, its words
-  * a little soft above 1; an Apple TV the same.
+  * a little soft above 1.
   *
   * `remembered` keeps it on the device from one launch to the next; `commands` gives it the keys a browser zooms with;
   * `ScaleControl` (everyui.kit) is − / 100% / + for a settings screen or a menu.

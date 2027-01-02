@@ -1755,8 +1755,9 @@ object Platform {
   /** The screen across before the size the app is drawn at, which the device's text size is held to. */
   def screenRoom(): Double = uiScreenWidth()
   /** Screen pixels to a layout unit: on an iPhone or an iPad the screen's scale (2 or 3 pixels a point) times the size
-    * the app is drawn at; on an Apple TV a point is taken as a pixel, as before. */
-  def pixelRatio(): Double = if (tv()) everyui.theme.UiScale() else uiScreenScale() * everyui.theme.UiScale()
+    * the app is drawn at; on an Apple TV a point is taken as a pixel, and a unit is a point or, laid out 540 tall as the
+    * other TVs are, two. */
+  def pixelRatio(): Double = if (tv()) uiUnitPoints() * everyui.theme.UiScale() else uiScreenScale() * everyui.theme.UiScale()
   /** The app drawn `factor` times its size (everyui.theme.UiScale): the root view's layers scaled from its top left. */
   def setUiScale(factor: Double): Unit = uiSetRootScale(factor)
 

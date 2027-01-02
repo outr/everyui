@@ -128,6 +128,8 @@ final class MediaView: UIView, VLCMediaPlayerDelegate {
     let video: Bool
     /// What VLC draws in: the box, or the picture's shape covering it (fit).
     let canvas = UIView()
+    /// Whether it has the picture's shape, which is known a moment after the film opens.
+    private var covers = false
     var player: VLCMediaPlayer? = nil
     var heard: V = .vNull
     var source = ""
@@ -596,9 +598,11 @@ final class MediaView: UIView, VLCMediaPlayerDelegate {
         if cover && picture.width > 0 && picture.height > 0 && bounds.width > 0 && bounds.height > 0 {
             let scale = max(bounds.width / picture.width, bounds.height / picture.height)
             let w = picture.width * scale, h = picture.height * scale
-            canvas.frame = CGRect(x: (bounds.width - w) / 2, y: (bounds.height - h) / 2, width: w, height: h)
+            placeSharp(canvas, CGRect(x: (bounds.width - w) / 2, y: (bounds.height - h) / 2, width: w, height: h))
+            covers = true
         } else {
-            canvas.frame = bounds
+            placeSharp(canvas, bounds)
+            covers = false
         }
     }
 
@@ -985,7 +989,7 @@ final class MediaView: UIView, VLCMediaPlayerDelegate {
         lastTick = CACurrentMediaTime()
         if !ready, player?.state != .error { arrived() } else if ready, !timed, let p = player { placed(p) }
         // the picture's size, which cover goes by, can come a moment after the first of it
-        if cover, video, canvas.frame.size == bounds.size, player?.videoSize != .zero { fit() }
+        if cover, video, !covers, player?.videoSize != .zero { fit() }
     }
 }
 

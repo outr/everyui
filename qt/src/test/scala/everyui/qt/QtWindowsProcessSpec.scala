@@ -75,8 +75,13 @@ class QtWindowsProcessSpec extends AnyWordSpec with Matchers {
     /** Its processes, once `pid` is the only one, or after a wait where another stays: what an app starts (a driver's
       * helper, Qt WebEngine's) has the app's own command line until it is the other program, a moment after. */
     def left(pid: Long): List[Long] = {
-      until(10.0)(processes == List(pid))
-      processes
+      // (the look that found it so is the answer: another after it may meet a helper just started)
+      var seen = processes
+      until(10.0) {
+        seen = processes
+        seen == List(pid)
+      }
+      seen
     }
 
     def until(seconds: Double)(f: => Boolean): Boolean = Progress.patiently(seconds)(f)
@@ -230,6 +235,7 @@ class QtWindowsProcessSpec extends AnyWordSpec with Matchers {
     finally signal("CONT")
     Progress.sleep(Seq(Progress.self), 3.0)
     r.said.exists(s => s._1 == pid && s._3 == "/y/1") shouldBe false
-    r.processes.size shouldBe 2
+    // (looked at until it is so: one look may meet a helper just started, as `left` says)
+    r.until(10.0)(r.processes.size == 2) shouldBe true
   }
 }

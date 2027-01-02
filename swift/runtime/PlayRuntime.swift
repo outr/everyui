@@ -287,7 +287,7 @@ final class PlayDeck: NSObject, AVPlayerItemLegibleOutputPushDelegate {
     }
 
     func fit(_ box: CGRect, _ cover: Bool) {
-        surface.frame = box
+        placeSharp(surface, box)
         surface.film.videoGravity = cover ? .resizeAspectFill : .resizeAspect
     }
 

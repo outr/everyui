@@ -16,7 +16,7 @@ final class StillLayers: NSObject, CALayerDelegate {
 /// A layer whose changes show at once, as sharp as the screen.
 func stillLayer<L: CALayer>(_ layer: L) -> L {
     layer.delegate = StillLayers.shared
-    layer.contentsScale = UIScreen.main.scale * CGFloat(max(1.0, UI.scale))
+    layer.contentsScale = UI.sharpness
     return layer
 }
 

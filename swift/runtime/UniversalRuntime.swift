@@ -56,8 +56,22 @@ enum UI {
     static var collectMaxMs = 0.0
     static var reported = CACurrentMediaTime()
     static var fonts: [String: UIFontDescriptor] = [:]   // a face by its file in fonts/ (registerFonts)
-    /// The size the app is drawn at (uiSetRootScale): a point of the root is this many of the app's units.
-    static var scale: Double = 1.0
+    /// How tall an Apple TV's screen is in units, where the app says so (AppleApp.tvHeight's key in the Info.plist, or
+    /// `--tv-height=<units>`): 540 lays it out as every other TV is. 0: in the screen's own points, 1080 of them.
+    static var tvHeight: Double = {
+        #if os(tvOS)
+        return (Bundle.main.object(forInfoDictionaryKey: "EveryUITvHeight") as? String).flatMap { Double($0) } ?? 0
+        #else
+        return 0
+        #endif
+    }()
+    /// Points to one of the units the app is laid out in, before any size it is drawn at (UiScale). A viewport asked for
+    /// is laid out as it is.
+    static let units: Double = tvHeight > 0 && viewport == nil ? Double(UIScreen.main.bounds.height) / tvHeight : 1.0
+    /// Points of the screen to one of the app's units: `units` times the size the app is drawn at (uiSetRootScale).
+    static var scale: Double = units
+    /// The screen's own pixels to one of the app's units, which what is drawn of letters and shapes is made at.
+    static var sharpness: CGFloat { UIScreen.main.scale * CGFloat(max(1.0, scale)) }
     /// What the screen's edges take on an iPhone or an iPad (the safe area), which the root is placed inside.
     static var safe: UIEdgeInsets = .zero
     /// Told as the root changes size (a rotation, a split view), and as the system's light or dark changes.
@@ -403,12 +417,15 @@ func uiSetScale(_ node: V, _ factor: V) -> V {
     return .vNull
 }
 
-/// The whole app drawn `factor` times its size (everyui.theme.UiScale): the root's sublayers scaled from its top left.
+/// The whole app drawn `factor` times its size (everyui.theme.UiScale), over the units an Apple TV is laid out in
+/// (UI.units): the root's sublayers scaled from its top left.
 /// A sublayer transform applies about the layer's anchor (its centre), so the scale is moved back to the corner.
 func uiSetRootScale(_ factor: V) -> V {
     guard let root = UI.root else { return .vNull }
-    let f = CGFloat(dbl(factor))
-    UI.scale = Double(f)
+    let before = UI.scale
+    UI.scale = dbl(factor) * UI.units
+    let f = CGFloat(UI.scale)
+    if UI.scale != before { redrawn(root) }
     let cx = root.bounds.width * root.layer.anchorPoint.x, cy = root.bounds.height * root.layer.anchorPoint.y
     let drawn = CATransform3DConcat(CATransform3DMakeScale(f, f, 1),
         CATransform3DMakeTranslation((f - 1) * cx, (f - 1) * cy, 0))
@@ -416,6 +433,25 @@ func uiSetRootScale(_ factor: V) -> V {
     EdgeGround.view?.layer.sublayerTransform = drawn
     lookIf(root)?.changed()
     return .vNull
+}
+
+/// What draws letters or a film in pixels of its own making under `v`, to be made again at the size now drawn at.
+private func redrawn(_ v: UIView) {
+    if v is OutlinedLabel || v is MediaView { v.setNeedsLayout() }
+    for inner in v.subviews { redrawn(inner) }
+}
+
+/// `v` placed in `frame` of its parent with as many points of its own as the screen has there, where the app is drawn
+/// larger: for a player's view, which makes its picture of as many pixels as its view has points.
+func placeSharp(_ v: UIView, _ frame: CGRect) {
+    let f = CGFloat(max(1.0, UI.scale))
+    if f == 1 && v.transform.isIdentity {
+        v.frame = frame
+        return
+    }
+    v.bounds = CGRect(x: 0, y: 0, width: frame.width * f, height: frame.height * f)
+    v.center = CGPoint(x: frame.midX, y: frame.midY)
+    v.transform = CGAffineTransform(scaleX: 1 / f, y: 1 / f)
 }
 
 func uiSetFontSize(_ node: V, _ size: V) -> V {
@@ -1866,8 +1902,10 @@ func uiArtPicture(_ data: V, _ matrix: V, _ at: V, _ box: V, _ cut: V, _ opacity
 
 /// The root's size: the screen's, less the safe area on an iPhone or an iPad (RootViewController places the root
 /// inside it), or the `--viewport` asked for.
-func uiScreenWidth() -> V { .vDbl(Double((UI.viewport ?? uiRootSize()).width)) }
-func uiScreenHeight() -> V { .vDbl(Double((UI.viewport ?? uiRootSize()).height)) }
+func uiScreenWidth() -> V { .vDbl(Double((UI.viewport ?? uiRootSize()).width) / UI.units) }
+func uiScreenHeight() -> V { .vDbl(Double((UI.viewport ?? uiRootSize()).height) / UI.units) }
+/// Points to a unit, 1 but on an Apple TV laid out at a height of the app's own (UI.units).
+func uiUnitPoints() -> V { .vDbl(UI.units) }
 func uiRootSize() -> CGSize {
     if let root = UI.root, root.bounds.width > 0 { return root.bounds.size }
     return UIScreen.main.bounds.size
@@ -2864,9 +2902,19 @@ final class OutlinedLabel: UILabel, Looked {
             place(self, geo(self))
         }
     }
+    /// Its letters made at the size the app is drawn at, where UIKit would make them at the screen's alone and have them
+    /// enlarged.
+    private func sharpen() {
+        let sharp = UI.sharpness
+        if contentScaleFactor != sharp {
+            contentScaleFactor = sharp
+            setNeedsDisplay()
+        }
+    }
     override func layoutSubviews() {
         ready()
         super.layoutSubviews()
+        sharpen()
         look?.apply()
         if lit != nil, let l = letters, l.size != bounds.size { wordsTouched() }
     }
@@ -2882,6 +2930,7 @@ final class OutlinedLabel: UILabel, Looked {
     }
     override func didMoveToWindow() {
         super.didMoveToWindow()
+        sharpen()
         turned()
         if lit != nil { wordsTouched() }
     }

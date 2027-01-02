@@ -5830,8 +5830,8 @@ settings.children += new ScaleControl(label = "Size")   // − / 100% / +
 - How each backend draws it: on the web the root's CSS `scale` (from its top left, laid out in the window over the
   factor), with a box on the screen and a pointer's place read back over it; on the desktop a `Scale` on the root
   pane; on Android the root's scale is the density times it; on a Roku the root group's scale, and on an Apple TV the
-  root view's sublayer transform. A Roku and an Apple TV enlarge what they have drawn, so words above 1 are a little
-  soft there; the others draw them afresh at the size.
+  root view's sublayer transform. A Roku enlarges what it has drawn, so words above 1 are a little
+  soft there; the others draw them afresh at the size (an iPhone, an iPad and an Apple TV since 0.2.7).
 - An app that lays itself out once from `ui.size()` (outside `:=`) keeps that layout until it is built again; bind to
   `ui.size` to follow the size as it changes. `demo=scale` shows words, rows, a field, buttons and menus at each size.
 
@@ -12262,6 +12262,21 @@ is Xcode's (swiftc and actool, on a Mac); EveryUI's `tools/tvos-run.sh` shows th
 takes a large app from many minutes on one core to a minute or two. `AppleApp.emit` fails, listing each, on anything the
 compiler cannot translate, as `RokuChannel.emit` does, a function the Swift calls that the Swift runtime lacks among
 them; `-Deveryui.allowGaps=true` emits such an app anyway.
+
+#### Laid out as tall as the other TVs (`AppleApp.tvHeight`, 0.2.7)
+
+An Apple TV is laid out in its own points, 1920 by 1080, where Android TV, a Roku, an LG and a Vizio are 960 by 540: the
+same poster or line of text is half as large on it. An app asks for the others' size in its build, after `assemble`:
+
+```scala
+AppleApp.tvHeight(out)        // 540 units tall: an EveryUITvHeight of "540" in the Info.plist
+```
+
+`Platform.screenWidth()` and `screenHeight()` are then 960 and 540, `ui.size` with them, and `Platform.pixelRatio()` 2. It
+is apart from `UiScale`, which stays 1 and still multiplies it. Nothing is enlarged after it is drawn: words, boxes,
+drawings and pictures are made at the screen's own pixels, and so is a film. The system's own keyboard and dialogs are as
+large as ever. An iPhone and an iPad take no notice of it, so a build for both may say it. Without it nothing changes.
+To try it on a build that does not say it: the launch argument `--tv-height=540`.
 
 ### How a box looks on an iPhone, an iPad and an Apple TV (0.2.2)
 
