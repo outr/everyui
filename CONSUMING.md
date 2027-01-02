@@ -12621,21 +12621,25 @@ printf 'press Sign in\ntype me@example.com\nkey enter\nlabels\n' | tools/apple-d
 tools/apple-drive.sh screenshot target/signed-in.png
 ```
 
-### What runs where on an iPhone, an iPad and an Apple TV (0.2.3)
+### What runs where on an iPhone, an iPad and an Apple TV (0.2.9)
 
-- **The app's own code runs on the main thread, all of it.** What the compiler writes may run on no other thread: its
-  objects are counted and collected by one. `Platform.offThread`, and so `Task.off`, puts the work off until the main
-  thread has nothing else to do, so the frame that says "Loading" is drawn first, and a touch or a frame comes between
-  two pieces of work; but a piece holds the frames up for as long as it runs. Parsing a long Markdown document,
-  highlighting a large block of code, reading a large JSON document into a case class and laying out a graph are the app's
-  code here, whether EveryUI's or yours. Cut long work into pieces and put each off as the one before is done:
+- **The app's own code runs on the main thread, and what it puts off on one other, never both at once.**
+  `Platform.offThread`, and so `Task.off` and `Store.putOff`, runs its work on a thread of its own while the main thread
+  has nothing to do. As that wakes, for a touch, a frame, a timer or an answer, the work stops where it is, most often
+  within a tenth of a millisecond, and goes on once the main thread is at rest again. So the frames and touches go on
+  through work of any length, and nothing need be cut into pieces: parsing a long Markdown document, highlighting a large
+  block of code, reading a large JSON document into a case class, laying out a graph. It is no faster for having a thread:
+  it has the time the main thread leaves. Work put off is done one after another, in the order it was asked for.
 
-  ```scala
-  def index(left: List[Chunk]): Unit = if (left.nonEmpty) Task.off(indexed(left.head)).map { part =>
-    found @= found() ++ part
-    index(left.tail)
-  }.start()
-  ```
+  To the app this is a second thread, as on Android and the desktop, and the same rules hold: what is changed both there
+  and on the main thread meanwhile is the app's to look after (`synchronized`, `AtomicLong`, `ConcurrentHashMap`, a
+  `lazy val` and a `ThreadLocal` do as they do on the JVM), and a component is no place for it. One changed there all the
+  same is changed on the main thread, call by call, the work waiting for each; a build with `-D EVERYUI_DRIVE` says which
+  (`[ui] hop: uiSetText called by work put off …`). What holds the main thread up still: one call of the runtime's own over
+  a great deal (two very large collections compared, or a string of many megabytes replaced in), and a `lazy val` or a
+  `synchronized` block the work is in, where the main thread comes to the same one. Objects that hold one another in a
+  ring are let go of between two pieces of work, not during one, so work of minutes that makes many `Var`s is better in
+  a few pieces.
 - **The system's own work runs beside it**: requests and sockets, and a long body read into text or bytes; pictures read,
   decoded, blurred and measured (one written into an SVG too, though the SVG's shapes are drawn on the main thread); what
   is sealed, unsealed and kept so; a store's documents written (`Store.put`: in order, and a `get` after one waits for
@@ -12681,7 +12685,8 @@ strip it with `xcrun bitcode_strip -r` should a later release have some.
 On the Mac, compile `MediaRuntime.swift` with the other runtime files (every `*Runtime.swift`: 0.1.128 has two more,
 `PinRuntime.swift` and `SealRuntime.swift`, 0.1.129 `RelayRuntime.swift`, 0.2.3 `PagesRuntime.swift`, and 0.2.0 `CollectionsRuntime.swift`,
 `MutableRuntime.swift`, `TextRuntime.swift`, `NoticeKitRuntime.swift`, `NoticeRuntime.swift` and `SignInRuntime.swift`,
-0.2.3 `PlayRuntime.swift` and 0.2.8 `WordPicturesRuntime.swift`, without which the app does not build), and
+0.2.3 `PlayRuntime.swift`, 0.2.8 `WordPicturesRuntime.swift` and `WindowsRuntime.swift`, and 0.2.9 `WorkRuntime.swift`, without which
+the app does not build), and
 for the slice being built
 (`tvos-arm64`, `tvos-arm64_x86_64-simulator`, `ios-arm64_armv7_armv7s`, `ios-arm64_x86_64-simulator`):
 

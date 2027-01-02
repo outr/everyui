@@ -158,9 +158,28 @@ func place(_ v: UIView, _ g: Geo) {
 }
 
 func view(_ v: V) -> UIView? {
-    if case .vRef(let o) = v { return o as? UIView }
+    #if EVERYUI_DRIVE || DEBUG
+    Baton.came(from: "a view")
+    #endif
+    if case .vRef(let o) = v { return (o as? RtView)?.view }
     return nil
 }
+
+/// A view as the program holds it. The last of the program's to let it go may be work put off, on the worker's thread
+/// (WorkRuntime.swift), and a view is the main thread's to take down: there it is let go of by the main thread, on a turn
+/// of its own. One is made with each view, and no other: the program knows a view from another by it.
+final class RtView {
+    private let held: Unmanaged<UIView>
+    var view: UIView { held.takeUnretainedValue() }
+    init(_ view: UIView) { held = Unmanaged.passRetained(view) }
+    deinit {
+        if Thread.isMainThread { held.release() } else {
+            let held = self.held
+            DispatchQueue.main.async { held.release() }
+        }
+    }
+}
+func rtView(_ view: UIView) -> V { .vRef(RtView(view)) }
 
 func dbl(_ v: V) -> Double { rtD(v) ?? 0.0 }
 
@@ -227,12 +246,13 @@ func systemWeight(_ weight: Int) -> UIFont.Weight {
 
 // MARK: - nodes
 
-func uiRoot() -> V { .vRef(UI.root) }
+private let rootHeld = rtView(UI.root)
+func uiRoot() -> V { rootHeld }
 
 func uiText() -> V {
     let l = OutlinedLabel()
     place(l, Geo())
-    return .vRef(l)
+    return rtView(l)
 }
 
 func uiGetText(_ node: V) -> V {
@@ -657,7 +677,7 @@ func uiContainer() -> V {
     let v = NodeView()
     v.clipsToBounds = false
     place(v, Geo())
-    return .vRef(v)
+    return rtView(v)
 }
 
 func uiSetWidth(_ node: V, _ width: V) -> V {
@@ -1588,7 +1608,7 @@ func uiImage(_ uri: V, _ width: V, _ height: V) -> V {
     let iv = PictureView()
     iv.contentMode = .scaleToFill
     place(iv, Geo(w: dbl(width), h: dbl(height)))
-    let v: V = .vRef(iv)
+    let v = rtView(iv)
     _ = uiSetImageSource(v, uri)
     return v
 }
@@ -3134,19 +3154,20 @@ func uiStoreFile(_ space: V, _ key: V) -> URL {
 
 /// The document under a key, or "" where there is none. One being written there (uiStoreKeep) is waited for.
 func uiStoreGet(_ space: V, _ key: V) -> V {
-    OffMain.store.sync { .vStr((try? String(contentsOf: uiStoreFile(space, key), encoding: .utf8)) ?? "") }
+    let file = uiStoreFile(space, key)
+    return .vStr(Baton.apart { OffMain.store.sync { (try? String(contentsOf: file, encoding: .utf8)) ?? "" } })
 }
 
 func uiStoreDelete(_ space: V, _ key: V) -> V {
-    OffMain.store.sync { _ = try? FileManager.default.removeItem(at: uiStoreFile(space, key)) }
+    let file = uiStoreFile(space, key)
+    Baton.apart { OffMain.store.sync { _ = try? FileManager.default.removeItem(at: file) } }
     return .vNull
 }
 
 /// The keys a space holds, as the file names say them: a key folded by uiStoreSafe comes back folded.
 func uiStoreKeys(_ space: V) -> V {
-    let names = OffMain.store.sync {
-        (try? FileManager.default.contentsOfDirectory(atPath: uiStoreDir(space).path)) ?? []
-    }
+    let place = uiStoreDir(space).path
+    let names = Baton.apart { OffMain.store.sync { (try? FileManager.default.contentsOfDirectory(atPath: place)) ?? [] } }
     return rtArr(names.filter { $0.hasSuffix(".json") }.map { (n: String) -> V in V.vStr(String(n.dropLast(5))) })
 }
 
@@ -3831,7 +3852,7 @@ func uiWeb(_ bridge: V) -> V {
     page.bridge = rtS(bridge)
     page.lend()
     place(page, Geo())
-    return .vRef(page)
+    return rtView(page)
 }
 
 func uiWebLoad(_ node: V, _ url: V, _ origin: V) -> V { webPage(node)?.show(rtS(url), rtS(origin)); return .vNull }
@@ -4543,7 +4564,7 @@ func uiFieldRoots() -> [V] {
 func uiField(_ secure: V, _ multiline: V) -> V {
     let f = FieldBox(secure: rtB(secure), multiline: rtB(multiline))
     place(f, Geo())
-    return .vRef(f)
+    return rtView(f)
 }
 func uiFieldFocus(_ node: V, _ on: V) -> V { fieldBox(node)?.focus(rtB(on)); return .vNull }
 func uiFieldPlaceholder(_ node: V, _ text: V) -> V {

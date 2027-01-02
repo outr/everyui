@@ -1,10 +1,9 @@
 // everyui — the platform under the app on Apple devices (everyui.render.Platform): when its frames run, what runs
 // between them, the network's coming and going, and what the device says of itself.
 //
-// The program is the main thread's alone. Its objects are in one list and counted without a lock, its names, shapes,
-// caches and globals are tables nothing guards (ScalaRuntime.swift), and the collector walks all of it: a closure of
-// the program's run on another thread would race with every one of these. So what goes to another thread is this
-// runtime's own work (a file written, a body of text read), never a closure of the program's.
+// The program is one thread's at a time: the main one's while it is awake, and the worker's, which does what was put off,
+// while it sleeps (WorkRuntime.swift). What goes to any other thread is this runtime's own work (a file written, a body
+// of text read), never a closure of the program's.
 
 import Foundation
 import MediaAccessibility
@@ -100,9 +99,10 @@ final class FrameClock: NSObject {
         UI.allocsAt = Rt.allocatedTotal
         let now = CACurrentMediaTime()
         if now - UI.reported < 1.0 { return }
-        print(String(format: "[ui] collect n=%d avg=%.2fms max=%.2fms per.frame=%.2fms allocs/frame=%d live=%d",
+        print(String(format: "[ui] collect n=%d avg=%.2fms max=%.2fms per.frame=%.2fms allocs/frame=%d live=%d waited=%.2fms",
                      UI.collections, UI.collections > 0 ? UI.collectMs / Double(UI.collections) : 0, UI.collectMaxMs,
-                     UI.collectMs / Double(UI.frames), UI.allocs / UI.frames, Rt.live))
+                     UI.collectMs / Double(UI.frames), UI.allocs / UI.frames, Rt.live, Baton.waited))
+        Baton.waited = 0
         UI.frames = 0; UI.collections = 0; UI.allocs = 0; UI.collectMs = 0; UI.collectMaxMs = 0; UI.reported = now
     }
 }
@@ -132,18 +132,14 @@ func uiRefreshRate() -> V { .vDbl(FrameClock.shared.rate) }
 
 /// What is done as the main thread has nothing left to do: the turn's touches, timers and frames are over, what they
 /// changed has been handed on to be drawn, and no code of the program's is on the stack. There the cycles it left are
-/// collected, after the frame that left them rather than before it is drawn; and there the work it put off is done
-/// (Platform.offThread), a piece a turn, so that a touch or a frame comes between two of them.
+/// collected, after the frame that left them rather than before it is drawn; and from there until the thread wakes, the
+/// worker has the program, for the work it put off (Platform.offThread, WorkRuntime.swift).
 ///
 /// It is heard from the main run loop, which says so as it goes to sleep: last of all, after Core Animation, which commits
 /// what was drawn at the same moment. A run loop run inside another (a dialog of the system's may) has the program's code
 /// under it on the stack, so nothing is done there.
 enum QuietTurn {
     private static var watching = false
-    private static var observer: CFRunLoopObserver? = nil
-    /// How many run loops are inside the one it was first heard from.
-    private static var depth = 0
-    private static var jobs: [V] = []
     /// A large part of what was held has been let go of (a screen, or as the system warned of its memory), so what is left
     /// of it is collected at the next rest, however little has been made since.
     private static var emptied = false
@@ -151,30 +147,20 @@ enum QuietTurn {
     static func watch() {
         if watching { return }
         watching = true
-        RtHeld.providers.append { jobs }
+        RtHeld.providers.append { Baton.jobs }
         NotificationCenter.default.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil,
                                                queue: .main) { _ in
             DeviceMemory.warned = CACurrentMediaTime()
             empty()
         }
         // (on a turn of the run loop's own, which is then known to be inside no other)
-        DispatchQueue.main.async {
-            let heard: CFRunLoopActivity = [.entry, .beforeWaiting, .exit]
-            let made = CFRunLoopObserverCreateWithHandler(kCFAllocatorDefault, heard.rawValue, true, CFIndex.max) { _, now in
-                if now == .entry { depth += 1 }
-                else if now == .exit { depth -= 1 }
-                else if depth <= 0 { rest() }
-            }
-            observer = made
-            CFRunLoopAddObserver(CFRunLoopGetMain(), made, .commonModes)
-            CFRunLoopWakeUp(CFRunLoopGetMain())
-        }
+        DispatchQueue.main.async { Baton.watch { rest() } }
     }
 
     static func put(_ job: V) {
         watch()
-        jobs.append(job)
-        CFRunLoopWakeUp(CFRunLoopGetMain())
+        Baton.jobs.append(job)
+        if !Baton.away { Baton.nudge() }
     }
 
     static func empty() {
@@ -185,21 +171,19 @@ enum QuietTurn {
 
     private static func rest() {
         FrameClock.shared.told()
-        // a walk of the live graph once what was made since the last is worth one: a quarter of it, at least 2,000
-        if Rt.allocated >= max(2000, Rt.live / 4) || (emptied && FrameClock.shared.resting) { collect() }
-        if jobs.isEmpty { return }
-        RtGuard("work put off", jobs.removeFirst(), [])
-        // (what it changed is drawn, and the next is come to, on another turn)
-        CFRunLoopWakeUp(CFRunLoopGetMain())
+        if rtCollectDue() || (emptied && FrameClock.shared.resting) { collect() }
     }
 
     /// A frame run on a thread so busy that it has not rested for long: collected there, between two closures of the
     /// program's, before what it leaves grows without end.
     static func overdue() {
-        if depth <= 0 && Rt.allocated >= 4 * max(2000, Rt.live / 4) { collect() }
+        if Baton.depth <= 0 && Rt.allocated >= 4 * max(2000, Rt.live / 4) { collect() }
     }
 
+    /// (not while a piece of work is under way: what it holds on its stack is no root, and would be cleared under it. What
+    /// is in no cycle goes as ever meanwhile.)
     private static func collect() {
+        if Baton.busy { return }
         emptied = false
         let from = CACurrentMediaTime()
         rtCollectCycles(RtHeld.roots(uiHooks()))
@@ -210,10 +194,25 @@ enum QuietTurn {
     }
 }
 
-/// `f()` once the main thread has nothing else to do, after what was put off before it.
+/// `f()` on the worker's thread, while the main one has nothing else to do, after what was put off before it.
 func uiOffThread(_ f: V) -> V {
     QuietTurn.put(f)
     return .vNull
+}
+
+/// Whether the program is on the main thread (Platform.onDrawingThread).
+func uiOnMain() -> V { .vBool(!Baton.away) }
+
+/// The functions of UIKit's that work put off has called, each said once.
+private var errands: Set<String> = []
+/// Said on the console of a build made to be looked into, as Android's `hop:` is there: `name` was called by work put off,
+/// and is done on the main thread, the work waiting for it. On the main thread.
+func uiErrand(_ name: String) {
+    #if EVERYUI_DRIVE || DEBUG
+    if errands.insert(name).inserted {
+        print("[ui] hop: \(name) called by work put off (Platform.offThread), done on the main thread")
+    }
+    #endif
 }
 
 /// Something large was let go of (Platform.collect).

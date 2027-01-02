@@ -258,6 +258,8 @@ import everyui.render.Platform
   *              `from=<n>`, `zoom=`: LooksDemo)
   *   system     what the platform gives under the app, each checked and logged: frames, children in their order, work put
   *              off, the network, memory, the device (SystemDemo)
+  *   work       work of some seconds while a box moves, on the thread that draws and off it, with the longest time between
+  *              two frames of each (`n=`, `stress=<seconds>`: WorkDemo)
   *   hands      what hands and ears meet: a page, a rail in it and a list dragged past their ends, by a finger that may
   *              start on a button, tips and the pointer's shape, a held key, a shortcut, a picture's words (HandsDemo)
   *   selfupdate the example updating itself on Android (`update=` a file or an address, `size=`, `sha=`, `when=`,
@@ -337,6 +339,7 @@ import everyui.render.Platform
   else if (demo == "svg") SvgDemo.run()
   else if (demo == "looks") LooksDemo.run()
   else if (demo == "system") SystemDemo.run()
+  else if (demo == "work") WorkDemo.run()
   else if (demo == "words") WordsDemo.run()
   else if (demo == "hands") HandsDemo.run()
   else if (demo == "taps") TapsDemo.run()

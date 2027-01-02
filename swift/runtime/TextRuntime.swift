@@ -516,7 +516,7 @@ final class RtRegex: RtLib {
             .map { RtMatch(s, $0, self) }
     }
     func all(_ s: NSString) -> [RtMatch] {
-        rx.matches(in: s as String, range: NSRange(location: 0, length: s.length)).map { RtMatch(s, $0, self) }
+        Baton.apart { rx.matches(in: s as String, range: NSRange(location: 0, length: s.length)) }.map { RtMatch(s, $0, self) }
     }
     /// The match of the whole text.
     func entire(_ s: NSString) throws -> RtMatch? {
@@ -601,6 +601,8 @@ func _regexIs(_ re: V, _ s: V) throws -> V { .vBool(try rtRegex(re).taken(ns(s))
 /// are read after its test, each by itself.
 private enum RegexCases {
     static var last: [Int: (regex: RtRegex, text: String, groups: [V])] = [:]
+    /// (the worker's apart from the main thread's, which may come to the same pattern between its test and its names)
+    static func at(_ id: V) -> Int { Baton.away ? -1 - rtInt(id) : rtInt(id) }
 }
 private func caseGroups(_ r: RtRegex, _ s: V) throws -> [V]? {
     if case .vRef(let o) = s, let m = o as? RtMatch {
@@ -615,11 +617,11 @@ private func caseGroups(_ r: RtRegex, _ s: V) throws -> [V]? {
 func _regexCase(_ id: V, _ re: V, _ s: V, _ count: V, _ open: V) throws -> V {
     let r = try rtRegex(re), n = rtInt(count)
     guard let groups = try caseGroups(r, s), open.rtTrue ? groups.count >= n : groups.count == n else { return .vBool(false) }
-    RegexCases.last[rtInt(id)] = (r, rtS(s), groups)
+    RegexCases.last[RegexCases.at(id)] = (r, rtS(s), groups)
     return .vBool(true)
 }
 private func caseLast(_ id: V, _ s: V) -> [V] {
-    guard let last = RegexCases.last[rtInt(id)] else { return [] }
+    guard let last = RegexCases.last[RegexCases.at(id)] else { return [] }
     // the same pattern run again in between, by a guard that comes back to it
     if last.text != rtS(s), let groups = try? caseGroups(last.regex, s) { return groups }
     return last.groups
@@ -668,6 +670,7 @@ private func replaced(_ text: NSString, _ found: [RtMatch], _ by: (RtMatch) thro
     if found.isEmpty { return .vStr(text as String) }
     var out = "", at = 0
     for m in found {
+        rtSafe()
         let r = m.found.range
         out += text.substring(with: NSRange(location: at, length: r.location - at))
         let with = try by(m)

@@ -1130,7 +1130,7 @@ private func guest(_ node: V) -> GuestView? { view(node) as? GuestView }
 func uiGuest(_ name: V, _ root: V, _ page: V, _ script: V) -> V {
     let v = GuestView(rtS(name), rtS(root), rtS(page), rtS(script))
     place(v, Geo())
-    return .vRef(v)
+    return rtView(v)
 }
 func uiGuestId(_ node: V) -> V { .vStr(guest(node)?.id ?? "") }
 func uiGuestSend(_ node: V, _ message: V) -> V { guest(node)?.send(rtS(message)); return .vNull }

@@ -426,6 +426,12 @@ said() {
 # words (demo=movingwords); and one window on an iPhone, whatever the build says
 said "a long message and a thousand before it" longchat "[ui] longchat ok" 120
 said "pictures that move among words" movingwords "[ui] movingwords ok" 30
+# work put off of some seconds, which holds no frame up, and a while of it with as much done on the main thread (demo=work)
+said "work put off holds no frame up" work "[ui] work ok" 90
+gap=$(grep -ao 'work off .*longest gap [0-9]*' "$log" | grep -oE '[0-9]+$')
+if [ -n "$gap" ] && [ "$gap" -lt 500 ]; then ok "the longest gap between frames meanwhile: $gap ms"
+else bad "the longest gap between frames meanwhile" "${gap:-none said} ms"; fi
+said "work put off and work here at once" work "[ui] work stress ok" 60 --stress=20
 said "an iPhone has one window" windows "[ui] windows ok: one window here" 30 --auto=1
 xcrun simctl shutdown "$UDID" > /dev/null 2>&1
 

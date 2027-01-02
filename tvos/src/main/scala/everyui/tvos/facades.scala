@@ -1384,9 +1384,13 @@ class SGNode
 @native object uiRefreshRate {
   def apply(): Double = native.value
 }
-/** `f` on the main thread once it has nothing else to do, after what was put off before it. */
+/** `f` on a thread of its own while the main one has nothing else to do, after what was put off before it. */
 @native object uiOffThread {
   def apply(f: () => Unit): Unit = native.value
+}
+/** Whether what runs is on the main thread, and not work put off. */
+@native object uiOnMain {
+  def apply(): Boolean = native.value
 }
 /** Something large was let go of: what is left of it is collected as the app next rests. */
 @native object uiCollect {

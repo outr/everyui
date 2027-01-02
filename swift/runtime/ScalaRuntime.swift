@@ -254,11 +254,13 @@ struct Name {
     static var n__7: Name { Name(67) }
     static var n__8: Name { Name(68) }
     static var n__9: Name { Name(69) }
+    static var n___wkSet: Name { Name(70) }
+    static var n___wkValue: Name { Name(71) }
 }
 
 /// The names the runtime itself writes by number, first in every program's numbering: the emitter reads them here
 /// (project/SwiftEmitterDerivation.scala).
-let rtFixedNames: [String] = ["_cls", "_isa", "_fields", "_map", "fn", "env", "_1", "_2", "toString", "message", "_name", "ms", "done", "v", "th", "_miss", "compare", "value", "error", "entries", "_index", "k", "xs", "m", "s", "ok", "waiters", "run", "fired", "self", "kind", "inner", "key", "r", "what", "keys", "slots", "rws", "defs", "has", "ctor", "cls", "names", "values", "mode", "cs", "field", "wires", "leaves", "nested", "w", "tags", "wrap", "_enum", "ordinal", "items", "groups", "initialValue", "__tlSet", "__tlValue", "callbacks", "_3", "_4", "exception", "name", "_5", "_6", "_7", "_8", "_9"]
+let rtFixedNames: [String] = ["_cls", "_isa", "_fields", "_map", "fn", "env", "_1", "_2", "toString", "message", "_name", "ms", "done", "v", "th", "_miss", "compare", "value", "error", "entries", "_index", "k", "xs", "m", "s", "ok", "waiters", "run", "fired", "self", "kind", "inner", "key", "r", "what", "keys", "slots", "rws", "defs", "has", "ctor", "cls", "names", "values", "mode", "cs", "field", "wires", "leaves", "nested", "w", "tags", "wrap", "_enum", "ordinal", "items", "groups", "initialValue", "__tlSet", "__tlValue", "callbacks", "_3", "_4", "exception", "name", "_5", "_6", "_7", "_8", "_9", "__wkSet", "__wkValue"]
 
 enum Names {
     @exclusivity(unchecked) private static var all: [String] = rtFixedNames + rtAppNames
@@ -1683,6 +1685,9 @@ func RtForce(_ x: V) throws -> V {
  *  kept; one that throws is tried again on the next read, as on the JVM. */
 func RtLazy(_ b: V) throws -> V {
     if b[Name.n_done].rtTrue { return b[Name.n_v] }
+    let entered = rtEnter(b)
+    defer { rtLeave(entered) }
+    if b[Name.n_done].rtTrue { return b[Name.n_v] }
     let v = try RtForce(b[Name.n_th])
     b[Name.n_v] = v
     b[Name.n_done] = .vBool(true)
@@ -1720,7 +1725,7 @@ enum RtTraces {
 
     /// `e` is thrown here, for the first time: thrown on by what caught it, it is from where it was.
     @inline(never) static func note(_ e: V) {
-        guard case .vObj(let o) = e, Thread.isMainThread else { return }
+        guard case .vObj(let o) = e, Thread.isMainThread || Baton.here else { return }
         for t in kept where t.what === o { return }
         let t = kept[next]
         next = (next + 1) % kept.count
@@ -1787,8 +1792,12 @@ func RtAssert(_ cond: V, _ msg: V = .vNull) throws -> V {
     return .vNull
 }
 
-/** Single-threaded model: a synchronized block is just the block. */
-func RtSynchronized(_ thunk: V) throws -> V { try RtForce(thunk) }
+/** A synchronized block on `lock` where a value is wanted: the worker's while it is in it (WorkRuntime.swift). */
+func RtSynchronized(_ lock: V, _ thunk: V) throws -> V {
+    let entered = rtEnter(lock)
+    defer { rtLeave(entered) }
+    return try RtForce(thunk)
+}
 
 let rtUnit: V = rtObj([Name.n__cls: .vStr("Unit"), Name.n__fields: rtArr([])])
 func RtUnit() -> V { rtUnit }
@@ -1921,6 +1930,7 @@ func _sortBy(_ xs: V, _ cl: V) throws -> V {
 }
 func rtStableSort<T>(_ xs: [T], _ less: (T, T) throws -> Bool) rethrows -> [T] {
     try xs.enumerated().sorted { a, b in
+        rtSafe()
         if try less(a.element, b.element) { return true }
         if try less(b.element, a.element) { return false }
         return a.offset < b.offset
@@ -1935,7 +1945,10 @@ func _distinct(_ xs: V) -> V {
     // (a long one by its values' hashes: compared each with all before it, a few thousand names took seconds)
     if items.count > 16 {
         let keys = RtKeys()
-        for e in items { _ = keys.add(e) }
+        for e in items {
+            rtSafe()
+            _ = keys.add(e)
+        }
         return rtArr(keys.all)
     }
     var r: [V] = []
@@ -2505,6 +2518,10 @@ func RtReportError(_ place: String, _ error: Error) {
 
 /** A problem with its message and stack as they are: written and told, as RtReportError does. */
 func RtReportProblem(_ place: String, _ message: String, _ stack: String) {
+    if Baton.away {
+        _ = try? Baton.onMain { RtReportProblem(place, message, stack); return .vNull }
+        return
+    }
     RtErrors.seen += 1
     print("[error] in " + place + ": " + message)
     if !rtIsFn(RtErrors.hook) || RtErrors.reporting { return }
@@ -2518,6 +2535,7 @@ func RtReportProblem(_ place: String, _ message: String, _ stack: String) {
   * reported (RtReportError) and null answered, never swallowed. */
 @discardableResult
 func RtGuard(_ place: String, _ f: V, _ args: [V]) -> V {
+    Baton.came(from: place)
     do { return try RtInvoke(f, rtArr(args)) }
     catch {
         RtReportError(place, error)
@@ -2540,12 +2558,13 @@ func _jsonParse(_ text: V) throws -> V {
     guard case .vStr(let s) = text else { return try RtThrow(rtException("RuntimeException", "no JSON to parse")) }
     let body = s.trimmingCharacters(in: .whitespacesAndNewlines)
     if body.isEmpty { return try RtThrow(rtException("RuntimeException", "no JSON to parse")) }
-    guard let any = try? JSONSerialization.jsonObject(with: Data(body.utf8), options: [.fragmentsAllowed]) else {
+    guard let any = Baton.apart({ try? JSONSerialization.jsonObject(with: Data(body.utf8), options: [.fragmentsAllowed]) }) else {
         return try RtThrow(rtException("RuntimeException", "not JSON: " + String(body.prefix(80))))
     }
     return rtFromJsonAny(any)
 }
 func rtFromJsonAny(_ any: Any) -> V {
+    rtSafe()
     switch any {
     case let d as [String: Any]:
         var fields: [String: V] = [:]
@@ -2562,6 +2581,7 @@ func rtFromJsonAny(_ any: Any) -> V {
     }
 }
 func rtToJsonAny(_ v: V) -> Any {
+    rtSafe()
     switch v {
     case .vNull: return NSNull()
     case .vBool(let b): return b
@@ -2873,7 +2893,7 @@ func _enumFromOrdinal(_ values: V, _ i: V) throws -> V {
     return items[n]
 }
 
-// MARK: - java.lang.Object: `new Object` is a lock (a synchronized block is just the block), so any distinct value does
+// MARK: - java.lang.Object: `new Object` is a lock, so any distinct value does
 
 func Object_new() -> V { rtObj([Name.n__cls: .vStr("Object")]) }
 
@@ -2891,6 +2911,8 @@ func ConcurrentHashMap_getOrDefault(_ s: V, _ k: V, _ d: V) -> V { rtHas(s[Name.
 func ConcurrentHashMap_containsKey(_ s: V, _ k: V) -> V { .vBool(rtHas(s[Name.n_m], rtS(k))) }
 func ConcurrentHashMap_computeIfAbsent(_ s: V, _ k: V, _ f: V) throws -> V {
     let m = s[Name.n_m]
+    let entered = rtEnter(m)
+    defer { rtLeave(entered) }
     if rtHas(m, rtS(k)) { return m[rtS(k)] }
     let v = try RtCall(f, k)
     m[rtS(k)] = v
@@ -2951,7 +2973,8 @@ func _clsOf(_ x: V) -> V {
 }
 // (regular expressions are TextRuntime.swift's)
 
-// MARK: - java.util.concurrent.atomic.AtomicBoolean, java.lang.ThreadLocal (one thread)
+// MARK: - java.util.concurrent.atomic.AtomicBoolean, java.lang.ThreadLocal (a value for
+// the main thread and one for the worker, WorkRuntime.swift)
 
 func AtomicBoolean_new(_ v: V = .vBool(false)) -> V { rtObj([Name.n__cls: .vStr("AtomicBoolean"), Name.n_value: v]) }
 func AtomicBoolean_get(_ s: V) -> V { s[Name.n_value] }
@@ -2973,14 +2996,23 @@ func ThreadLocal_new() -> V {
 }
 func ThreadLocal_initialValue(_ s: V) -> V { .vNull }
 func ThreadLocal_get(_ s: V) throws -> V {
-    if !s[Name.n___tlSet].rtTrue {
-        s[Name.n___tlValue] = try s[Name.n_initialValue](s)
-        s[Name.n___tlSet] = .vBool(true)
+    let (set, value) = Baton.away ? (Name.n___wkSet, Name.n___wkValue) : (Name.n___tlSet, Name.n___tlValue)
+    if !s[set].rtTrue {
+        s[value] = try s[Name.n_initialValue](s)
+        s[set] = .vBool(true)
     }
-    return s[Name.n___tlValue]
+    return s[value]
 }
-func ThreadLocal_set(_ s: V, _ v: V) -> V { s[Name.n___tlValue] = v; s[Name.n___tlSet] = .vBool(true); return .vNull }
-func ThreadLocal_remove(_ s: V) -> V { s[Name.n___tlSet] = .vBool(false); s[Name.n___tlValue] = .vNull; return .vNull }
+func ThreadLocal_set(_ s: V, _ v: V) -> V {
+    if Baton.away { s[Name.n___wkValue] = v; s[Name.n___wkSet] = .vBool(true) }
+    else { s[Name.n___tlValue] = v; s[Name.n___tlSet] = .vBool(true) }
+    return .vNull
+}
+func ThreadLocal_remove(_ s: V) -> V {
+    if Baton.away { s[Name.n___wkSet] = .vBool(false); s[Name.n___wkValue] = .vNull }
+    else { s[Name.n___tlSet] = .vBool(false); s[Name.n___tlValue] = .vNull }
+    return .vNull
+}
 
 // MARK: - scala.concurrent Promise / Future (callback-completed, one thread)
 

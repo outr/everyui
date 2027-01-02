@@ -1590,7 +1590,7 @@ func uiRichRoots() -> [V] {
 func uiRich() -> V {
     let b = WritingBox()
     place(b, Geo())
-    return .vRef(b)
+    return rtView(b)
 }
 
 /// Each block is its kind, its depth and how many pieces it has, and each piece its words, its marks' letters ("b", "i",

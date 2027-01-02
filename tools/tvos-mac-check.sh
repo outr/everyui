@@ -575,6 +575,19 @@ for tall in 540 0; do
   xcrun simctl terminate "$UDID" $BUNDLE > /dev/null 2>&1
 done
 
+# --- work put off (Platform.offThread) of some seconds: what it makes is right, and the frames go on (demo=work) --------
+log="$LOGS/work.log"
+touch "$LOGS/mark"
+launch "$log" --demo=work
+heard "$log" "[ui] work ok" 90
+trouble=$(console_trouble "$log")
+crash=$(crashes "$LOGS/mark" | head -n 1)
+if [ -n "$crash" ]; then bad "work put off" "crashed ($crash)"
+elif [ -n "$trouble" ]; then bad "work put off" "$trouble"
+elif ! grep -aqF "[ui] work ok" "$log"; then bad "work put off" "never ok: $(grep -a '\[ui\] work' "$log" | tail -n 1)"
+else ok "work put off: $(grep -ao 'work off .*' "$log" | head -n 1 | tr -d '\r')"; fi
+xcrun simctl terminate "$UDID" $BUNDLE > /dev/null 2>&1
+
 # --- VoiceOver: what the accessibility tree reads of demo=speech, and what VoiceOver is given as the focus moves ------
 # Off, the views' labels, traits and values (uiAccess); then as VoiceOver would have it (`--voiceover=heard`, a driven
 # build's: the app takes VoiceOver to be on and says on its console what it is given, so no VoiceOver speaks on the

@@ -5010,14 +5010,42 @@ web; no dialog (`uiEditText`, an Apple TV's way) on a phone.
   (`StillLayers`). A view's own ground is under every layer in it, so a solid one is drawn again over the shadows, and
   over a clear one each shadow has the box cut out of it, as CSS draws it. UIKit cuts a view's shadow with its children,
   so a view with both gets one view inside it that holds and cuts them (`inner`; a picture's is `face`).
-- **The program stays on the main thread, and what waits is done as it rests** (swift/runtime/SystemRuntime.swift,
-  2026-12-31). Running `offThread`'s closures elsewhere was looked at and not done: every object made is linked into one
-  list and counted, each name and shape may be added to a table, `ga` and reactify's state are written with no lock and
-  no check (`@exclusivity(unchecked)`), and the collector walks all of it. A lock on each would cost what taking the
-  checks off won; a second heap with copies between would change what a closure shares. So `QuietTurn` hears the run loop
-  go to sleep, after Core Animation has committed: there the cycles are collected (they were before a frame was drawn,
-  and would never be now that no frame runs at rest), and one piece of what was put off is done. Only the runtime's own
-  work goes to other threads.
+- **One thread at a time runs the program, and what is put off has a thread of its own** (swift/runtime/WorkRuntime.swift,
+  2027-01-01). Two at once was looked at and not done: every object made is linked into one list and counted, each name
+  and shape may be added to a table, `ga` is written with no lock and no check (`@exclusivity(unchecked)`), and the
+  collector walks all of it. A lock on each would cost what taking the checks off won; a second heap with copies between
+  would change what a closure shares. So there is a baton. The main thread has it from its run loop's waking to its going
+  to sleep (`QuietTurn`, after Core Animation has committed), which is every way into the program there is, so no way in
+  takes it for itself; the worker has it between, and gives it up at a safe point (`rtSafe`) once it is wanted.
+  - **Why that is sound.** The main thread takes the baton and gives it back with none of the program on its stack, so its
+    turn begins and ends inside the one call the worker makes at a safe point. To the worker's code, compiled or the
+    runtime's, it is a call that may do anything, which is what calling any closure of the program's is already; to the
+    main thread's it is nothing at all. The lock is the barrier between the two processors' memories. The thread sanitizer
+    finds one race in it, the flag `wanted`, which is meant.
+  - **Where.** SwiftSafePoints writes them, last of the passes over the emitted Swift: each turn of a loop, each closure,
+    and each function that calls by a slot or is in a ring of calls, outside its loops. The runtime has its own in the
+    loops over nothing of the program's: a sort's comparison, a JSON document, a text's matches. None is inside a hash
+    table's equality (`rtEq`, `rtHash`), which the table calls while it is being changed.
+  - **What a turn in between can tell from a call** is the thread, and is looked after: `ThreadLocal` has a value for each
+    (reactify's evaluations and propagations under way, its transaction, a window's reaction, rest on it), the names a
+    regex's `case` binds are kept for each, `Platform.onDrawingThread` answers truly, and a `synchronized` block, a lazy
+    val, an object's val and `computeIfAbsent` are noted as the worker's while it is in one (`rtEnter`): an object's val
+    is marked begun before it has a value, so the main thread would have read null. Where the main thread comes to the same
+    one it waits, and the worker goes on meanwhile. It notes none of its own, as it is never stopped in one.
+  - **UIKit** is called by way of `at_uiSetText` and its like, which hand the call to the main thread's next waking and wait.
+    Android's `Hop` queues it and goes on; here it answers, so a size read there is right. A view is held by an `RtView`,
+    whose last letting go on the worker is done by the main thread.
+  - **The collector** clears what its roots do not reach, and a Swift local is none of them: counts are not looked at. So
+    with work under way it would clear what the work holds. It waits until none is (`Baton.busy`), and has a turn between
+    two pieces. Counting an object's holders against those the walk finds would let it run during one; it would have to count
+    an array's shared storage and a dictionary's too, and was not thought worth it.
+  - **What it costs.** A safe point is a load and a branch, and a call to them where swiftc is not given the whole module.
+    On an M1 Pro, `swiftc -O` as apps are built: a loop of eight queens that does next to nothing else 6% (none with
+    `-wmo`), many small objects made and dropped none, reactify's suite 3%; on the Apple TV's simulator a `Var` changed 1%
+    to 5%, a reaction attached a second time, which is mostly `synchronized` blocks, 50 ns; 200 rows built 2%. The main
+    thread waits for the baton 0.5 ms at the most while a long document is parsed, and 0.1 ms most often (`waited=` in the
+    console's line of each second); on a Mac busy with much else it was once 94 ms, the worker having lost its processor
+    with the baton in its hand.
 - **VLC plays, and AVPlayer where VLC cannot** (swift/runtime/PlayRuntime.swift). A node's player stays one `MediaView`:
   it hands its playing to a `PlayDeck` (an AVPlayer) for a silent loop, a sound listened to, or a corner of the screen,
   and every function of the seam asks whichever plays. AVPlayer is not the first choice for the rest, as it lacks MKV,

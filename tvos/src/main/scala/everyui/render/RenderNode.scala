@@ -1489,18 +1489,26 @@ object Platform {
     onlineNow
   }
 
-  /** `f` once the main thread has nothing else to do: after the frame that shows what was changed with it has been handed
-    * on to be drawn, and after what was put off before it, one at a time, a touch or a frame coming between two. It is on
-    * the main thread all the same, which alone may run the app's code here (swift/runtime/SystemRuntime.swift says why),
-    * so a long one holds the frames up while it runs: work in pieces is put off a piece at a time. A throw out of it is
-    * caught and told (`Errors.onCallbackThrow`, as "Platform.offThread"), as on the other platforms. */
+  /** `f` on a thread of its own, once the frame that shows what was changed with it has been handed on to be drawn, and
+    * after what was put off before it, one at a time. It runs while the main thread has nothing to do and stops where it
+    * is, within a moment, whenever that wakes for a touch, a frame, a timer or an answer: the two never run the app's code
+    * at once (swift/runtime/WorkRuntime.swift says why), so it is no quicker for the device's other processors, and holds
+    * no frame up. A throw out of it is caught and told (`Errors.onCallbackThrow`, as "Platform.offThread"), as on the
+    * other platforms. Of several windows (an iPad's) the one it was asked in is its `Window.current`, on its thread alone:
+    * the main thread's goes on by what happens there. */
   def offThread(f: () => Unit): Unit = {
-    val told = AppleWindow.here(f)
-    uiOffThread(() => everyui.error.Errors.callback("Platform.offThread", told))
+    val asked = if (AppleWindow.several) everyui.Window.asked else null
+    val run: () => Unit = if (asked == null) f else () => {
+      val was = everyui.Window.entered(asked)
+      try f()
+      finally everyui.Window.left(was)
+    }
+    uiOffThread(() => everyui.error.Errors.callback("Platform.offThread", run))
   }
-  /** Whether this is the thread that draws: the only one that runs the app's code. */
-  def onDrawingThread(): Boolean = true
-  /** Whether `node` is read on the thread that draws rather than here: never, this being it. */
+  /** Whether this is the thread that draws: false in what was put off (`offThread`). */
+  def onDrawingThread(): Boolean = uiOnMain()
+  /** Whether `node` is read on the thread that draws rather than here: never, as it is asked there for what was put off,
+    * which waits for the answer. */
   def readsLater(node: RenderNode): Boolean = false
 
   /** `f` on the main queue's next turn, once what runs now is done and after what was asked for before it, as

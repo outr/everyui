@@ -591,7 +591,7 @@ lazy val tvos = (project in file("tvos"))
       val root = (ThisBuild / baseDirectory).value
       val swift = root / "swift"
       // the example's app icons (tools/make-icons.py)
-      AppleApp.assemble(outDir, Seq(swift / "runtime" / "ScalaRuntime.swift",
+      AppleApp.assemble(outDir, Seq(swift / "runtime" / "ScalaRuntime.swift", swift / "runtime" / "WorkRuntime.swift",
         swift / "runtime" / "CollectionsRuntime.swift", swift / "runtime" / "MutableRuntime.swift",
         swift / "runtime" / "UniversalRuntime.swift", swift / "runtime" / "LooksRuntime.swift",
         swift / "runtime" / "MediaRuntime.swift",
@@ -1308,6 +1308,7 @@ lazy val tvosPublished = (project in file("published/tvos"))
     Compile / resourceGenerators += sharedLicenses.taskValue,
     // the runtime, the launcher and the Info.plist template (everyuiSwiftRuntime, everyuiAppleInfoPlist)
     Compile / resourceGenerators += bundled("everyui/swift", root => Seq(root / "swift" / "runtime" / "ScalaRuntime.swift",
+      root / "swift" / "runtime" / "WorkRuntime.swift",
       root / "swift" / "runtime" / "CollectionsRuntime.swift",
       root / "swift" / "runtime" / "MutableRuntime.swift",
       root / "swift" / "runtime" / "UniversalRuntime.swift",

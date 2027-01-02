@@ -40,7 +40,7 @@ fi
 
 step "ship to $MAC:$MAC_DIR"
 STAGE=$(mktemp -d)
-cp swift/runtime/ScalaRuntime.swift swift/runtime/MutableRuntime.swift swift/runtime/CollectionsRuntime.swift swift/runtime/TextRuntime.swift $DIR/out-swift/App*.swift "$STAGE/" && cp swift/spike/$HARNESS "$STAGE/main.swift"
+cp swift/runtime/ScalaRuntime.swift swift/runtime/WorkRuntime.swift swift/runtime/MutableRuntime.swift swift/runtime/CollectionsRuntime.swift swift/runtime/TextRuntime.swift $DIR/out-swift/App*.swift "$STAGE/" && cp swift/spike/$HARNESS "$STAGE/main.swift"
 $SSH "$MAC" "mkdir -p $MAC_DIR" > /dev/null 2>&1
 if rsync -a --delete "$STAGE/" "$MAC:$MAC_DIR/src/" > "$LOGS/ship.log" 2>&1; then pass "$(ls "$STAGE" | wc -l) files"; else fail "(target/swift-spike/ship.log)"; exit 1; fi
 rm -rf "$STAGE"
@@ -49,7 +49,7 @@ rm -rf "$STAGE"
 # Mac into bin/NAME (SDK "" is the host's)
 build() {
   local name=$1 sdk=$2; shift 2
-  $SSH "$MAC" "cd $MAC_DIR && mkdir -p bin && rm -f bin/$name && xcrun ${sdk:+-sdk $sdk} swiftc -O -j\$(sysctl -n hw.ncpu) -suppress-warnings $* src/ScalaRuntime.swift src/MutableRuntime.swift src/CollectionsRuntime.swift src/TextRuntime.swift src/App*.swift src/main.swift -o bin/$name 2>&1 | grep -v '^$'; test -x bin/$name"
+  $SSH "$MAC" "cd $MAC_DIR && mkdir -p bin && rm -f bin/$name && xcrun ${sdk:+-sdk $sdk} swiftc -O -j\$(sysctl -n hw.ncpu) -suppress-warnings $* src/ScalaRuntime.swift src/WorkRuntime.swift src/MutableRuntime.swift src/CollectionsRuntime.swift src/TextRuntime.swift src/App*.swift src/main.swift -o bin/$name 2>&1 | grep -v '^$'; test -x bin/$name"
 }
 
 step "build: macOS (arm64)"

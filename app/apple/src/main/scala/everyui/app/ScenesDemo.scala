@@ -24,6 +24,7 @@ object ScenesDemo {
   private var opened = 1
   private var heard: List[String] = Nil
   private var wrong: List[String] = Nil
+  private var worked = false
 
   private def log(line: String): Unit = Platform.log("windows " + line)
   private def check(right: Boolean, what: String): Unit = if (!right) {
@@ -111,10 +112,27 @@ object ScenesDemo {
     val other = two.number.toString + ":" + two.number.toString + ":" + count().toString
     check(heard.contains(said) && heard.contains(other), "the app's number was heard as " + heard.mkString(" "))
     two.within(Platform.after(0.1, () => check(Window.current eq two, "a timer of the second came in another")))
+    // work put off in the second is the second's all through, whatever acts on the main thread meanwhile
+    two.within(Platform.offThread { () =>
+      var sum = 0L
+      var i = 0
+      while (i < 2000000) {
+        if (i % 500000 == 0) check(Window.current eq two, "work put off by the second ran in another")
+        sum += i
+        i += 1
+      }
+      Platform.later(() => {
+        check(Window.current eq two, "what the second's work asked for later came in another")
+        worked = sum > 0L
+      })
+    })
+    check(Window.current eq one, "work put off changed the window acting")
     one.within(Platform.after(0.5, () => {
       check(Window.current eq one, "a timer of the first came in another")
-      two.close()
-      until(20, () => Window.all.size == 1, () => third(one, two))
+      until(20, () => worked, () => {
+        two.close()
+        until(20, () => Window.all.size == 1, () => third(one, two))
+      })
     }))
   }
 
@@ -124,6 +142,7 @@ object ScenesDemo {
     one.within(count @= count() + 1)
     check(heard == List(one.number.toString + ":" + one.number.toString + ":" + count().toString),
       "after the second closed the app's number was heard as " + heard.mkString(" "))
+    check(worked, "the work the second put off never ended")
     log(if (wrong.isEmpty) "ok" else "FAILED " + wrong.mkString("; "))
   }
 

@@ -1000,7 +1000,7 @@ func uiMediaPlays() -> V { .vBool(true) }
 func uiMedia(_ video: V) -> V {
     let m = MediaView(rtB(video))
     place(m, Geo())
-    return .vRef(m)
+    return rtView(m)
 }
 
 func uiMediaSource(_ node: V, _ url: V) -> V {

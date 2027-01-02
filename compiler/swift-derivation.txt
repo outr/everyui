@@ -2627,12 +2627,51 @@ class SwiftEmitter(
     def onApple: Boolean = false
 @@ new
     def onApple: Boolean = true
+@@ old
+      // Single-threaded target: `synchronized { body }` in statement or return
+      // position IS the body — no thunk to allocate and force. (In expression
+      // position it stays `RtSynchronized(thunk)`, preserving evaluation order.)
+      case Apply(fn, List(body)) if fn.symbol.exists && fn.symbol.name == "synchronized" =>
+        emitInto(body, sk)
+@@ new
+      // `synchronized { body }` in statement or return position is the body, left to whoever of the two threads is in it
+      // (swift/runtime/WorkRuntime.swift): no thunk to allocate and force. (In expression position it is
+      // `RtSynchronized(lock, thunk)`, preserving evaluation order.)
+      case Apply(fn, List(body)) if fn.symbol.exists && fn.symbol.name == "synchronized" =>
+        anfCounter += 1
+        val lock = withStatement(s"  let _in$anfCounter = rtEnter(try ${lockOf(fn)})")
+        List("  do {", lock, s"  defer { rtLeave(_in$anfCounter) }", emitInto(body, sk), "  }").filter(_.trim.nonEmpty).mkString("\n")
+@@ old
+              s"RtSynchronized(${emitThunk(args.head)})"
+@@ new
+              s"RtSynchronized(${lockOf(fn)}, ${emitThunk(args.head)})"
+@@ old
+    def emitIntoU(t: Term, sk: String): String = t match {
+@@ new
+    /** What `lock.synchronized` is a lock on: an object by its name, as it may be no value here. */
+    def lockOf(fn: Term): String = {
+      def named(s: Symbol): Boolean = s.exists && s.flags.is(Flags.Module)
+      def within(s: Symbol): String = if (named(s)) brStr(s.fullName.stripSuffix("$")) else thisRef(s)
+      fn match {
+        case TypeApply(f, _) => lockOf(f)
+        case Select(th: This, _) => within(th.symbol)
+        case Select(recv, _) if isModuleOperand(recv) => brStr(recv.tpe.widen.typeSymbol.fullName.stripSuffix("$"))
+        case Select(recv, _) => emitTerm(recv)
+        case _ => fn.tpe match {
+          case TermRef(th: ThisType, _) => within(th.tref.typeSymbol)
+          case _ => "this"
+        }
+      }
+    }
+
+    def emitIntoU(t: Term, sk: String): String = t match {
 @@ output
   // ── output ─────────────────────────────────────────────────────────────
   def writeOutput(): Unit = {
     val declared = declareLocals(out.toString + "\n// ── defunctionalised closures ──\n" + closures.toString)
     checkNames(declared)
-    val code = SwiftNames(SwiftRuntimeNames.fixed)(new SwiftClosures()(new SwiftNumbers()(declared + wideSlots(declared))))
+    val named = SwiftNames(SwiftRuntimeNames.fixed)(new SwiftClosures()(new SwiftNumbers()(declared + wideSlots(declared))))
+    val code = new SwiftSafePoints()(named)
     split(code, SwiftEmitter.PartBytes).zipWithIndex.foreach { (part, i) =>
       write(SwiftEmitter.partName(i), SwiftEmitter.header + part)
     }
