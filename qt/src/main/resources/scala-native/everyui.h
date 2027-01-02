@@ -70,7 +70,7 @@ enum eui_prop {
   // (a flag), and the box they are drawn in, the program's pixels (numbers)
   EUI_CUT = 120, EUI_ELIDED, EUI_DRAWN_WIDTH, EUI_DRAWN_HEIGHT,
   // a picture of more than one frame (an animated GIF, a WebP): whether it plays them while it is seen (a flag; off, it
-  // keeps the one it shows), and, read only, whether it has them (a flag)
+  // keeps the one it shows), and, read only, whether it has them (a flag). Of words: whether the pictures in their runs do
   EUI_IMAGE_PLAYING = 130, EUI_IMAGE_MOVES,
   // whether a picture is smoothed as it is drawn larger than it is (a flag; off, each of its pixels is a square)
   EUI_IMAGE_SMOOTH = 132
@@ -218,7 +218,7 @@ int32_t eui_run_at(uint64_t node, double x, double y);
 // each stretch of a line, up to `room` boxes, and how many there are
 int32_t eui_run_boxes(uint64_t node, int32_t from, int32_t to, double *out, int32_t room);
 // styled runs of words, in place of a text node's words (flags: 1 italic, 2 underline, 4 strike, 8 its own letter
-// spacing); a run with a picture is the picture, an em and a quarter square; a link is heard as EUI_LINK
+// spacing); a run with a picture is the picture, in an em and a quarter square; a link is heard as EUI_LINK
 // the tracks a node runs on its own, a line each: "property seconds delay at:a:b ...", position, rotation, opacity or
 // scale ("" stops them, and what they moved is the node's own again)
 void eui_motion(uint64_t node, const char *tracks);

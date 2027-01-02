@@ -55,6 +55,8 @@ object Reveal {
     * the words are as they are. */
   def scramble(component: Component, duration: Double = Reveal.duration): Unit =
     if (plays && duration > 0.0 && !component.takenApart) {
+      // (a long message's words all made first, where some wait for frames to come)
+      everyui.component.Gradual.finishIn(component)
       val targets = texts(component)
       if (targets.nonEmpty) new RevealRun(targets.toVector, duration).start()
     }

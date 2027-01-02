@@ -31,6 +31,9 @@ struct Run {
   double size = 0, letterSpacing = 0;
   int flags = 0;   // 1 italic, 2 underline, 4 strike, 8 its own letter spacing
   QColor color, background;
+  // its picture is drawn apart from the words, as it moves (a node of its own over its place); and it has been looked at
+  // and does not
+  bool apart = false, still = false;
 };
 
 // a paint: none, a colour's gradient across the box by a CSS angle, or a radial one from a centre

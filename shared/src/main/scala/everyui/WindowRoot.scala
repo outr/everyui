@@ -26,6 +26,8 @@ final class WindowRoot private[everyui] (override val window: Window) extends Co
   // is back (`Activity`), each window on its own
   Platform.onAway(() => everyui.component.Activity.hide(this, everyui.component.RestCause.Window, true))
   Platform.onResume(() => everyui.component.Activity.hide(this, everyui.component.RestCause.Window, false))
+  // (and what the app does only while any window of it is in front)
+  everyui.app.AppFront.opened(window)
 
   /** The whole window in this root's units, where it reaches past the screen the app is laid out in (`WindowRoot.box`: a
     * phone's, behind its bars and round a cutout, from its top left, above and left of this root's), measured again as

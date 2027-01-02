@@ -280,6 +280,8 @@ final class NoticeDelegate: NSObject, UNUserNotificationCenterDelegate {
                 action = response.actionIdentifier
             }
             let typed = (response as? UNTextInputNotificationResponse)?.userText ?? ""
+            // (the window iPadOS brought forward for it is the one it is told in)
+            Panes.front(response.targetScene)
             NoticeDesk.tell(kind, action, typed, said, request, completionHandler)
         }
     }

@@ -1,10 +1,12 @@
 package everyui.app
 
 import everyui.Color
-import everyui.component.{Button, Container, ImageView, ScrollContainer, TextView}
+import everyui.component.{Button, Container, ImageView, RichText, ScrollContainer, TextView}
+import everyui.file.Files
 import everyui.layout.{GridLayout, HorizontalLayout, VerticalLayout}
 import everyui.motion.ReduceMotion
 import everyui.render.Platform
+import everyui.text.TextRun
 import everyui.theme.Theme
 import everyui.ui
 import reactify.*
@@ -12,7 +14,7 @@ import reactify.*
 /** Pictures that move (`ImageView.playing`, `moves`): a grid of `n=` GIFs (30) made here (`SampleGif`), each at a pace of
   * its own and badged "GIF" once it is known to move, a button that stops and starts them all, and before them one that
   * is still whatever the button says. A click on one stops or starts it alone. `gif=<address>` puts a picture of your
-  * own first, of any kind. Logs `moving: <n> of <n> move` as that is known. */
+  * own first, of any kind. Over the grid is a paragraph with ten among its words (`TextRun.image`). Logs `moving: <n> of <n> move` as that is known. */
 object MovingDemo {
   def run(): Unit = {
     val count = Platform.launchArg("n").toIntOption.getOrElse(30)
@@ -83,7 +85,18 @@ object MovingDemo {
     }
     all.attach(on => (own ::: made).foreach(_.playing @= on))
 
-    page.content.children @= Vector(bar, grid)
+    // ten among a paragraph's words, moving as the words are on the screen, whatever the button says
+    val sources = (0 until 10).toList.map { i =>
+      val (red, green, blue) = colours(i % colours.length)
+      Files.source(SampleGif(64, 24, 4 + i % 5 * 2, red, green, blue, i), "image/gif", inMemory = true)
+    }
+    val words = RichText(TextRun("Among words: ") :: sources.zipWithIndex.flatMap { case (source, i) =>
+      List(TextRun(":square" + (i + 1).toString + ":", image = source), TextRun(" and on it goes, "))
+    } ::: List(TextRun("each in its place.")), math.min(560.0, ui.size.width() - 32.0), 20.0)
+    words.size.width := math.min(560.0, ui.size.width() - 32.0)
+    Platform.log("moving: words ok")
+
+    page.content.children @= Vector(bar, words, grid)
     ui.children += page
   }
 }

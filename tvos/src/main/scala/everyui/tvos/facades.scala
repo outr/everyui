@@ -183,6 +183,10 @@ class SGNode
 @native object uiSetRuns {
   def apply(node: SGNode, fields: List[String]): Unit = native.value
 }
+/** Whether the pictures among a label's words that have more than one frame move (`RenderNode.setRunsPlaying`). */
+@native object uiSetRunsPlaying {
+  def apply(node: SGNode, on: Boolean): Unit = native.value
+}
 /** What a link in a label's words is followed by, given its address. */
 @native object uiFollowRuns {
   def apply(node: SGNode, follow: String => Unit): Unit = native.value
@@ -1437,4 +1441,52 @@ class SGNode
 /** A picture's cells, each its average colour (0xRRGGBB), row by row; none where it cannot be had. */
 @native object uiPictureCells {
   def apply(uri: String, across: Int, down: Int, read: List[Int] => Unit): Unit = native.value
+}
+
+// ---- the app's windows (everyui.render.AppleWindow; WindowsRuntime.swift): an iPad's, where its build asks for several
+/** Whether the app's windows are scenes of UIKit's, of which it may have several. */
+@native object uiWindowed {
+  def apply(): Boolean = native.value
+}
+/** `heard(what, window, path, name)` for all that happens to them, from the first call: "opened" (its content to be made),
+  * "closed", "acts" (an event came to it), "focus" and "blur", "shown" and "hidden", and "named". */
+@native object uiOnWindows {
+  def apply(heard: (String, Int, String, String) => Unit): Unit = native.value
+}
+/** The window the program works in from now on: what is asked with no node is that one's. */
+@native object uiWindowActs {
+  def apply(window: Int): Unit = native.value
+}
+/** The path the window shows, by which it comes back. */
+@native object uiWindowPath {
+  def apply(window: Int, path: String): Unit = native.value
+}
+/** The name it was opened under, "" for none, and that name kept no longer. */
+@native object uiWindowName {
+  def apply(window: Int): String = native.value
+}
+@native object uiWindowForget {
+  def apply(window: Int): Unit = native.value
+}
+/** Another window asked for at `path`, under `name` or "": whether it was. */
+@native object uiWindowOpen {
+  def apply(path: String, name: String): Boolean = native.value
+}
+/** With no window left, the next one at `path`. */
+@native object uiWindowStart {
+  def apply(path: String): Unit = native.value
+}
+@native object uiWindowClose {
+  def apply(window: Int): Unit = native.value
+}
+@native object uiWindowRaise {
+  def apply(window: Int): Unit = native.value
+}
+/** What the system calls the window acting. */
+@native object uiWindowTitle {
+  def apply(title: String): Unit = native.value
+}
+/** The program's `main` again, in the window acting. */
+@native object uiWindowMain {
+  def apply(): Unit = native.value
 }

@@ -4,7 +4,8 @@ import everyui.render.Platform
 import everyui.tvos.uiNoticeFront
 
 /** The demos an Apple device runs beside `Main`'s: of `app/full`'s, the pinned origin's and the
-  * picker; what it keeps sealed, and signing in; and, on an iPhone or an iPad, its rich editor and dictation, and its notifications. */
+  * picker; what it keeps sealed, and signing in; and, on an iPhone or an iPad, its rich editor and dictation, and its notifications;
+  * and, on an iPad, its windows. */
 object FullDemos {
   /** Run the demo named `demo`, if it is one of these. Whether it was. */
   def run(demo: String): Boolean =
@@ -23,6 +24,11 @@ object FullDemos {
       PickerDemo.run()
       true
     }
+    else if (demo == "movingwords") {
+      // pictures that move among a paragraph's words
+      MovingWordsDemo.run()
+      true
+    }
     else if (demo == "pages") {
       // pages and files made of bytes, and files saved
       PagesDemo.run()
@@ -36,6 +42,12 @@ object FullDemos {
     else if (demo == "richedit") {
       // a rich editor on the system's text view, and speech turned into words (RichEditDemo)
       RichEditDemo.run()
+      true
+    }
+    // (a window of it brought back by iPadOS in another run has only its path)
+    else if (demo == "windows" || Platform.path().startsWith("/windows/")) {
+      // several windows on an iPad, each a scene (`auto=1` opens one, looks at both and closes it)
+      ScenesDemo.run()
       true
     }
     // (iOS starts the app with no demo named for a press on one of its notifications, and in the background for a button)

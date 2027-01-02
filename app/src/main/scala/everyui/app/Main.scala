@@ -280,6 +280,8 @@ import everyui.render.Platform
   *              `close=<seconds>`) (PasskeyDemo); an Apple TV, an iPhone and an iPad only (app/apple: FullDemos)
   *   richedit   a rich editor on an iPhone's or an iPad's own text view, worked as a keyboard works it where the build is
   *              made to be driven, and dictation (`theme=light`, `dictate=1`, `check=0`: RichEditDemo) (app/apple: FullDemos)
+  *   windows    several windows on an iPad, each a scene of the one process (`auto=1` opens a second, looks at both and
+  *              closes it: ScenesDemo) (app/apple: FullDemos); the desktop's are WindowsDemo (app/desktop, app/qt)
   */
 @main def main(): Unit = {
   val demo = Platform.launchArg("demo")
@@ -311,6 +313,7 @@ import everyui.render.Platform
   else if (demo == "composer") ComposerDemo.run()
   else if (demo == "chat") ChatDemo.run()
   else if (demo == "chatperf") ChatPerfDemo.run()
+  else if (demo == "longchat") LongChatDemo.run()
   else if (demo == "chatsoak") ChatSoakDemo.run()
   else if (demo == "bubbles") BubbleDemo.run()
   else if (demo == "marks") MarksDemo.run()

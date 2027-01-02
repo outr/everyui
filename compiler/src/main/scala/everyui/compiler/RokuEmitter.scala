@@ -5944,6 +5944,17 @@ class RokuEmitter(
       (pre :+ line).filter(_.trim.nonEmpty).mkString("\n")
     }
 
+    /** How a loop on `cond` begins. Where the condition holds control flow (an `if`, a match, a block: `while ({ f();
+      * more })`), what it is worked out by is written first, which is to be done at every turn and not once before the
+      * loop: it is then the first thing inside an endless one, which is left where the condition no longer holds. */
+    def loopHead(cond: Term): String = {
+      pendingStack.push(mutable.ListBuffer[String]())
+      val read = emitTerm(cond)
+      val before = pendingStack.pop().toList.filter(_.trim.nonEmpty)
+      if (before.isEmpty) s"  while $read"
+      else (("  while true" :: before) :+ s"  if not ($read) then exit while").mkString("\n")
+    }
+
     def hoist(t: Term): String =
       if (pendingStack.isEmpty) todo(t)
       else {
@@ -5994,7 +6005,7 @@ class RokuEmitter(
       case Match(scrut, cases) => emitMatchStat(scrut, cases, sk)
       case Try(body, cases, fin) => emitTryStat(body, cases, fin, sk)
       case While(cond, body) =>
-        val head = withStatement(s"  while ${emitTerm(cond)}")
+        val head = loopHead(cond)
         List(head, emitInto(body, ""), "  end while", sinkUnit(sk)).filter(_.trim.nonEmpty).mkString("\n")
       case asg: Assign =>
         List(emitStat(asg), sinkUnit(sk)).filter(_.trim.nonEmpty).mkString("\n")

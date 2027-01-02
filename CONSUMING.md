@@ -312,6 +312,18 @@ The loop wakes by itself, on the platform's next frame (the same one on the web)
 Motion (`Component.motion`) is run by the platform and needs no frames of the app's. Timers (`Platform.after`,
 `Platform.later`) are not frames either.
 
+A call asked for with `Platform.after(seconds, f)` comes whatever happens meanwhile. One that can be taken back is
+`everyui.task.Delayed(seconds, f)` (0.2.8), which returns what cancels it: called, `f` never runs and all it holds is let
+go at once. A field's words acted on once the typing stops:
+
+```scala
+private var saving: () => Unit = () => ()
+field.value.attach { words =>
+  saving()
+  saving = Delayed(0.5, () => save(words))
+}
+```
+
 A motion runs only while its component is in a window (`Component.inWindow`: under `ui`, or a window of its own such as
 a tray's popover, `Component.showsWindow`). One set on a component in no window (a spinner in a row a list is still
 building, a view kept out of the window) asks nothing of the platform until it is put there, and starts then, however
@@ -3662,7 +3674,8 @@ streaming answer measures its lines in the probes one before it let go, where th
 children, hidden and taking no room, until the answer has rested a second. Entries added at the end of
 `entries` (a reply, a message sent) are taken onto what the transcript shows in place, the rows before them, their
 heights and their places kept, so adding one to a transcript of 300 costs what adding it to one of 10 does; entries
-replaced, removed or put in before others show it all again, as before.
+replaced, removed or put in before others show it all again, as before (what was guessed and drawn of the entries after
+them is kept).
 `render = MessageText.plain` shows plain text instead. A screen reader hears a message as it reads, not its Markdown
 (`Transcript.said`, its row's name and what is announced as a message arrives; `MarkdownPlain.spoken`): no fences, no
 `**` or backticks, a link's words without where it goes, a terminal's block (```` ```ansi ````) its words without the
@@ -4351,14 +4364,21 @@ glide, and for 0.4 seconds after (a leap of more than half its height at once, a
   streaming in).
 - **Entries beyond the view are made one a frame** (not on the web, which makes them after the frame that shows the
   rest). As an earlier page came in, up to four were made in one frame, half the time again of the longest. Those in
-  view are always made at once.
+  view are always made at once. Since 0.2.8 those an earlier page brings are made one a frame at rest too, and on the
+  web, one after each frame.
 - **Earlier entries are asked for sooner**: within `transcript.olderAhead` heights of the transcript (3 by default)
   above what shows, where it was one. At rest, as a conversation opens, it is still one, so opening asks for no more
   than it did. A page of about 100 entries that comes within a second is then there before a fast spin of the wheel
   is; `chat.transcript.olderAhead @= 5.0` for a slower server.
 
-What is left is an entry's own cost: a very long answer (dozens of paragraphs, code blocks and tables) is made in one
-frame, however long that takes. To measure an app's own, the Qt example's `--demo=feel --late=300` (`ScrollFeelDemo`)
+- **An earlier page costs the page** (0.2.8): how tall a row is guessed to be and whether an entry starts a turn
+  (`turnHeader`) are asked of the entries that came, not of every entry not drawn yet again. An `estimate` of the app's
+  is so asked once of an entry at each width; one that reads something outside the entry is asked again as the width or
+  the look changes, as before.
+
+What is left is an entry's own cost: an answer of up to 40 blocks is made in one frame, however long that takes, and so
+is one block, however long (a list of hundreds of items, a table, a code block); a longer answer is made over frames
+(below). To measure an app's own, the Qt example's `--demo=feel --late=300` (`ScrollFeelDemo`)
 says for each run of the wheel how long its frames took, how far what was under the pointer moved against how far the
 wheel asked, and how many entries each frame made.
 
@@ -4636,6 +4656,32 @@ The transcript's rows go the same way: a transcript off the screen that long (it
 shown, or made ahead and never shown) lets every row go, the heights they were drawn at kept, and makes them again as
 it comes back, at the bottom where it was (a slice at a time on Android). Put back sooner, it shows at once, nothing
 made again. The focus inside it keeps them.
+
+### A very long message (`MarkdownView.slice`, 0.2.8)
+
+A message of more than 40 blocks (`MarkdownView.atOnce`: paragraphs, headings, lists, tables, code blocks) in a
+transcript is not made in one frame. What shows of it is made at once, from the end that shows (its last paragraphs at
+the foot of a conversation, or scrolled up to from under it), and the rest a few blocks a frame, the nearest to the view
+first, all such messages sharing `MarkdownView.slice` milliseconds of each frame: 4 by default, which leaves the frame
+the rest of its time for laying out what was made. The blocks still to come have room kept for them, guessed from their
+length, and what is being read stays where it is as they draw taller or shorter; the bottom is held where the transcript
+is kept at it. It waits while the transcript is off the screen, and ends with the row.
+
+Nothing changes for a shorter message, for a `MarkdownView` that is not a transcript's message, or on a Roku: each is
+made whole at once, as before. What is copied or said of a message, and the view's `blocks`, are whole from the start, and
+the focus looking for a link, Select all, `highlights` and `passages` have the rest made first (so a very long message
+with highlights is made at once). Only what walks the view's components itself (`view.children`) can find some missing
+for those frames, an empty gap in their place: `view.built` says whether they are all there, and `view.finishBuilding()`
+makes them now.
+
+```scala
+MarkdownView.slice @= Some(8.0)   // more of it a frame
+MarkdownView.slice @= None        // every message whole at once, as before
+```
+
+To see what a frame costs, the example's `demo=longchat` opens a conversation whose newest message has 200 paragraphs and
+scrolls up through 1000 earlier entries, and logs the longest a frame was held in each (`longchat opened`, `longchat
+older`); `slice=none` for the same without this.
 
 ### Opening a conversation fast (`ChatView.prepare`, `VirtualList.slice`)
 
@@ -11506,8 +11552,8 @@ tray.menu := List(MenuItem("New window", () => Platform.openWindow("/")), …)
   screens hear it as that window, and what they read of `ui`, `Platform.path`, the focus or the screen manager is their
   own. After the reaction, the window acting is the one before it. On another thread the window is that thread's
   alone while the reaction runs (`Window.current` there), so nothing of the drawing thread's is moved. A reaction
-  attached with no window acting (before the first is made) is as it always was. The desktop's launchers turn this on;
-  every other platform has the one window, and nothing is captured there. It is reactify's `ReactionContext` (4.3.0),
+  attached with no window acting (before the first is made) is as it always was. The desktop's launchers turn this on, and
+  an iPad's app of several windows; everywhere else there is the one window, and nothing is captured. It is reactify's `ReactionContext` (4.3.0),
   which costs nothing where none is installed or nothing is current: a reaction attached with a window keeps it in a
   small wrapper (`reactify.reaction.ContextReaction`, what `attach` gives back, and what `reactions -= r` takes).
 - **`Platform` calls are the window acting's.** Called from an event, a timer or `run`, that is the window the code is
@@ -11698,8 +11744,9 @@ global was one window's. With every window in one process, what is a window's mu
    and read `Window.current` where `WindowContext.acting` was read. `PerWindow` (a value made for each window) stays the
    app's.
 
-Everything else is unchanged on every platform but the desktop's: the web, Android, a Roku and an Apple TV have the
-one window, `Window.current` is always it, and `ui` is its root as ever.
+Everything else is unchanged on every platform but the desktop's and an iPad's that asks for several windows
+(`AppleApp.windows`), where the same changes are wanted: the web, Android, a Roku, an iPhone and an Apple TV have the one
+window, `Window.current` is always it, and `ui` is its root as ever.
 
 ### Android
 
@@ -11951,8 +11998,16 @@ site without CORS, a `connect-src` that does not list it, `blob:` among them) on
 as `image/gif`, is taken to move and any other not to.
 
 *On the desktop* EveryUI reads a GIF itself, as JavaFX plays one with no way to stop it and every frame of it decoded. One
-from the network whose address does not end in .gif is known for one only once JavaFX has it, and is fetched again. A
-picture in styled words (a custom emoji) is still JavaFX's to play, and one on the web the browser's.
+from the network whose address does not end in .gif is known for one only once JavaFX has it, and is fetched again.
+
+**A picture that moves among words (0.2.8).** A custom emoji in a message, or any run's picture (`TextRun.image`), moves
+there as an `ImageView`'s does, in the kinds the table lists: while its paragraph is on the screen, and not where people
+ask for less motion, where it is the first frame. There is nothing to turn on. Each is played apart from the words, so a
+paragraph with ten of them is neither laid out nor painted again for a frame, and one that goes on through an answer
+streaming in does not start over. On Qt one from the network is drawn among the words as it comes, where it had waited
+for the words to be painted again for something else, and one that is not square is fitted in its square, not stretched.
+Two differ: on the desktop JavaFX plays a GIF among words by itself and has no way to stop it, and on the web the browser
+does, less motion asked for or not. A Roku draws no picture among words.
 
 `demo=moving` in the example is a grid of thirty with a button that stops and starts them; `gif=<address>` adds yours.
 
@@ -12358,7 +12413,65 @@ VoiceOver is told.
   are read wherever VoiceOver goes, as their words are then, not only where the app's focus lands; the lit row of a field's
   completions is read out as it is lit; three fingers page a scroll, and two drawn back and forth are Escape. Text size
   (Dynamic Type) is `UiScale.system`'s, as before.
-- `Platform.openWindow` still opens nothing and answers false: an app has one window there.
+- `Platform.openWindow` opens nothing and answers false in an app that has not asked for several windows
+  (`AppleApp.windows`, next), and on an iPhone.
+
+### Several windows on an iPad (`AppleApp.windows`, 0.2.8)
+
+An iPad's app can have several windows, as the desktop's has: side by side, in Stage Manager or behind one another, every
+one in the one process, each with its own content, focus, paths, size, safe area, keyboard and comings and goings. An app
+asks for it in its build, after `assemble`:
+
+```scala
+AppleApp.windows(out)         // UIApplicationSupportsMultipleScenes in the Info.plist, for an iPad alone
+```
+
+and says in its `main` what each window holds, once what it does once is done:
+
+```scala
+@main def main(): Unit = {
+  Server.connect()                            // once: its services, its settings
+  Window.each(() => new Screens().run())      // each window: the first now, and every one opened after
+}
+
+new Button("New window", () => Platform.openWindow("/w/3"))
+```
+
+Without `AppleApp.windows` nothing changes: one window, the Info.plist and the launch as they were. An iPhone and an Apple
+TV take no notice of it, so one build for all may say it: one window, and `openWindow` is false.
+
+- **What is a window's, and what the app's**, is as on the desktop: [Windows on the
+  desktop](#windows-on-the-desktop-everyuiwindow-everyuiwindow) lists it, and "Moving to windows in one runtime" what to
+  change in an app that had one (no screen manager or screen as an `object`, no component kept in a global). Reactions run
+  in the window that attached them, and `Platform.later` and `after` in the one they were asked in.
+- **`Window.each(run)`** makes the window acting now with `run`, and keeps `run` for the others. An app that does not call
+  it has its `main` run again for each window: services started there are started twice. A window whose `run` throws says
+  so in place of its content (`Window.onRunFailed`).
+- **The person opens windows too**, from the Dock or the app's own shelf of windows. Those have no path (""): show the
+  app's start there.
+- **`Platform.openWindow(path, geometry, name)`** is true where iPadOS was asked; the window is there a moment after, not as
+  it returns. iPadOS may refuse (the console says `[ui] window: not opened`). `geometry` is a hint at most, and is not used:
+  where a window is and how large is the person's and iPadOS's to say, and `Window.geometry` stays None. `name`: a window
+  of that name that was put away, in this run or an earlier one, is brought back in place of a new one.
+- **Brought back.** iPadOS keeps each window's path and name as it puts it away, and a window comes back at its path: as the
+  app starts again, and where iPadOS had let go of it in the background to save memory. Its content is made afresh, with
+  `Platform.path()` where it was; nothing else of it is kept (`Platform.windowSetting` begins empty), so keep a draft as
+  the window goes away (`Platform.onAway`). Use the app's paths for what a window should come back to.
+- **Closing.** `Window.close()`, or the person, takes what is in the window apart, tells its `onClose` and
+  `Platform.onClose`, and leaves the others. iPadOS does not say whether a window it takes away was closed or let go of, so
+  both are told so. `leaveGuard` holds nothing: the system asks no app. The app goes on with its last window closed, as long
+  as iPadOS leaves it running.
+- **The focus and being away.** A window is away (`Window.away`, `onAway`) as its own scene leaves the front, while the
+  others go on. Two side by side are both in front; the one last touched or typed in is `focused`, and `Window.current`.
+  `Window.raise()` brings one forward.
+- **One at a time in the whole app**: the finger followed (a second one put down in another window meanwhile is not
+  heard), the words selected, a picker of the system's, and the size the app is drawn at (`UiScale`).
+- **A notification pressed** is told in the window iPadOS brings forward for it, and its path opens there.
+- An Info.plist with `UIRequiresFullScreen`, or a `UIApplicationSceneManifest` of its own, cannot have it: the build says
+  so.
+
+`demo=windows` in the example shows it; with `auto=1` it opens a second window, looks at both, closes it and logs
+`[ui] windows ok`. A build that is driven (`tools/apple-drive.sh`) takes `window 2`: what is sent after is that window's.
 
 The same Swift builds for an iPhone and an iPad (`tools/tvos-run.sh --ios`): the runtime chooses what differs between
 them as it is compiled, with `#if os(iOS)`, so one emitted app serves both. A WebView is a WKWebView on iOS, and WebKit
@@ -12568,7 +12681,7 @@ strip it with `xcrun bitcode_strip -r` should a later release have some.
 On the Mac, compile `MediaRuntime.swift` with the other runtime files (every `*Runtime.swift`: 0.1.128 has two more,
 `PinRuntime.swift` and `SealRuntime.swift`, 0.1.129 `RelayRuntime.swift`, 0.2.3 `PagesRuntime.swift`, and 0.2.0 `CollectionsRuntime.swift`,
 `MutableRuntime.swift`, `TextRuntime.swift`, `NoticeKitRuntime.swift`, `NoticeRuntime.swift` and `SignInRuntime.swift`,
-and 0.2.3 `PlayRuntime.swift`, without which the app does not build), and
+0.2.3 `PlayRuntime.swift` and 0.2.8 `WordPicturesRuntime.swift`, without which the app does not build), and
 for the slice being built
 (`tvos-arm64`, `tvos-arm64_x86_64-simulator`, `ios-arm64_armv7_armv7s`, `ios-arm64_x86_64-simulator`):
 
@@ -13504,7 +13617,8 @@ These cover what a web app would otherwise reach the browser for directly, so th
   window does.
 - **A second window.** `Platform.openWindow(path)` opens the app at an in-app path (`/w/3`) in a new window, the size of
   this one and offset below and to the right. It returns false where nothing opened: the browser refused (open it from
-  a click or a key), the path is not the app's, or the platform has one window (Android, Roku, Apple TV). On the
+  a click or a key), the path is not the app's, or the platform has one window (Android, Roku, Apple TV, an iPhone, and an
+  iPad whose app has not asked for several: "Several windows on an iPad"). On the
   JavaFX desktop and Qt it opens the window in the running app, its content made by the launch's `run` (Windows on the
   desktop, `everyui.Window`).
 - **An address that comes later.** `Platform.openUrlLater(waiting = "")` reserves a window during the person's press

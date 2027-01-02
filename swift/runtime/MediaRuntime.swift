@@ -81,8 +81,8 @@ enum MediaSession {
         for (command, name) in keys {
             command.addTarget { _ in
                 if !rtIsFn(UI.key) { return .noActionableNowPlayingItem }
-                RtGuard("a media key", UI.key, [.vStr(name), .vBool(true)])
-                RtGuard("a media key", UI.key, [.vStr(name), .vBool(false)])
+                RtGuardIn(MediaView.speaking, "a media key", UI.key, [.vStr(name), .vBool(true)])
+                RtGuardIn(MediaView.speaking, "a media key", UI.key, [.vStr(name), .vBool(false)])
                 return .success
             }
         }
@@ -230,7 +230,7 @@ final class MediaView: UIView, VLCMediaPlayerDelegate {
 
     func tell(_ event: String) {
         print("[ui] media: \(event)")
-        RtGuard("a player", heard, [.vStr(event)])
+        RtGuardIn(self, "a player", heard, [.vStr(event)])
     }
 
     /// The source opened afresh, `start` seconds in, with everything it is opened with: its headers, its caching,
@@ -313,7 +313,7 @@ final class MediaView: UIView, VLCMediaPlayerDelegate {
 
     // the program's word on a path of the source as it was opened
     private func within(_ path: String) -> Bool {
-        if case .vBool(true) = RtGuard("a video's reaches", reaching, [.vStr(path)]) { return true }
+        if case .vBool(true) = RtGuardIn(self, "a video's reaches", reaching, [.vStr(path)]) { return true }
         return false
     }
 

@@ -11,7 +11,8 @@ import reactify.*
   * services and its singletons, its settings, its theme and its size (`UiScale`).
   *
   * The desktop (Qt, both editions, and JavaFX) opens as many as the app asks for in one process (`Platform.openWindow`,
-  * a launch handed to the running app); every other platform has the one. What acts is `Window.current`: the window an
+  * a launch handed to the running app), and so does an iPad whose app's build asks for them (`AppleApp.windows`); every
+  * other platform has the one. What acts is `Window.current`: the window an
   * event came to (a key, a press, its resizing), a timer or a call made later in it, or the one being opened while its
   * content is made; a component's own is `Component.window`. */
 final class Window private[everyui] (val number: Int) {
@@ -143,6 +144,43 @@ object Window {
   private var numbered = 0
   private var begun = false
 
+  // what the platform hears of each window that acts after another, where it keeps the one acting too (`onActing`)
+  private var actingHeard: Window => Unit = (_: Window) => ()
+  private var hearsActing = false
+
+  /** `f` told each window that acts from now on in place of another, before anything is done in it: for a platform whose own
+    * calls are the window acting's and which keeps that itself (an iPad's Swift runtime). */
+  private[everyui] def onActing(f: Window => Unit): Unit = {
+    actingHeard = f
+    hearsActing = true
+  }
+
+  private def turnTo(w: Window): Unit = if (!(acting eq w)) {
+    acting = w
+    if (hearsActing) actingHeard(w)
+  }
+
+  private var contents: Option[() => Unit] = None
+
+  /** What each of the app's windows holds: `run` made in the window acting now, and in each the platform opens after it,
+    * with that one acting. Called in the app's `main`, in place of making the first window's content there, once what the
+    * app does once (its services, its settings) is done. An iPad's windows are made so (`AppleApp.windows`); where the
+    * launcher takes each window's `run` itself (the desktop's), and where there is one window, this is `run` and no more.
+    *
+    * {{{
+    *   @main def main(): Unit = {
+    *     Server.connect()
+    *     Window.each(() => new Screens().run())
+    *   }
+    * }}} */
+  def each(run: () => Unit): Unit = {
+    contents = Some(run)
+    run()
+  }
+
+  /** What `each` was given, None where the app said nothing of its windows. */
+  private[everyui] def content: Option[() => Unit] = contents
+
   // whether the app may have several windows at once (the desktop's launchers say so: `reactionsInWindows`)
   @volatile private var several = false
   // the window a reaction attached in it runs in, on a thread other than the drawing thread (a socket's, a timer's):
@@ -152,8 +190,9 @@ object Window {
   /** From now on, a reaction attached while a window acts (`attach`, `changes`, `on`, `once` on any `Var`, `Val`,
     * `Channel` or `Stored`), and a value first worked out while one does, runs with that window as `Window.current`,
     * whoever fires it: a change made in another window, a socket's thread, a timer (`WindowReactions`, reactify's
-    * `ReactionContext`). The desktop's launchers say so, as their windows share the app's values; where the app has one
-    * window (every other platform) it is always the one acting, nothing is captured, and nothing is made. Reactions
+    * `ReactionContext`). The desktop's launchers say so, as their windows share the app's values, and an iPad's app of
+    * several windows; where the app has one window (everywhere else) it is always the one acting, nothing is captured,
+    * and nothing is made. Reactions
     * attached before keep what they had. */
   private[everyui] def reactionsInWindows(on: Boolean): Unit = {
     several = on
@@ -175,7 +214,7 @@ object Window {
     if (!w.isOpen) Kept
     else if (Platform.onDrawingThread()) {
       val was = acting
-      acting = w
+      turnTo(w)
       if (was == null) NoneActing else was
     }
     else {
@@ -191,7 +230,7 @@ object Window {
     else if (Platform.onDrawingThread()) {
       if (!(before eq NoneActing)) {
         val was = before.asInstanceOf[Window]
-        if (was.isOpen) acting = was
+        if (was.isOpen) turnTo(was)
       }
     }
     else offThread.set(if (before eq NoneActing) null else before.asInstanceOf[Window])
@@ -223,9 +262,9 @@ object Window {
   /** `f` with `w` acting, then the one acting before it (where that is still open). */
   def within[T](w: Window)(f: => T): T = {
     val was = acting
-    acting = w
+    turnTo(w)
     try f
-    finally if (was != null && was.isOpen) acting = was
+    finally if (was != null && was.isOpen) turnTo(was)
   }
 
   /** A new window, acting from now on (a backend's, as it opens one). */
@@ -233,7 +272,7 @@ object Window {
     numbered += 1
     val w = new Window(numbered)
     opened = opened :+ w
-    acting = w
+    turnTo(w)
     w
   }
 
@@ -265,7 +304,7 @@ object Window {
   }
 
   /** An event of `w`'s is being heard: it acts from now on. */
-  private[everyui] def act(w: Window): Unit = if (w != null && w.isOpen) acting = w
+  private[everyui] def act(w: Window): Unit = if (w != null && w.isOpen) turnTo(w)
 
   /** `w` closed for good: told (`onClose`), what is in it taken apart, and another acting where it was. */
   private[everyui] def closed(w: Window): Unit = if (w.isOpen) {
@@ -277,7 +316,8 @@ object Window {
     }
     w.closedYet = true
     opened = opened.filterNot(_ eq w)
-    if (acting eq w) acting = if (opened.isEmpty) w else opened.last
+    if ((acting eq w) && opened.nonEmpty) turnTo(opened.last)
+    everyui.app.AppFront.closed(w)
   }
 
   // what is the app's once, made with its first window's root

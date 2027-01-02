@@ -5,7 +5,7 @@ package everyui.debug
   * a stack to read (the JVM, Scala Native, Scala.js) gives `DebugProbe.caller`. */
 object DebugStack {
   private val plumbing: List[String] = List("everyui.debug.", "everyui.render.DebugProbe", "everyui.render.IdleAudit",
-    "everyui.task.Frames", "everyui.render.Platform", "everyui.qt.Host", "everyui.component.types.Prop",
+    "everyui.task.Frames", "everyui.task.Delayed", "everyui.render.Platform", "everyui.qt.Host", "everyui.component.types.Prop",
     "everyui.component.types.PropWrite", "everyui.component.types.SizeProperty", "reactify.", "scala.", "java.",
     "jdk.", "sun.", "javafx.", "com.sun.", "android.", "com.android.", "dalvik.", "<none>", "$c_Ljava", "$c_Lscala",
     "$c_Lreactify")

@@ -35,7 +35,7 @@ private[render] object AppleNotices {
     if (!Platform.tv()) {
       read(p => state @= p)
       // the person may have changed it in Settings
-      Platform.onResume(() => read(p => state @= p))
+      everyui.app.AppFront.onResume(() => read(p => state @= p))
     }
     state
   }

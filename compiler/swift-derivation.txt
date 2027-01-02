@@ -1561,6 +1561,12 @@ class SwiftEmitter(
     /** Emit ONE statement: whatever its expressions hoist is written first. */
     def withStatement(f: => String): String = {
 @@ old
+      if (before.isEmpty) s"  while $read"
+      else (("  while true" :: before) :+ s"  if not ($read) then exit while").mkString("\n")
+@@ new
+      if (before.isEmpty) s"  while (try $read).rtTrue {"
+      else (("  while true {" :: before) :+ s"  if !(try $read).rtTrue {\n  break\n  }").mkString("\n")
+@@ old
       case Block(stats, e) =>
         (emitStats(stats) :+ emitInto(e, sk)).filter(_.trim.nonEmpty).mkString("\n")
       case If(c, a, b) =>
@@ -1571,7 +1577,7 @@ class SwiftEmitter(
       case Match(scrut, cases) => emitMatchStat(scrut, cases, sk)
       case Try(body, cases, fin) => emitTryStat(body, cases, fin, sk)
       case While(cond, body) =>
-        val head = withStatement(s"  while ${emitTerm(cond)}")
+        val head = loopHead(cond)
         List(head, emitInto(body, ""), "  end while", sinkUnit(sk)).filter(_.trim.nonEmpty).mkString("\n")
       case asg: Assign =>
         List(emitStat(asg), sinkUnit(sk)).filter(_.trim.nonEmpty).mkString("\n")
@@ -1591,7 +1597,7 @@ class SwiftEmitter(
       case Match(scrut, cases) => emitMatchStat(scrut, cases, sk)
       case Try(body, cases, fin) => emitTryStat(body, cases, fin, sk)
       case While(cond, body) =>
-        val head = withStatement(s"  while (try ${emitTerm(cond)}).rtTrue {")
+        val head = loopHead(cond)
         List(head, emitInto(body, ""), "  }", sinkUnit(sk)).filter(_.trim.nonEmpty).mkString("\n")
       case asg: Assign =>
         List(emitStat(asg), sinkUnit(sk)).filter(_.trim.nonEmpty).mkString("\n")

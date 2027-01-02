@@ -603,6 +603,8 @@ class RenderNode(val el: html.Element) {
   }
   // the runs its nodes draw (`setRuns`)
   private var drawnRuns: List[everyui.text.TextRun] = Nil
+  /** Whether the pictures among its runs' words move: the browser plays them, and is told nothing. */
+  def setRunsPlaying(on: Boolean): Unit = ()
 
   /** The run drawn under `x`, `y` in its own box, in the app's units (`setRuns`), where there is one: found among the
     * boxes the page lays each run's words out in, one for each line it takes, so a link wrapped over two lines is

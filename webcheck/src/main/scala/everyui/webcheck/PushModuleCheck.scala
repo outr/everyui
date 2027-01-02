@@ -24,7 +24,7 @@ import scala.concurrent.duration.DurationInt
   * is the mark the page kept in IndexedDB (as `PushMark` keeps it). Clicks and replies are WebAppPushModuleSpec's (seo), in Node. Exits 1
   * where a check fails.
   *
-  *   PushModuleCheck [--chrome <binary>]
+  *   PushModuleCheck [--chrome <binary>]   (sbt webcheck/pushModuleCheck)
   */
 object PushModuleCheck extends RapidApp {
   private val page =

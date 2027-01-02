@@ -110,6 +110,8 @@ class DataTable(initialColumns: Vector[DataColumn] = Vector.empty, initialCells:
   val sort: Var[Option[ColumnSort]] = own(Var(None))
   /** The words a row must hold to show. */
   val filter: Var[String] = own(Var(""))
+  // the filter's words on their way to the source, taken back as more are typed
+  private var searching: () => Unit = () => ()
   /** When the ring round the cell the keys are on is drawn, and whether a mouse resting on a row that opens washes it
     * (`Lighting`): as the app says (`Theme.lighting`) until it is given its own. By default the ring shows only once
     * the keys have moved the cursor. */
@@ -448,11 +450,9 @@ class DataTable(initialColumns: Vector[DataColumn] = Vector.empty, initialCells:
       fill()
     })
     // the filter's words to the source a beat after the last key, so a word typed is one search, not one a letter
-    var typed = 0
     filter.attach { v =>
-      typed += 1
-      val mine = typed
-      Platform.after(DataTable.searchWait, () => if (mine == typed && s.query() != v.trim) s.query @= v.trim)
+      searching()
+      searching = everyui.task.Delayed(DataTable.searchWait, () => if (s.query() != v.trim) s.query @= v.trim)
     }
     // and its sort: the source's, by the column's key
     sort.attach(now => s.sort @= now.map(o => Sorting(keyOf(o.column), o.ascending)))

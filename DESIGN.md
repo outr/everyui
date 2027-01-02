@@ -3670,8 +3670,8 @@ Voidcraft asked for it and Matt approved it (0.1.80, stream G): every window of 
 since 0.1.64 each was a process of its own ("Windows on the desktop: one process per window", below, now history). A
 process per window changed nothing that was one per app, but each window paid for a whole app (56 MB of its own on Qt,
 a JVM each on JavaFX), shared nothing in memory, and kept its own sockets to the server. Qt (both editions) and the
-JavaFX desktop have it; the web, Android, a Roku and an Apple TV keep the one window, with no change to them but the
-names below.
+JavaFX desktop have it, and since 0.2.8 an iPad whose app asks ("Several windows on an iPad"); the web, Android, a Roku
+and an Apple TV keep the one window, with no change to them but the names below.
 
 **The model, `everyui.Window`.** A window is an object of its own: its root (`WindowRoot`, which `ui` is while it acts:
 `def ui = Window.current.root`, a top-level definition where `ui` was an object, so `ui.children`, `import everyui.ui`
@@ -3814,6 +3814,30 @@ made. WindowReactionsSpec (JavaFX) and QtWindowReactionsSpec (both editions): tw
 either running both windows' reactions each in its own, a channel, `changes` and `once` the same, a `Val` worked out
 again in its first window, a change on another thread, and with no window acting a plain reaction, allocating no more
 than with nothing installed (reactify's AllocationSpec, C1 alone, the same).
+
+## Several windows on an iPad (2027-01-01)
+
+The same model (`everyui.Window`, above) over UIKit's scenes, for an app whose build asks (`AppleApp.windows`).
+
+- **Two that keep the window acting.** On the desktop a backend reads `Window.current` in each call. Here the runtime is
+  Swift, and most of its functions are given no node, so it keeps its own (`Panes.acting`) beside the program's: each tells
+  the other as it changes (`Window.onActing` and `uiWindowActs` one way, `Panes.act` and the hook of `uiOnWindows` the
+  other), before anything is done in it. What UIKit tells is entered with `Pane.within`, or `RtGuardIn` for a view's own
+  event, and the program's `Window.within` moves both. A touch, a key or a window made key moves it for good
+  (`Panes.front`); a resize, a timer or a page's message only while it is heard.
+- **A window's state is one object** (`Pane`, swift/runtime/WindowsRuntime.swift), and what were globals read the one
+  acting's (`UI.root`, `UI.safe`, `FieldBox.editingNow`, `WebPage.keyed`): with one window, which is every app that does
+  not ask, `Panes.several` is false, and nothing is looked for or told.
+- **The manifest is an iPad's alone** (`UIApplicationSceneManifest~ipad`). A scene manifest changes an app's whole
+  lifecycle, on an iPhone and an Apple TV as well, and the same Info.plist goes to all three. So both ways in are kept: the
+  delegate's one window where there is no manifest, `WindowScene` where there is.
+- **The first window is made before its scene**, and the first scene is given it: iOS starts an app in the background for a
+  notification with no scene at all, and the program needs a root to start in.
+- **Closed and let go of are one.** UIKit disconnects a scene for either and says which only later, if at all, so what is in
+  the window is taken apart both times, and a window comes back by its path, kept in the scene's state restoration
+  activity. Keeping the content of one let go of would keep the memory it was let go of for.
+- **What the app has once but does only in front** (`AppFront`: the times that move on, pictures tried again, the time
+  zone) followed the window it began in, and stopped with it. It follows them all now, on the desktop too.
 
 ## Windows on the desktop: one process per window (2026-11-29) — *history*, replaced by "Several windows in one runtime"
 

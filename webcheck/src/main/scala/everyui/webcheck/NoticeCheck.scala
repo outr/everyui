@@ -25,7 +25,7 @@ import scala.concurrent.duration.DurationInt
   * what the worker did not keep, runs nothing.
   * The worker's own routing is WebAppNoticeSpec's (seo), in Node. Exits 1 where a check fails.
   *
-  *   NoticeCheck <page dir> [--chrome <binary>]
+  *   NoticeCheck <page dir> [--chrome <binary>]   (sbt webcheck/noticeCheck)
   */
 object NoticeCheck extends RapidApp {
   private val usage = "usage: NoticeCheck <page dir> [--chrome <binary>]"

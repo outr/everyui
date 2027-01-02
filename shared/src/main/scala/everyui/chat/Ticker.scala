@@ -8,7 +8,7 @@ import reactify.*
 /** The wall clock as a reactive value, moved on every `seconds`: what a live elapsed time and "5m ago" are bound to.
   *
   * With an `owner` (the transcript or list that shows the times), it moves on only while the owner is on the screen
-  * (`OnScreen`) and the app is at the front (`Platform.onAway`): a view kept off the screen, in a tab not shown, hidden,
+  * (`OnScreen`) and the app is at the front, in any of its windows (`AppFront`): a view kept off the screen, in a tab not shown, hidden,
   * or with the app in the background, sets no timer and wakes nothing. The moment it is back it reads the clock at
   * once, so every time it shows is right as it shows, and moves on from there: one refresh however long it was gone,
   * never a catch-up. Without one it moves on whenever the app is at the front. `stop` ends it for good, as the owner
@@ -77,8 +77,8 @@ object Ticker {
 
   private def listen(): Unit = if (!listening) {
     listening = true
-    Platform.onAway(() => away = true)
-    Platform.onResume(() => {
+    everyui.app.AppFront.onAway(() => away = true)
+    everyui.app.AppFront.onResume(() => {
       away = false
       onScreen.foreach(_.back())
     })

@@ -8,7 +8,18 @@
 
 import UIKit
 
+/// A window's content: its root, what UIKit tells it of fingers, keys and sizes, each told on with that window acting
+/// (Panes, WindowsRuntime.swift), and the start of the program in the first.
 final class RootViewController: UIViewController {
+    private let pane: Pane
+
+    init(_ pane: Pane) {
+        self.pane = pane
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    required init?(coder: NSCoder) { return nil }
+
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .white
@@ -19,11 +30,13 @@ final class RootViewController: UIViewController {
         root.backgroundColor = .white
         root.clipsToBounds = true
         view.addSubview(root)
-        UI.root = root
+        pane.root = root
         #if os(iOS)
         // an iPad's trackpad or mouse: its hover (enter, leave, moves), and its scrolling and its shape (PointerDesk)
         view.addGestureRecognizer(UIHoverGestureRecognizer(target: self, action: #selector(hovered(_:))))
-        PointerDesk.shared.install(view)
+        let desk = PointerDesk(pane)
+        pane.desk = desk
+        desk.install(view)
         #elseif os(tvOS)
         // a finger moved over the remote's touch surface (RemoteSwipe), which tvOS tells as touches and never as presses:
         // its own focus engine alone makes moves of them, and the app has none of its views in that
@@ -40,18 +53,18 @@ final class RootViewController: UIViewController {
     /// Android TV's are.
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
-        guard UI.viewport == nil, let root = UI.root else { return }
-        let before = UI.safe
+        guard UI.viewport == nil, let root = pane.root else { return }
+        let before = pane.safe
         #if os(iOS)
-        UI.safe = view.safeAreaInsets
+        pane.safe = view.safeAreaInsets
         #endif
-        let moved = UI.safe != before
-        let frame = view.bounds.inset(by: UI.safe)
+        let moved = pane.safe != before
+        let frame = view.bounds.inset(by: pane.safe)
         if root.frame != frame || moved {
             let resized = root.frame.size != frame.size
             root.frame = frame
-            EdgeGround.view?.frame = frame
-            if resized || moved { uiResized() }
+            pane.ground?.frame = frame
+            if resized || moved { pane.changed() }
         }
     }
 
@@ -77,7 +90,7 @@ final class RootViewController: UIViewController {
     // A finger, or a trackpad's press: the first of them followed (uiTouch), in the root's points.
     private var following: UITouch? = nil
 
-    private func at(_ touch: UITouch) -> CGPoint { touch.location(in: UI.root) }
+    private func at(_ touch: UITouch) -> CGPoint { touch.location(in: pane.root) }
 
     private func pressed(_ touch: UITouch, _ event: UIEvent?) {
         let finger = touch.type != .indirectPointer
@@ -89,8 +102,10 @@ final class RootViewController: UIViewController {
     }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
-        guard following == nil, let touch = touches.first else { return }
+        guard following == nil, Touch.pane == nil, let touch = touches.first else { return }
         following = touch
+        Panes.front(pane)
+        Touch.pane = pane
         WebPage.touched(touch.view)
         pressed(touch, event)
         uiTouch("down", at(touch), touch.type != .indirectPointer)
@@ -98,38 +113,44 @@ final class RootViewController: UIViewController {
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
         guard let touch = following, touches.contains(touch) else { return }
-        uiTouch("move", at(touch), touch.type != .indirectPointer)
+        pane.within { uiTouch("move", at(touch), touch.type != .indirectPointer) }
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
         guard let touch = following, touches.contains(touch) else { return }
         following = nil
-        uiTouch("up", at(touch), touch.type != .indirectPointer)
+        pane.within { uiTouch("up", at(touch), touch.type != .indirectPointer) }
+        Touch.pane = nil
     }
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
         guard let touch = following, touches.contains(touch) else { return }
         following = nil
-        uiTouch("cancel", at(touch), touch.type != .indirectPointer)
+        pane.within { uiTouch("cancel", at(touch), touch.type != .indirectPointer) }
+        Touch.pane = nil
     }
 
     @objc func hovered(_ hover: UIHoverGestureRecognizer) {
         UI.modifiers = heldNow(hover.modifierFlags)
         switch hover.state {
-        case .began, .changed: uiHover(hover.location(in: UI.root))
-        default: uiHover(nil)
+        case .began, .changed: pane.within { uiHover(hover.location(in: pane.root)) }
+        default: pane.within { uiHover(nil) }
         }
     }
 
     /// The app's shortcuts, which iPadOS lists while Command is held down, and one of them run by it (Shortcuts).
     override var keyCommands: [UIKeyCommand]? {
-        presentedViewController == nil ? Shortcuts.all(#selector(commanded(_:))) : nil
+        presentedViewController == nil ? pane.within { Shortcuts.all(#selector(commanded(_:))) } : nil
     }
 
-    @objc func commanded(_ command: UIKeyCommand) { Shortcuts.ran(command) }
+    @objc func commanded(_ command: UIKeyCommand) {
+        Panes.front(pane)
+        Shortcuts.ran(command)
+    }
 
     /// VoiceOver's two fingers drawn back and forth: Escape, which closes a dialog or goes back.
     override func accessibilityPerformEscape() -> Bool {
+        Panes.front(pane)
         UI.modifiers = (false, false, false, false)
         let taken = uiKey("Escape", true)
         uiKey("Escape", false)
@@ -171,6 +192,7 @@ final class RootViewController: UIViewController {
             super.pressesBegan(presses, with: event)
             return
         }
+        Panes.front(pane)
         let menu = presses.contains(where: { $0.type == .menu })
         let taken = presses.contains(where: { uiKeyEvent($0, true) })
         if menu { menuTaken = taken }
@@ -179,13 +201,13 @@ final class RootViewController: UIViewController {
 
     /// A press the system took back (another app came in front with it down): let go, as far as the app goes.
     override func pressesCancelled(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
-        for p in presses { _ = uiKeyEvent(p, false) }
+        pane.within { for p in presses { _ = uiKeyEvent(p, false) } }
         if presses.contains(where: { $0.type == .menu }) { menuTaken = false }
         super.pressesCancelled(presses, with: event)
     }
 
     override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
-        let taken = presses.contains(where: { uiKeyEvent($0, false) })
+        let taken = pane.within { presses.contains(where: { uiKeyEvent($0, false) }) }
         if menuTaken && presses.contains(where: { $0.type == .menu }) {
             menuTaken = false
         } else if !taken {
@@ -199,16 +221,20 @@ final class RootViewController: UIViewController {
         begin()
     }
 
-    private var begun = false
-
     /// The program started, once: as its screen appears, or before that where iOS woke the app in the background for a
-    /// notification (NoticeDesk.tell), its screen laid out all the same for when it is brought to the front.
+    /// notification (NoticeDesk.tell), its screen laid out all the same for when it is brought to the front. In a window
+    /// after the first, that window's content made by the program, which is running by then.
     func begin() {
-        if begun { return }
-        begun = true
+        if pane.begun { return }
         view.window?.layoutIfNeeded()
+        if pane !== Panes.first {
+            UI.begin?()
+            Panes.start(pane)
+            return
+        }
+        pane.begun = true
         registerFonts()
-        let root = "\(Int(UI.root.bounds.width))x\(Int(UI.root.bounds.height))"
+        let root = "\(Int(pane.root.bounds.width))x\(Int(pane.root.bounds.height))"
         let screen = "\(Int(view.bounds.width))x\(Int(view.bounds.height))"
         print("[ui] root \(root) screen \(screen) scale \(view.window?.screen.scale ?? 0) idiom \(rtS(uiIdiom()))")
         do {
@@ -216,6 +242,7 @@ final class RootViewController: UIViewController {
         } catch {
             RtReportError("the app's start", error)
         }
+        Panes.settled(pane)
     }
 }
 
@@ -242,10 +269,20 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         NoticeDesk.start()
         #endif
         // @end needs
+        let root = RootViewController(Panes.first)
+        UI.begin = { [weak root] in root?.begin() }
+        Panes.first.controller = root
+        Panes.make = { RootViewController($0) }
+        Panes.main = { try rtMain() }
+        if Panes.scened {
+            // the windows are scenes' (WindowScene), the first's with this content: laid out already, at the screen's size,
+            // as a notification may start the program in the background before there is a scene to show it in
+            root.view.frame = UIScreen.main.bounds
+            root.view.layoutIfNeeded()
+            return true
+        }
         let w = UIWindow(frame: UIScreen.main.bounds)
         w.backgroundColor = .white
-        let root = RootViewController()
-        UI.begin = { [weak root] in root?.begin() }
         w.rootViewController = root
         w.makeKeyAndVisible()
         window = w

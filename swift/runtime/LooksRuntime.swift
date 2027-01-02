@@ -333,7 +333,7 @@ final class Look {
     func apply() {
         // (the root holds the app's units, drawn UI.scale times larger: uiSetRootScale)
         var size = view.bounds.size
-        if view === UI.root {
+        if Panes.rooted(view) != nil {
             let scale = CGFloat(max(0.01, UI.scale))
             size = CGSize(width: size.width / scale, height: size.height / scale)
         }
@@ -568,7 +568,7 @@ final class Look {
     /// `under` the first layers in the view, in this order, under those of the views it holds.
     private func stack(_ under: [CALayer]) {
         // the root's are in the view under it, where there is one, with its ground (EdgeGround)
-        let into: UIView = view === UI.root ? EdgeGround.view ?? view : view
+        let into: UIView = Panes.rooted(view)?.ground ?? view
         if placedIn === into && under.elementsEqual(placed, by: { $0 === $1 }) { return }
         placed = under
         placedIn = into

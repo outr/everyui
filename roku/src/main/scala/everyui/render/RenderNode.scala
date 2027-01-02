@@ -693,6 +693,8 @@ class RenderNode(val sg: SGNode) {
                   inset: Double): Unit = ()
   /** Styled runs are drawn as the paragraph's own style, their words run together. */
   def setRuns(runs: List[everyui.text.TextRun], follow: String => Unit): Unit = setText(runs.map(r => r.text).mkString)
+  /** A Roku draws no picture among words. */
+  def setRunsPlaying(on: Boolean): Unit = ()
   /** No run is found under a point: the runs are drawn as plain words, and there is no pointer. */
   def runAt(x: Double, y: Double): Option[everyui.text.TextRun] = None
   /** Nowhere: a label does not say where its letters are. */

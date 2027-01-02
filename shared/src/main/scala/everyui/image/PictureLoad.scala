@@ -284,7 +284,7 @@ object PictureLoad {
   private[image] def listen(): Unit = if (!listening) {
     listening = true
     Platform.online.attach(on => if (on) nudgeAll(false))
-    Platform.onResume(() => nudgeAll(true))
+    everyui.app.AppFront.onResume(() => nudgeAll(true))
   }
 
   private def nudgeAll(fresh: Boolean): Unit = {

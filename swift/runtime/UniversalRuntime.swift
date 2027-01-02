@@ -32,8 +32,14 @@ import WebKit   // WebView: there is no WebKit on tvOS, so a tvOS build neither 
 // MARK: - app state
 
 enum UI {
-    /// The view every component hangs off: the root view controller's view, 1920x1080 points on an Apple TV.
-    static var root: UIView!
+    /// The view every component of the window acting hangs off (Panes, WindowsRuntime.swift), 1920x1080 points on an
+    /// Apple TV; and, of that window too, what its screen's edges take (the safe area), which the root is placed inside,
+    /// what is told as it changes size, and the keys it was told are down.
+    static var root: UIView! {
+        get { Panes.acting.root }
+        set { Panes.acting.root = newValue }
+    }
+    static var safe: UIEdgeInsets { Panes.acting.safe }
     /// `--freeze=<seconds>` from the launch arguments, or -1.
     static var freeze: Double = -1.0
     /// `--viewport=WxH`: lay out at that size whatever the screen (a phone shows the top-left of a TV frame).
@@ -72,10 +78,7 @@ enum UI {
     static var scale: Double = units
     /// The screen's own pixels to one of the app's units, which what is drawn of letters and shapes is made at.
     static var sharpness: CGFloat { UIScreen.main.scale * CGFloat(max(1.0, scale)) }
-    /// What the screen's edges take on an iPhone or an iPad (the safe area), which the root is placed inside.
-    static var safe: UIEdgeInsets = .zero
-    /// Told as the root changes size (a rotation, a split view), and as the system's light or dark changes.
-    static var resized: [V] = []
+    /// Told as the system's light or dark changes.
     static var schemes: [V] = []
     /// What hears the text size change (uiOnTextScale), kept as long as the app runs.
     static var textScaleObservers: [NSObjectProtocol] = []
@@ -85,8 +88,6 @@ enum UI {
     static var secrets: [String: String] = [:]
     /// The text dialog up (uiEditText), and what closes it, Done (true) or Cancel, for the drive's keys and typing.
     static var editing: (UIAlertController, (Bool) -> Void)? = nil
-    /// The keys the app was told are down and not yet that they are let go (uiPressesOver).
-    static var pressed: Set<String> = []
     /// The drive's hook into the program (uiOnDrive), where the app was built and launched to be driven.
     static var drive: V = .vNull
     /// How near a finger is to a control it can reach (uiOnTapReach): the program's rule, or null before one is told.
@@ -105,7 +106,7 @@ enum UI {
 
 /// The program's closures the runtime holds itself, roots of the collector with what RtHeld holds.
 func uiHooks() -> [V] {
-    var all: [V] = [UI.tick, UI.key, UI.drive, UI.reach] + UI.resized + UI.schemes
+    var all: [V] = [UI.tick, UI.key, UI.drive, UI.reach] + Panes.roots() + UI.schemes
     all.append(contentsOf: [Pictures.svg, Pictures.failed])
     all.append(contentsOf: [Pins.find, Pins.headers, Pins.renew])
     all.append(contentsOf: uiPictureRoots())
@@ -131,7 +132,7 @@ func place(_ v: UIView, _ g: Geo) {
     geoTable[ObjectIdentifier(v)] = g
     // The root is the view controller's view: the screen owns its geometry (`ui.size` is set to the screen's
     // size, which must not resize the root to 1920x0 between the two writes).
-    if v === UI.root { return }
+    if Panes.rooted(v) != nil { return }
     // Words changed and not yet the label's own: placed with them, before they are drawn
     if let l = v as? OutlinedLabel, l.owes() { return }
     // Text that was never given a size takes its natural size, as a `div` or a SceneGraph `Label` does; text that wraps
@@ -292,7 +293,7 @@ func uiSetDirection(_ rtl: V) -> V {
     UI.rtl = rtB(rtl)
     // (every label on the page now; one that is not is turned as it comes on it, OutlinedLabel.didMoveToWindow)
     UI.turns += 1
-    var views: [UIView] = [UI.root]
+    var views: [UIView] = Panes.all.flatMap { [$0.root, $0.ground].compactMap { $0 } }
     while let v = views.popLast() {
         if let l = v as? OutlinedLabel { l.turned() } else { views.append(contentsOf: v.subviews) }
     }
@@ -418,21 +419,26 @@ func uiSetScale(_ node: V, _ factor: V) -> V {
 }
 
 /// The whole app drawn `factor` times its size (everyui.theme.UiScale), over the units an Apple TV is laid out in
-/// (UI.units): the root's sublayers scaled from its top left.
+/// (UI.units), in every window of it: each root's sublayers scaled from its top left.
 /// A sublayer transform applies about the layer's anchor (its centre), so the scale is moved back to the corner.
 func uiSetRootScale(_ factor: V) -> V {
-    guard let root = UI.root else { return .vNull }
     let before = UI.scale
+    if UI.root == nil { return .vNull }
     UI.scale = dbl(factor) * UI.units
+    for pane in Panes.all { scaleRoot(pane, UI.scale != before) }
+    return .vNull
+}
+
+private func scaleRoot(_ pane: Pane, _ again: Bool) {
+    guard let root = pane.root else { return }
     let f = CGFloat(UI.scale)
-    if UI.scale != before { redrawn(root) }
+    if again { redrawn(root) }
     let cx = root.bounds.width * root.layer.anchorPoint.x, cy = root.bounds.height * root.layer.anchorPoint.y
     let drawn = CATransform3DConcat(CATransform3DMakeScale(f, f, 1),
         CATransform3DMakeTranslation((f - 1) * cx, (f - 1) * cy, 0))
     root.layer.sublayerTransform = drawn
-    EdgeGround.view?.layer.sublayerTransform = drawn
+    pane.ground?.layer.sublayerTransform = drawn
     lookIf(root)?.changed()
-    return .vNull
 }
 
 /// What draws letters or a film in pixels of its own making under `v`, to be made again at the size now drawn at.
@@ -670,10 +676,10 @@ func uiSetHeight(_ node: V, _ height: V) -> V {
 func uiSetBackgroundColor(_ node: V, _ hex: V) -> V {
     let s = rtS(hex)
     let colour: UIColor = s.isEmpty ? .clear : uiColor(s)
-    if let v = view(node), v === UI.root, UI.viewport == nil, v.superview != nil {
-        (EdgeGround.view ?? v).backgroundColor = colour
-        EdgeGround.colour = s.isEmpty ? .white : colour
-        EdgeGround.paint()
+    if let v = view(node), let pane = Panes.rooted(v), UI.viewport == nil, v.superview != nil {
+        (pane.ground ?? v).backgroundColor = colour
+        pane.colour = s.isEmpty ? .white : colour
+        EdgeGround.paint(pane)
     } else if let l = view(node) as? OutlinedLabel {
         // (the ground a UILabel draws for itself takes no corners unless its words are cut to them too)
         l.layer.backgroundColor = colour.cgColor
@@ -690,25 +696,21 @@ func uiSetBackgroundColor(_ node: V, _ hex: V) -> V {
 /// the screens to itself, so these are in a view of their own under the root, placed and scaled as it is, with the
 /// root's ground moved to it and the root clear over it. It is clipped as the root is, and all looks as it would in the
 /// root, unless something in it is to be drawn past, with no dialog's sheet over the screen (`edges`).
+///
+/// Each window has its own (Pane): the view (`ground`), the nodes that belong in it (`marked`) and those of them drawn past
+/// the root's edges now (`past`), the root's own colour (`colour`), and what a dialog's sheet makes of the screen (`edges`,
+/// uiSetEdges), "" with none up.
 enum EdgeGround {
-    static var view: UIView? = nil
-    /// The nodes that belong in it, and those of them drawn past the root's edges now.
-    static let marked = NSHashTable<UIView>.weakObjects()
-    static let past = NSHashTable<UIView>.weakObjects()
-    /// The root's own colour, and what a dialog's sheet makes of the screen (uiSetEdges), "" with none up.
-    static var colour: UIColor = .white
-    static var edges = ""
-
     /// Under the root, made the first time something belongs in it.
-    static func made(_ root: UIView, _ around: UIView) -> UIView {
-        if let v = view { return v }
+    static func made(_ pane: Pane, _ root: UIView, _ around: UIView) -> UIView {
+        if let v = pane.ground { return v }
         let v = UIView(frame: root.frame)
         v.clipsToBounds = true
         v.backgroundColor = root.backgroundColor
         v.layer.sublayerTransform = root.layer.sublayerTransform
         root.backgroundColor = .clear
         around.insertSubview(v, belowSubview: root)
-        view = v
+        pane.ground = v
         // (and its gradient with its ground)
         lookIf(root)?.changed()
         return v
@@ -716,11 +718,11 @@ enum EdgeGround {
 
     /// The window round the root painted, and what lies under the root let past it or not. The status bar's words follow
     /// the colour (RootViewController.preferredStatusBarStyle).
-    static func paint() {
-        guard let around = UI.root?.superview else { return }
-        let showing = past.count > 0 && past.allObjects.contains { $0.superview != nil }
-        view?.clipsToBounds = !showing || !edges.isEmpty
-        around.backgroundColor = showing && !edges.isEmpty ? uiColor(edges) : colour
+    static func paint(_ pane: Pane) {
+        guard let around = pane.root?.superview else { return }
+        let showing = pane.past.count > 0 && pane.past.allObjects.contains { $0.superview != nil }
+        pane.ground?.clipsToBounds = !showing || !pane.edges.isEmpty
+        around.backgroundColor = showing && !pane.edges.isEmpty ? uiColor(pane.edges) : pane.colour
         #if os(iOS)
         around.window?.rootViewController?.setNeedsStatusBarAppearanceUpdate()
         #endif
@@ -731,28 +733,32 @@ enum EdgeGround {
 /// root, so it goes under it instead (uiAppend); nothing where the viewport is pinned, or on an Apple TV.
 func uiSetPastScreen(_ node: V, _ on: V) -> V {
     #if os(iOS)
-    guard UI.viewport == nil, let v = view(node), let root = UI.root, let around = root.superview else { return .vNull }
-    let ground = EdgeGround.made(root, around)
-    EdgeGround.marked.add(v)
+    guard UI.viewport == nil, let v = view(node) else { return .vNull }
+    let pane = Panes.of(v)
+    guard let root = pane.root, let around = root.superview else { return .vNull }
+    let ground = EdgeGround.made(pane, root, around)
+    pane.marked.add(v)
     if v.superview === root { ground.addSubview(v) }
-    if rtB(on) { EdgeGround.past.add(v) } else { EdgeGround.past.remove(v) }
-    EdgeGround.paint()
+    if rtB(on) { pane.past.add(v) } else { pane.past.remove(v) }
+    EdgeGround.paint(pane)
     #endif
     return .vNull
 }
 
 /// The window round the root in `hex` while a dialog's sheet covers the screen, "" for its own (Platform.setEdges).
 func uiSetEdges(_ hex: V) -> V {
-    EdgeGround.edges = rtS(hex)
-    if EdgeGround.view != nil { EdgeGround.paint() }
+    let pane = Panes.acting
+    pane.edges = rtS(hex)
+    if pane.ground != nil { EdgeGround.paint(pane) }
     return .vNull
 }
 
 func uiRemove(_ node: V) -> V {
     guard let v = view(node) else { return .vNull }
-    let under = EdgeGround.view != nil && v.superview === EdgeGround.view
+    let pane = Panes.of(v)
+    let under = pane.ground != nil && v.superview === pane.ground
     v.removeFromSuperview()
-    if under { EdgeGround.paint() }
+    if under { EdgeGround.paint(pane) }
     return .vNull
 }
 
@@ -873,7 +879,7 @@ final class PictureView: UIImageView, Looked {
     static let heard = NSHashTable<PictureView>.weakObjects()
     /// (drawn, false) told, where something listens: the picture before it goes as another is asked for.
     func tell(_ drawn: Bool) {
-        if rtIsFn(told) { RtGuard("a picture drawn", told, [.vBool(drawn), .vBool(false)]) }
+        if rtIsFn(told) { RtGuardIn(self, "a picture drawn", told, [.vBool(drawn), .vBool(false)]) }
     }
     /// Whether its picture is to move (uiSetImagePlaying), and what moves it, where it has more than one frame.
     var playing = false
@@ -885,7 +891,7 @@ final class PictureView: UIImageView, Looked {
         let moves = motion != nil
         if moves == saidMoves { return }
         saidMoves = moves
-        if rtIsFn(toldMoves) { RtGuard("a picture that moves", toldMoves, [.vBool(moves)]) }
+        if rtIsFn(toldMoves) { RtGuardIn(self, "a picture that moves", toldMoves, [.vBool(moves)]) }
     }
     /// Whether its picture moves now: told to, in a window, and its loops not all played.
     var moving: Bool {
@@ -1591,9 +1597,11 @@ func uiImage(_ uri: V, _ width: V, _ height: V) -> V {
 /// address's picture never stands in; one already decoded large enough shows at once (a poster shown again); else it
 /// is asked for once the turn is over, when the view has the size it is drawn at.
 func uiSetImageSource(_ node: V, _ uri: V) -> V {
-    guard let iv = view(node) as? PictureView else { return .vNull }
-    let s = rtS(uri)
-    if s == iv.uri { return .vNull }
+    if let iv = view(node) as? PictureView { showSource(iv, rtS(uri)) }
+    return .vNull
+}
+func showSource(_ iv: PictureView, _ s: String) {
+    if s == iv.uri { return }
     Pictures.forget(iv.uri, iv.waiter)
     iv.uri = s
     iv.ticket += 1
@@ -1606,19 +1614,18 @@ func uiSetImageSource(_ node: V, _ uri: V) -> V {
         PictureClock.shared.remove(iv)
         iv.motion = nil
     }
-    if s.isEmpty { iv.tellMoves(); return .vNull }
+    if s.isEmpty { iv.tellMoves(); return }
     // (the same address decoded smaller stands in until it comes larger)
     if let p = Pictures.decoded.object(forKey: s as NSString) {
         showPicture(iv, p)
         if p.image != nil { iv.tell(true) }
         iv.tellMoves()
-        if Pictures.enough(p, pictureSide(iv)) { return .vNull }
+        if Pictures.enough(p, pictureSide(iv)) { return }
     } else { iv.tellMoves() }
     let ticket = iv.ticket
     DispatchQueue.main.async { [weak iv] in
         if let iv = iv, iv.ticket == ticket { askPicture(iv) }
     }
-    return .vNull
 }
 
 /// The longer side, in the screen's pixels, the view is drawn at; 0 where it has no size yet (the picture's whole
@@ -2515,7 +2522,7 @@ func uiKeyEvent(_ press: UIPress, _ pressed: Bool) -> Bool {
     // Return in a field of one line is its own (FieldBox.textFieldShouldReturn), which tells the app: heard here as
     // well, the app would have it twice
     if name == "Enter" && fieldTakesReturn() { return false }
-    if pressed { UI.pressed.insert(name) } else { UI.pressed.remove(name) }
+    if pressed { Panes.acting.pressed.insert(name) } else { Panes.acting.pressed.remove(name) }
     #if os(iOS)
     if pressed {
         PlainTip.hide()
@@ -2540,10 +2547,11 @@ func uiPressesOver() {
     #if os(iOS)
     KeyHold.stop()
     #endif
+    let pane = Panes.acting
     DispatchQueue.main.async {
-        let down = UI.pressed
-        UI.pressed = []
-        for name in down { uiKey(name, false) }
+        let down = pane.pressed
+        pane.pressed = []
+        pane.within { for name in down { uiKey(name, false) } }
     }
 }
 
@@ -2740,7 +2748,7 @@ final class OutlinedLabel: UILabel, Looked {
     var edgeWidth: CGFloat = 0
     var edgeColor: UIColor = .clear
     /// What its letters are painted with in place of their colour (uiSetTextGradient).
-    var inkWash: Wash? = nil
+    var inkWash: Wash? = nil { didSet { if !movable.isEmpty { restyle() } } }
     /// Extra space after each letter (`uiSetLetterSpacing`), each wrapped line this far below the last (0: the face's
     /// own), where its lines sit ("start", "center", "end") and which way its words run ("" the app's, "auto", "ltr",
     /// "rtl"), and whether it wraps at its width. Where any is not as it starts the words are attributed text, which a
@@ -2766,12 +2774,24 @@ final class OutlinedLabel: UILabel, Looked {
     var lit: NSRange? = nil { didSet { if lit != oldValue { setNeedsDisplay() } } }
     var follow: V = .vNull
     private(set) var linked = false
-    var hazed: CGFloat = 0 { didSet { if hazed != oldValue { setNeedsDisplay() } } }
+    var hazed: CGFloat = 0 {
+        didSet {
+            if hazed == oldValue { return }
+            setNeedsDisplay()
+            if !movable.isEmpty && (hazed > 0) != (oldValue > 0) { restyle() }
+        }
+    }
     var haze: CALayer? = nil
 
     /// Its words in runs, each in a look of its own, where they are (uiSetRuns), and the pictures in them that have come.
     private(set) var runs: [WordRun] = []
     private var pictures: [String: UIImage] = [:]
+    /// Of those, the ones that move, by their addresses; whether they are to now, and ever were; and the views that play
+    /// them over their places (WordPicturesRuntime.swift).
+    private(set) var movable: Set<String> = []
+    var plays = false
+    var played = false
+    var movers: [PictureView] = []
     func give(_ made: [WordRun]) {
         runs = made
         linked = made.contains { !$0.href.isEmpty }
@@ -2784,6 +2804,7 @@ final class OutlinedLabel: UILabel, Looked {
             Pictures.want(run.picture, Double(side)) { [weak self] p in
                 guard let self = self, let image = p?.image else { return }
                 self.pictures[run.picture] = squared(image, side)
+                if p?.frames != nil { self.movable.insert(run.picture) }
                 self.restyle()
             }
         }
@@ -2802,7 +2823,7 @@ final class OutlinedLabel: UILabel, Looked {
         var look: [NSAttributedString.Key: Any] = [.font: face, .foregroundColor: ink, .paragraphStyle: paragraph()]
         if kern != 0 { look[.kern] = kern }
         if runs.isEmpty { return NSAttributedString(string: words ?? "", attributes: look) }
-        return styledWords(runs, look, face) { pictures[$0] }
+        return styledWords(runs, look, face) { apart($0) ? nil : pictures[$0] }
     }
 
     private static let firstFace = UIFont.systemFont(ofSize: 32, weight: .semibold)
@@ -2916,6 +2937,7 @@ final class OutlinedLabel: UILabel, Looked {
         super.layoutSubviews()
         sharpen()
         look?.apply()
+        placeMovers()
         if lit != nil, let l = letters, l.size != bounds.size { wordsTouched() }
     }
 
@@ -3071,10 +3093,11 @@ func uiEditText(_ title: V, _ value: V, _ secure: V, _ autofill: V, _ done: V) -
     }
     // `done` held for the collector while the dialog is up, and the dialog known to the drive (uiDriveRun) till then
     let held = RtHeld.hold(done)
+    let pane = Panes.acting
     let submit: (Bool) -> Void = { taken in
         RtHeld.release(held)
         UI.editing = nil
-        if taken { RtGuard("a text dialog", done, [.vStr(alert.textFields?.first?.text ?? "")]) }
+        if taken { pane.within { RtGuard("a text dialog", done, [.vStr(alert.textFields?.first?.text ?? "")]) } }
     }
     alert.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in submit(false) })
     let ok = UIAlertAction(title: "Done", style: .default) { _ in submit(true) }
@@ -3258,8 +3281,11 @@ func webFileType(_ path: String) -> String {
 final class WebPage: WKWebView, WKNavigationDelegate, WKUIDelegate {
     /// The one made ready by WebView.prewarm, for the next page to take.
     static var spare: WebPage? = nil
-    /// The page the app gave the keyboard (uiWebFocus), while it has it.
-    static weak var keyed: WebPage? = nil
+    /// The page of the window acting that the app gave the keyboard (uiWebFocus), while it has it.
+    static var keyed: WebPage? {
+        get { Panes.acting.page }
+        set { Panes.acting.page = newValue }
+    }
     /// Every page alive, whose handlers are roots of the collector (uiHooks) while it is.
     static let live = NSHashTable<WebPage>.weakObjects()
     /// The colour scheme ("light" or "dark") a sandboxed page's framing document is in: the theme's (uiWebScheme), as
@@ -3349,7 +3375,7 @@ final class WebPage: WKWebView, WKNavigationDelegate, WKUIDelegate {
         if said == "about:blank" && source != said { return }
         let ours = at.scheme == "data" || (at.isFileURL && asked != nil && at.path == asked!.path) ||
             at.scheme == WebFramed.scheme
-        RtGuard("a web page's address", addressed, [.vStr(ours ? source : said)])
+        RtGuardIn(self, "a web page's address", addressed, [.vStr(ours ? source : said)])
     }
 
     /// Whether the app takes the navigation to `to` (WebView.stopAt): true too where it could not answer, so nothing is
@@ -3357,7 +3383,7 @@ final class WebPage: WKWebView, WKNavigationDelegate, WKUIDelegate {
     func takes(_ to: URL) -> Bool {
         asking += 1
         defer { asking -= 1 }
-        if case .vBool(let taken) = RtGuard("a web page's stopAt", stopAt, [.vStr(to.absoluteString)]) { return taken }
+        if case .vBool(let taken) = RtGuardIn(self, "a web page's stopAt", stopAt, [.vStr(to.absoluteString)]) { return taken }
         return true
     }
 
@@ -3453,7 +3479,7 @@ final class WebPage: WKWebView, WKNavigationDelegate, WKUIDelegate {
     func ended() {
         if !awaiting { return }
         awaiting = false
-        if rtIsFn(loadedTo) { RtGuard("a web page", loadedTo, []) }
+        if rtIsFn(loadedTo) { RtGuardIn(self, "a web page", loadedTo, []) }
     }
 
     /// Show `url`: a path the app's bundle holds is that file; a site-absolute one it does not, the app's server's
@@ -3595,12 +3621,12 @@ final class WebPage: WKWebView, WKNavigationDelegate, WKUIDelegate {
             if let data = message.data(using: .utf8),
                let reply = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] {
                 if reply["session"] as? String == session, let id = reply["id"] as? Int {
-                    RtGuard("a web page", replied, [.vInt(id), .vStr(reply["reply"].map(webText) ?? "")])
+                    RtGuardIn(self, "a web page", replied, [.vInt(id), .vStr(reply["reply"].map(webText) ?? "")])
                 }
                 return
             }
         }
-        RtGuard("a web page", heard, [.vStr(message)])
+        RtGuardIn(self, "a web page", heard, [.vStr(message)])
     }
 
     /// Heard no more, its page stopped and left on about:blank, and taken off the screen: the app is done with it.
@@ -3608,7 +3634,7 @@ final class WebPage: WKWebView, WKNavigationDelegate, WKUIDelegate {
     /// focused in its framing document. WebKit puts the keyboard on the screen up only for a field touched in the page.
     func takeKeys() {
         if released || window == nil || !becomeFirstResponder() { return }
-        WebPage.keyed = self
+        Panes.of(self).page = self
         if sandboxed {
             evaluateJavaScript("(function () { var f = document.querySelector('iframe'); if (f) f.focus(); })()",
                                completionHandler: nil)
@@ -3624,10 +3650,13 @@ final class WebPage: WKWebView, WKNavigationDelegate, WKUIDelegate {
         if FieldBox.editingNow == nil, !richHasKeys() { _ = UI.root?.window?.rootViewController?.becomeFirstResponder() }
     }
 
+    /// Whether it is in the window acting and has the keys there.
+    var keyedHere: Bool { answersKeys && Panes.of(self) === Panes.acting }
+
     /// A touch on `view`, the app's to hear: outside the page that has the keys, given them or touched, it takes them
     /// back, as a browser's page does from its frame.
     static func touched(_ view: UIView?) {
-        guard let page = keyed ?? live.allObjects.first(where: { $0.answersKeys }), view?.isDescendant(of: page) != true
+        guard let page = keyed ?? live.allObjects.first(where: { $0.keyedHere }), view?.isDescendant(of: page) != true
         else { return }
         keyed = page
         keysBack()
@@ -3635,7 +3664,7 @@ final class WebPage: WKWebView, WKNavigationDelegate, WKUIDelegate {
 
     func release() {
         if released { return }
-        if WebPage.keyed === self { WebPage.keysBack() }
+        Panes.of(self).within { if WebPage.keyed === self { WebPage.keysBack() } }
         released = true
         loadedTo = .vNull
         heard = .vNull
@@ -3840,14 +3869,16 @@ func uiWebFresh(_ node: V, _ on: V) -> V { (view(node) as? WebPage)?.fresh(rtB(o
 /// The page given the keyboard (`on`), or the app again where it was given (WebView.focusPage).
 func uiWebFocus(_ node: V, _ on: V) -> V {
     if let page = webPage(node) {
-        if rtB(on) { page.takeKeys() } else if WebPage.keyed === page { WebPage.keysBack() }
+        Panes.of(page).within {
+            if rtB(on) { page.takeKeys() } else if WebPage.keyed === page { WebPage.keysBack() }
+        }
     }
     return .vNull
 }
 
 /// Whether a page has the keys, given them by the app or touched, or an embed's guest.
 func webHasKeys() -> Bool {
-    WebPage.keyed != nil || WebPage.live.allObjects.contains { $0.answersKeys } || !GuestKeys.name().isEmpty
+    WebPage.keyed != nil || WebPage.live.allObjects.contains { $0.keyedHere } || !GuestKeys.name().isEmpty
 }
 
 /// The colour scheme sandboxed pages' framing documents are in ("dark", else "light"), put on each shown now.
@@ -3983,8 +4014,8 @@ final class FieldBox: UIView, Looked, UITextFieldDelegate, UITextViewDelegate {
     var look: Look? = nil
     /// Every field, held weakly: the collector's roots (uiFieldRoots), the app's direction (uiSetDirection).
     static let live = NSHashTable<FieldBox>.weakObjects()
-    /// The field the keyboard is in, if it is one of these.
-    static weak var editingNow: FieldBox? = nil
+    /// The field the keyboard of the window acting is in, if it is one of these.
+    static var editingNow: FieldBox? { Panes.acting.field }
 
     let line: FieldLine?
     let lines: FieldLines?
@@ -4162,7 +4193,7 @@ final class FieldBox: UIView, Looked, UITextFieldDelegate, UITextViewDelegate {
         Composing.heard(markedLength())
         if direction == "auto" { restyle() }
         hintLabel.isHidden = placeholder.isEmpty || !words.isEmpty
-        if rtIsFn(valued) { RtGuard("a field's words", valued, [.vStr(words)]) }
+        if rtIsFn(valued) { RtGuardIn(self, "a field's words", valued, [.vStr(words)]) }
         measure()
     }
 
@@ -4177,7 +4208,7 @@ final class FieldBox: UIView, Looked, UITextFieldDelegate, UITextViewDelegate {
         if from == toldFrom && to == toldTo { return }
         toldFrom = from
         toldTo = to
-        RtGuard("a field's selection", chose, [.vInt(from), .vInt(to)])
+        RtGuardIn(self, "a field's selection", chose, [.vInt(from), .vInt(to)])
     }
 
     func textFieldDidBeginEditing(_ f: UITextField) { began() }
@@ -4192,9 +4223,9 @@ final class FieldBox: UIView, Looked, UITextFieldDelegate, UITextViewDelegate {
     func began() {
         editing = true
         editor.isUserInteractionEnabled = true
-        FieldBox.editingNow = self
+        Panes.of(self).field = self
         if selectsAll { DispatchQueue.main.async { [weak self] in self?.select(0, Int.max) } }
-        if rtIsFn(focusHeard) { RtGuard("a field's focus", focusHeard, []) }
+        if rtIsFn(focusHeard) { RtGuardIn(self, "a field's focus", focusHeard, []) }
     }
 
     /// The keyboard gone: its touches the app's again, the app told, and a hardware keyboard's presses the root's
@@ -4202,13 +4233,12 @@ final class FieldBox: UIView, Looked, UITextFieldDelegate, UITextViewDelegate {
     func ended() {
         editing = false
         editor.isUserInteractionEnabled = false
-        if FieldBox.editingNow === self { FieldBox.editingNow = nil }
-        if rtIsFn(done) { RtGuard("a field's keyboard", done, []) }
+        // (one taken off the screen with the keyboard in it is in no window by now)
+        let pane = Panes.all.first { $0.field === self } ?? Panes.of(self)
+        if pane.field === self { pane.field = nil }
+        if rtIsFn(done) { pane.within { RtGuard("a field's keyboard", done, []) } }
         DispatchQueue.main.async {
-            if FieldBox.editingNow == nil, !webHasKeys(), !richHasKeys(),
-               let c = UI.root?.window?.rootViewController, !c.isFirstResponder {
-                _ = c.becomeFirstResponder()
-            }
+            pane.within { if FieldBox.editingNow == nil, !webHasKeys(), !richHasKeys() { pane.takeKeys() } }
         }
     }
 
@@ -4220,7 +4250,9 @@ final class FieldBox: UIView, Looked, UITextFieldDelegate, UITextViewDelegate {
     /// field still has it and the app's key hook left Enter to it. A return key saying Send (`action` "send") leaves
     /// the field typed in, its keyboard up, and is heard as the action alone. Never a line break. An input method
     /// composing words takes Return itself to finish them, and this is not asked.
-    func textFieldShouldReturn(_ f: UITextField) -> Bool {
+    func textFieldShouldReturn(_ f: UITextField) -> Bool { Panes.of(self).within { returned(f) } }
+
+    private func returned(_ f: UITextField) -> Bool {
         // the keyboard on the screen, not a keyboard of keys (an iPad's, whose Return keeps the field typed in)
         var soft = true
         if #available(iOS 14.0, tvOS 14.0, *) { soft = GCKeyboard.coalesced == nil }
@@ -4311,7 +4343,7 @@ final class FieldBox: UIView, Looked, UITextFieldDelegate, UITextViewDelegate {
     /// Whether a paste's pictures go to the app now: it takes them (`InputView.pastedFiles`) and the pasteboard has some.
     func takesPictures() -> Bool {
         guard !readOnly, rtIsFn(wantsPictures), rtIsFn(pictures) else { return false }
-        return rtB(RtGuard("a paste", wantsPictures, [])) && UIPasteboard.general.hasImages
+        return rtB(RtGuardIn(self, "a paste", wantsPictures, [])) && UIPasteboard.general.hasImages
     }
 
     /// A paste (the edit menu's Paste, a keyboard's Cmd+V), before it lands: its pictures handed to the app where it
@@ -4324,13 +4356,13 @@ final class FieldBox: UIView, Looked, UITextFieldDelegate, UITextViewDelegate {
         if takesPictures() {
             for picture in board.images ?? [] {
                 guard let png = picture.pngData() else { continue }
-                RtGuard("a paste", pictures, [.vStr("image/png"), rtArr(png.map { V.vInt(Int(Int8(bitPattern: $0))) })])
+                RtGuardIn(self, "a paste", pictures, [.vStr("image/png"), rtArr(png.map { V.vInt(Int(Int8(bitPattern: $0))) })])
                 gave = true
             }
         }
         let said = board.hasStrings ? (board.string ?? "") : ""
         if said.isEmpty { return gave }
-        let answer = rtIsFn(pasting) ? rtS(RtGuard("a paste", pasting, [.vStr(said)])) : "I"
+        let answer = rtIsFn(pasting) ? rtS(RtGuardIn(self, "a paste", pasting, [.vStr(said)])) : "I"
         if answer.hasPrefix("N") { return true }
         if answer.hasPrefix("T") {
             insert(String(answer.dropFirst()))
@@ -4435,7 +4467,7 @@ final class FieldBox: UIView, Looked, UITextFieldDelegate, UITextViewDelegate {
             .rounded(.up))
         if tall == wordsTall { return }
         wordsTall = tall
-        RtGuard("a field's height", measured, [.vDbl(tall)])
+        RtGuardIn(self, "a field's height", measured, [.vDbl(tall)])
     }
 
     /// A box of lines' caret: the top of its line in the box as it shows, its words scrolled to it first where `show`;
@@ -4460,13 +4492,12 @@ final class FieldBox: UIView, Looked, UITextFieldDelegate, UITextViewDelegate {
     }
 }
 
-/// The keyboard on the screen: how much of the root it covers from the root's foot, in its points, read as it comes,
+/// The keyboard on the screen: how much of each window's root it covers from the root's foot, in its points, read as it comes,
 /// goes and changes height, and the app told (uiResized: `Platform.screenHeight` less it, so the app is laid out above
 /// it and a scroll brings the field typed in back into sight). A keyboard that floats (an iPad's undocked or split one)
 /// does not reach the window's foot, and covers nothing the app moves for. Watched from the first field made.
 enum FieldKeyboard {
     static var watching = false
-    static var covered: CGFloat = 0
 
     static func watch() {
         if watching { return }
@@ -4481,8 +4512,12 @@ enum FieldKeyboard {
     }
 
     static func moved(_ note: Notification, _ hiding: Bool) {
+        for pane in Panes.all { moved(pane, note, hiding) }
+    }
+
+    private static func moved(_ pane: Pane, _ note: Notification, _ hiding: Bool) {
         var now: CGFloat = 0
-        if !hiding, UI.viewport == nil, let root = UI.root, let window = root.window,
+        if !hiding, UI.viewport == nil, let root = pane.root, let window = root.window,
            let end = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue {
             let keys = window.convert(end, from: window.screen.coordinateSpace)
             let frame = root.convert(root.bounds, to: window)
@@ -4490,9 +4525,9 @@ enum FieldKeyboard {
                 now = max(0, frame.maxY - keys.minY)
             }
         }
-        if abs(now - covered) < 0.5 { return }
-        covered = now
-        uiResized()
+        if abs(now - pane.covered) < 0.5 { return }
+        pane.covered = now
+        pane.changed()
     }
 }
 
@@ -4566,7 +4601,7 @@ func uiFieldOnPasteFiles(_ node: V, _ wanted: V, _ f: V) -> V {
     }
     return .vNull
 }
-func uiKeyboardHeight() -> V { .vDbl(Double(FieldKeyboard.covered)) }
+func uiKeyboardHeight() -> V { .vDbl(Double(Panes.acting.covered)) }
 
 // what the label functions do for a field (uiGetText, uiSetText, the face, the colour, the side its lines sit on)
 
@@ -4691,7 +4726,8 @@ var uiLifecycleObservers: [NSObjectProtocol] = []
 
 /// `away()` when the application resigns active (another app opened over it, the TV's home screen or app switcher,
 /// the device going to sleep) or goes into the background, and `resumed()` when it is active again, on the main
-/// queue; the Scala side (Presence) tells each once. Heard from the first call; a later one changes nothing.
+/// queue; the Scala side (Presence) tells each once. Heard from the first call; a later one changes nothing. Where the
+/// app's windows are scenes each has its own comings and goings, and this is not asked for (WindowScene).
 func uiOnLifecycle(_ resumed: V, _ away: V) -> V {
     if !uiLifecycleObservers.isEmpty { return .vNull }
     _ = RtHeld.hold(resumed)   // held for the collector for good, as the observers are
@@ -4799,16 +4835,17 @@ func uiSafeInset(_ edge: V) -> V {
     return .vDbl(Double(at[max(0, min(3, Int(dbl(edge))))]))
 }
 
-/// `f()` each time the root changes size: a rotation, a split view or Slide Over on an iPad, a window resized.
+/// `f()` each time the root of the window acting changes size: a rotation, a split view or Slide Over on an iPad, a window
+/// resized.
 func uiOnResize(_ f: V) -> V {
-    UI.resized.append(f)
+    Panes.acting.resized.append(f)
     return .vNull
 }
 
-/// The root resized (RootViewController.viewDidLayoutSubviews): each listener told.
+/// The root of the window acting resized (RootViewController.viewDidLayoutSubviews): each listener told.
 func uiResized() {
-    lookIf(UI.root)?.changed()
-    for f in UI.resized { RtGuard("a resize", f, []) }
+    if let root = UI.root { lookIf(root)?.changed() }
+    for f in Panes.acting.resized { RtGuard("a resize", f, []) }
 }
 
 /// Whether a keyboard is attached (a hardware one, an iPad's Magic Keyboard), or a mouse or a trackpad.
@@ -5129,7 +5166,7 @@ func pointerHit(_ v: UIView, _ p: CGPoint, _ wanted: (PointerHandlers) -> Bool) 
 /// The event of `kind` to `v`, if it hears it, at `p` (the root's points) in the app's units.
 func pointerFire(_ kind: String, _ v: UIView?, _ p: CGPoint) {
     guard let v = v, let f = pointerHandlers(v, false)?.kinds[kind] else { return }
-    RtGuard("pointer " + kind, f, [.vDbl(Double(p.x) / UI.scale), .vDbl(Double(p.y) / UI.scale)])
+    RtGuardIn(v, "pointer " + kind, f, [.vDbl(Double(p.x) / UI.scale), .vDbl(Double(p.y) / UI.scale)])
 }
 
 /// Whether the menu asked for was the app's to show, said after each asking (Pointer.menuAnswered).
@@ -5144,10 +5181,10 @@ func pointerHolder(_ v: UIView) -> UIView? {
     guard let own = pointerHandlers(v, false) else { return nil }
     if own.kinds["menu"] != nil { return v }
     if own.keepsDrag || (own.kinds["click"] == nil && own.along == 0) { return nil }
-    var at = v === UI.root ? nil : v.superview
+    var at = Panes.rooted(v) != nil ? nil : v.superview
     while let a = at {
         if pointerHandlers(a, false)?.kinds["menu"] != nil { return a }
-        at = a === UI.root ? nil : a.superview
+        at = Panes.rooted(a) != nil ? nil : a.superview
     }
     return nil
 }
@@ -5182,8 +5219,12 @@ func pointerReached(_ p: CGPoint) -> UIView? {
     return found
 }
 
-/// One pointer at a time: the touch (or the trackpad's press) being followed, and what it went down on.
+/// One pointer at a time: the touch (or the trackpad's press) being followed, and what it went down on. In the whole app,
+/// not in each of its windows, as the program follows one (a drag, a list's pull): a finger put down in a window while one
+/// in another is followed is not heard, as a second in the same window is not.
 enum Touch {
+    /// The window the touch is followed in, none with no finger down.
+    static weak var pane: Pane? = nil
     /// What waits for the finger to be lifted and all it did to be told.
     private static var waiting: [() -> Void] = []
     /// `f` now, or once the finger that is down is lifted and its tap has been told.
@@ -5284,9 +5325,10 @@ func uiTouch(_ phase: String, _ p: CGPoint, _ finger: Bool) {
             if UI.button == 2 {
                 ask(p)
             } else {
+                let pane = Panes.acting
                 let held = DispatchWorkItem {
                     Touch.held = nil
-                    ask(Touch.downAt)
+                    pane.within { ask(Touch.downAt) }
                 }
                 Touch.held = held
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: held)
@@ -5352,7 +5394,7 @@ func uiTouch(_ phase: String, _ p: CGPoint, _ finger: Bool) {
 /// where `v` does not; nil where nothing does, and it is `v`'s after all.
 private func pressOwner(_ v: UIView) -> UIView? {
     var at: UIView? = v
-    while let a = at, a !== UI.root {
+    while let a = at, Panes.rooted(a) == nil {
         if let h = pointerHandlers(a, false), h.owns { return a }
         at = a.superview
     }
@@ -5453,6 +5495,14 @@ func uiDriveServe(_ client: Int32) {
 /// to do).
 
 func uiDriveRun(_ line: String, _ answer: @escaping (String) -> Void) {
+    // `window <n>`: the lines after it are of that window of the app's (1 the first), as if the person went to it
+    if line.hasPrefix("window ") {
+        let n = Int(line.dropFirst(7).trimmingCharacters(in: .whitespaces)) ?? 0
+        guard let pane = Panes.all.first(where: { $0.id == n }) else { answer("error no window " + String(n)); return }
+        Panes.front(pane)
+        answer("ok")
+        return
+    }
     guard rtIsFn(UI.drive) else { answer("error the app has not started"); return }
     let said = rtS(RtGuard("the drive", UI.drive, [.vStr(line)]))
     let parts = said.components(separatedBy: "\t")
@@ -5518,9 +5568,11 @@ func uiDriveRun(_ line: String, _ answer: @escaping (String) -> Void) {
 /// real one is.
 func uiDrivePress(_ from: CGPoint, _ to: CGPoint, _ seconds: Double, _ done: @escaping () -> Void) {
     UI.button = 0
+    let pane = Panes.acting
     uiTouch("down", from, true)
     let steps = max(1, Int(seconds * 60.0))
-    func step(_ i: Int) {
+    func step(_ i: Int) { pane.within { stepped(i) } }
+    func stepped(_ i: Int) {
         let t = CGFloat(i) / CGFloat(steps)
         let p = CGPoint(x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t)
         if from != to { uiTouch("move", p, true) }
@@ -5857,6 +5909,8 @@ final class FilePick: NSObject, PHPickerViewControllerDelegate, UIDocumentPicker
                       UIAdaptivePresentationControllerDelegate {
     /// The pick whose picker is up, which UIKit holds only weakly.
     static var up: FilePick? = nil
+    /// The window it is over, which its files are told in; closed, they are none.
+    private let pane = Panes.acting
 
     let file: V
     let done: V
@@ -5873,6 +5927,7 @@ final class FilePick: NSObject, PHPickerViewControllerDelegate, UIDocumentPicker
         heldFile = RtHeld.hold(file)
         heldDone = RtHeld.hold(done)
         super.init()
+        pane.ends[ObjectIdentifier(self)] = { [weak self] in self?.gather(0) { _, _ in } }
     }
 
     /// The system's types for the web's `accept` words; one it does not know is passed over.
@@ -5914,6 +5969,7 @@ final class FilePick: NSObject, PHPickerViewControllerDelegate, UIDocumentPicker
     private func gather(_ count: Int, _ load: @escaping (Int, @escaping (PickedCopy?) -> Void) -> Void) {
         if answered { return }
         answered = true
+        pane.ends.removeValue(forKey: ObjectIdentifier(self))
         if FilePick.up === self { FilePick.up = nil }
         var copies = [PickedCopy?](repeating: nil, count: count)
         let group = DispatchGroup()
@@ -5929,11 +5985,13 @@ final class FilePick: NSObject, PHPickerViewControllerDelegate, UIDocumentPicker
         group.notify(queue: .main) {
             RtHeld.release(self.heldFile)
             RtHeld.release(self.heldDone)
-            for c in copies.compactMap({ $0 }) {
-                RtGuard("a picked file", self.file, [.vStr(c.name), .vStr(c.mime), .vDbl(Double(c.size)),
-                                                     .vStr(c.url.absoluteString)])
+            self.pane.within {
+                for c in copies.compactMap({ $0 }) {
+                    RtGuard("a picked file", self.file, [.vStr(c.name), .vStr(c.mime), .vDbl(Double(c.size)),
+                                                         .vStr(c.url.absoluteString)])
+                }
+                RtGuard("a pick", self.done, [])
             }
-            RtGuard("a pick", self.done, [])
         }
     }
 

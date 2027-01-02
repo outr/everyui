@@ -116,11 +116,10 @@ class LogPanel(val view: LogView = new LogView()) extends Container {
   searchField.exitFocus(Key.ArrowDown, view.list)
 
   // the filter's words a moment after typing stops
-  private var typed = 0
-  filterField.value.attach { v =>
-    typed += 1
-    val turn = typed
-    Platform.after(LogPanel.settleSeconds, () => if (turn == typed) applyFilter())
+  private var settling: () => Unit = () => ()
+  filterField.value.attach { _ =>
+    settling()
+    settling = everyui.task.Delayed(LogPanel.settleSeconds, () => applyFilter())
   }
   filterRegex.attach(_ => applyFilter())
   filterField.exitFocus(Key.ArrowDown, view.list)

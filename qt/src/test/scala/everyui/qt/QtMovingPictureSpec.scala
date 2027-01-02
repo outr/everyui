@@ -2,6 +2,7 @@ package everyui.qt
 
 import everyui.file.Files
 import everyui.render.{Nodes, RenderNode}
+import everyui.text.TextRun
 import org.scalatest.BeforeAndAfterAll
 import org.scalatest.matchers.should.Matchers
 import org.scalatest.wordspec.AnyWordSpec
@@ -85,8 +86,10 @@ class QtMovingPictureSpec extends AnyWordSpec with Matchers with BeforeAndAfterA
     ("(?m)^" + n.sg + " frame (\\d+) turn (\\d+) for (\\S+) ms at (\\d+)x(\\d+) (\\w+)$").r
       .findFirstMatchIn(Abi.eui_image_moving())
       .map(m => Film(m.group(1).toInt, m.group(2).toInt, m.group(3).toDouble, m.group(4).toInt, m.group(5).toInt, m.group(6)))
-  private def reaches(what: String)(ok: => Boolean): Unit =
-    withClue(what + ": " + Abi.eui_image_moving()) { Progress.pumped(30.0, 5.0)(ok) shouldBe true }
+  private def reaches(what: String)(ok: => Boolean): Unit = {
+    val came = Progress.pumped(30.0, 5.0)(ok)
+    withClue(what + ": " + Abi.eui_image_moving()) { came shouldBe true }
+  }
   private def frames(count: Int): Unit = {
     val from = drew
     reaches(count.toString + " frames") { drew >= from + count }
@@ -347,6 +350,77 @@ class QtMovingPictureSpec extends AnyWordSpec with Matchers with BeforeAndAfterA
         still(n)
         Abi.eui_window(0L, 0, 0, 1)
         frames(2)
+      } finally n.dispose()
+    }
+  }
+
+  "Moving pictures among words" should {
+    // words with `pictures` among them, at 20, 20, drawn `size` tall
+    def words(pictures: List[String], size: Double = 32.0): RenderNode = {
+      val n = Nodes.richText()
+      n.setFontSize(size)
+      n.setColor("#ffffff")
+      n.setX(20)
+      n.setY(20)
+      n.setRuns(pictures.map(p => TextRun(":p:", image = p)) :+ TextRun(" and so on"), _ => ())
+      page.append(n)
+      n
+    }
+    def states: List[String] =
+      "(?m) (playing|resting|ended)$".r.findAllMatchIn(Abi.eui_image_moving()).map(_.group(1)).toList
+    def laid: Int = "laid (\\d+)".r.findFirstMatchIn(Abi.eui_text_report()).get.group(1).toInt
+    // the middle of the first picture of `n`, in the window
+    def middle(n: RenderNode): (Double, Double) = {
+      val b = n.wordBoxes(0, 1).head
+      (20 + b.x + b.width / 2, 20 + b.y + b.height / 2)
+    }
+
+    "play where the words have them, the words not laid out again for a frame" in {
+      // (small enough that all ten are on the page: one out of sight does not play)
+      val n = words(List.fill(10)(address(gif(20, Seq(0, 1, 2)))), 20.0)
+      try {
+        n.setRunsPlaying(true)
+        reaches("ten play") { states == List.fill(10)("playing") }
+        frames(20)
+        val was = laid
+        frames(60)
+        laid shouldBe was
+        n.setRunsPlaying(false)
+        reaches("at rest") { states == List.fill(10)("resting") }
+        still(n)
+      } finally n.dispose()
+      states shouldBe Nil
+    }
+
+    "be their first frame, and nothing kept to play them, where the words are never told to" in {
+      val n = words(List(address(gif(20, Seq(0, 1, 2)))))
+      try {
+        val (x, y) = middle(n)
+        shows(x, y, colours(0))
+        still(n)
+        states shouldBe Nil
+      } finally n.dispose()
+    }
+
+    "go on as the words are given again, and go with the words that had them" in {
+      val moving = address(gif(20, Seq(0, 1, 2)))
+      val n = words(List(moving))
+      try {
+        n.setRunsPlaying(true)
+        frames(4)
+        def one: String = Abi.eui_image_moving().linesIterator.drop(1).next().takeWhile(_ != ' ')
+        val was = one
+        n.setRuns(List(TextRun("Before "), TextRun(":p:", image = moving), TextRun(" after")), _ => ())
+        frames(4)
+        one shouldBe was
+        // (where it is now)
+        val b = n.wordBoxes(7, 8).head
+        n.setRunsPlaying(false)
+        reaches("at rest") { states == List("resting") }
+        val at = " frame (\\d+) ".r.findFirstMatchIn(Abi.eui_image_moving()).get.group(1).toInt
+        shows(20 + b.x + b.width / 2, 20 + b.y + b.height / 2, colours(at))
+        n.setRuns(List(TextRun("None")), _ => ())
+        reaches("none") { states == Nil }
       } finally n.dispose()
     }
   }

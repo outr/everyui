@@ -2,9 +2,10 @@ package everyui.component
 
 import everyui.component.feature.FontFeature
 import everyui.component.types.{Prop, Semantics, TextDirection, WhiteSpace}
-import everyui.render.Nodes
+import everyui.render.{Nodes, Platform}
 import everyui.text.{TextLink, TextRun}
 import everyui.theme.Theme
+import reactify.Var
 
 /** A paragraph of styled runs, wrapped to its width: bold, italic, code, links (see [[TextRun]]). A link to a path in
   * this app is followed in place, any other opens in a new tab. The paragraph's own font and colour are the runs'
@@ -99,6 +100,31 @@ class RichText(node: everyui.render.RenderNode = Nodes.richText()) extends Compo
     val shown = TextRun.merged(r.map(Link.titled))
     drawnRuns = shown
     node.setRuns(shown, href => follow(href))
+    if (!watchesPictures && shown.exists(run => run.image.nonEmpty && ImageView.mayMove(run.image))) watchPictures()
+  }
+
+  // whether what says if the pictures among its words move is followed (from the first that may: `ImageView.mayMove`),
+  // and what the node was told last: they move while it is on the screen and people have not asked for less motion. A
+  // browser plays them itself, and rests those out of sight
+  private var watchesPictures = false
+  private var picturesAllowed: Var[Boolean] = null
+  private var toldPictures = false
+  private def watchPictures(): Unit = {
+    watchesPictures = true
+    // (no value being worked out as the runs are set is to follow these)
+    if (!everyui.PlatformKinds.browser(Platform.kind)) reactify.Val.untracked {
+      picturesAllowed = own(Var(!everyui.motion.ReduceMotion()))
+      picturesAllowed.attach(_ => tellPictures())
+      isActive.attach(_ => tellPictures())
+      tellPictures()
+    }
+  }
+  private def tellPictures(): Unit = if (!takenApart) {
+    val on = reactify.Val.untracked(picturesAllowed.get && isActive.get)
+    if (on != toldPictures) {
+      toldPictures = on
+      node.setRunsPlaying(on)
+    }
   }
   /** `shown`, a scramble of `runs` letter for letter, drawn in their place, the real words kept as their name for
     * whatever reads the screen. */

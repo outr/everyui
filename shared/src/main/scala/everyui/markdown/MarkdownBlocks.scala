@@ -105,6 +105,7 @@ private[markdown] object MarkdownBlocks {
     case p: ParagraphView => p.natural()
     case l: ListView => l.natural()
     case q: QuoteView => q.natural()
+    case g: MarkdownGap => if (g.fills) None else nothing
     case c: Container if c.children().isEmpty && c.size.height() <= 0.0 => Some(0.0)
     case _ => None
   }
@@ -125,6 +126,7 @@ private[markdown] object MarkdownBlocks {
     case p: ParagraphView => p.natural.get
     case l: ListView => l.natural.get
     case q: QuoteView => q.natural.get
+    case g: MarkdownGap => if (g.fills) None else nothing
     case c: Container if c.children.get.isEmpty && c.size.height.get <= 0.0 => nothing
     case _ => None
   }

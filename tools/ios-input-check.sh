@@ -412,6 +412,37 @@ picked() {
 picked "a picker's row with a tip is chosen by a tap" "picker chose NaboTV" tap 90 290
 picked "a finger held on it has the list's menu" "picker menu NaboTV" hold 90 290 900
 xcrun simctl terminate "$UDID" $BUNDLE > /dev/null 2>&1
+
+# what a demo says of itself, with "ok" or what was wrong: `said <what> <demo> <the line wanted> <seconds>`
+said() {
+  local what=$1 demo=$2 want=$3 seconds=$4; shift 4
+  log="$LOGS/$demo-$(echo "$what" | tr -c 'a-zA-Z0-9\n' -).log"
+  launch "$log" --demo=$demo "$@"
+  if heard "$log" "$want" "$seconds" && ! grep -aq '\[error\]' "$log"; then ok "$what"
+  else bad "$what" "$(grep -a "FAILED\|WRONG\|\[error\]" "$log" | head -n 2 | tr '\n' ' ')never \"$want\": $(tail -n 1 "$log")"; fi
+  xcrun simctl terminate "$UDID" $BUNDLE > /dev/null 2>&1
+}
+# a very long message made over frames, and a thousand before it scrolled through (demo=longchat); pictures that move among
+# words (demo=movingwords); and one window on an iPhone, whatever the build says
+said "a long message and a thousand before it" longchat "[ui] longchat ok" 120
+said "pictures that move among words" movingwords "[ui] movingwords ok" 30
+said "an iPhone has one window" windows "[ui] windows ok: one window here" 30 --auto=1
 xcrun simctl shutdown "$UDID" > /dev/null 2>&1
+
+# the same build on an iPad, where its Info.plist (AppleApp.windows) lets it have several windows (demo=windows)
+IPAD_NAME=everyui-ipad
+UDID=$(xcrun simctl list devices available | grep "$IPAD_NAME (" | head -n 1 | grep -oE '[0-9A-F-]{36}')
+[ -n "$UDID" ] || UDID=$(xcrun simctl create "$IPAD_NAME" \
+  "$(xcrun simctl list devicetypes | grep -oE 'com.apple.CoreSimulator.SimDeviceType.iPad-Pro-11[^)]*' | tail -n 1)")
+if [ -z "$UDID" ]; then bad "windows on an iPad" "no iPad simulator here"
+else
+  xcrun simctl boot "$UDID" > /dev/null 2>&1
+  xcrun simctl bootstatus "$UDID" -b > /dev/null 2>&1
+  xcrun simctl uninstall "$UDID" $BUNDLE > /dev/null 2>&1
+  xcrun simctl install "$UDID" EveryUI.app
+  said "windows on an iPad" windows "[ui] windows ok" 60 --auto=1
+  grep -aq "one window here" "$log" && bad "a second window on an iPad" "it was not let have one"
+  xcrun simctl shutdown "$UDID" > /dev/null 2>&1
+fi
 
 finish

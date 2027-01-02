@@ -215,6 +215,10 @@ RX PASS emit.member.other = b.far of 3 by z hint far in b
 RX PASS emit.member.deeper = a/p/6 b/out/8
 RX PASS emit.member.object = 16 13
 RX PASS emit.member.case = a4 true b9 8
+RX PASS emit.loop.if = 3 in 3, 0 in 5, 4 in 4
+RX PASS emit.loop.after = 4 1
+RX PASS emit.loop.match = 3
+RX PASS emit.loop.nested = 001012/4
 RX PASS emit.split.char = 4<a><b><><c>
 RX PASS emit.split.char.dot = 2<a><b>
 RX PASS emit.split.char.lead = 2<><q=1>
@@ -348,4 +352,4 @@ RX PASS emit.modassign.int = 6
 RX PASS emit.modassign.nested = 18
 RX PASS emit.modassign.companion = w,z
 RX PASS emit.modassign.model = boot,r,s,r,s
-RX DONE 350/350
+RX DONE 354/354

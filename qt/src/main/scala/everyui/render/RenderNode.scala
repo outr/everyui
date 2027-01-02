@@ -574,6 +574,10 @@ class RenderNode(val sg: Long, val kind: Int) {
         r.letterSpacing.getOrElse(0.0), r.href, if (r.image.isEmpty) "" else Pictures.inWords(r.image))
     }
   }
+  /** Whether the pictures among its runs' words that have more than one frame (a custom emoji, a GIF) move: off until
+    * told. The layer
+    * plays each in a node of its own over its place, while it is seen, so the words are not painted again for a frame */
+  def setRunsPlaying(on: Boolean): Unit = flag(Ids.ImagePlaying, on)
   private var following: String => Unit = _ => ()
   private var hearsLinks = false
   // the runs handed it last (`setRuns`), as the layer has them, one for one

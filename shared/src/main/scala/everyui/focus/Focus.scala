@@ -370,6 +370,8 @@ object Focus {
     * and what is found are arrays grown as they fill: a list or a vector added to a part at a time is a copy of it per
     * part on a Roku, and a Home of rails is thousands of parts. */
   def candidates(root: Component): Vector[Component] = {
+    // (what is still being made in it, a very long message's last paragraphs, made first: their links are stops too)
+    everyui.component.Gradual.finishIn(root)
     var stack = new Array[Component](64)
     var depth = 0
     var found = new Array[Component](16)

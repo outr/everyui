@@ -883,6 +883,9 @@ class RenderNode(made: View) {
         text.setSpan(what, from, to, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
       val tips = Vector.newBuilder[(Int, Int, String)]
       val placed = Vector.newBuilder[(Int, Int, everyui.text.TextRun)]
+      // (the same picture goes on, one that moves from where it is, as the words are given again: an answer streaming in)
+      var before = pictureSpans
+      var pictures: List[PictureSpan] = Nil
       runs.foreach { run =>
         val from = text.length
         text.append(run.text)
@@ -907,7 +910,13 @@ class RenderNode(made: View) {
           if (run.size > 0.0) span(new android.text.style.AbsoluteSizeSpan(math.round(run.size).toInt), from, to)
           run.letterSpacing.foreach(px => span(new SpacingSpan(px), from, to))
           // a picture in place of the words, drawn again once it is in
-          if (run.image.nonEmpty) span(new PictureSpan(run.image, () => t.invalidate()), from, to)
+          if (run.image.nonEmpty) {
+            val picture = before.find(_.uri == run.image).getOrElse(new PictureSpan(run.image, t))
+            before = before.filterNot(_ eq picture)
+            pictures = picture :: pictures
+            picture.play(runsPlaying)
+            span(picture, from, to)
+          }
           if (run.strike) span(new android.text.style.StrikethroughSpan(), from, to)
           if (run.underline) span(new android.text.style.UnderlineSpan(), from, to)
           // a link followed by a tap on it; its colour and underline are the run's own
@@ -930,6 +939,8 @@ class RenderNode(made: View) {
       // each run's tip (`TextRun.title`) the view's as the pointer is over it: a mouse's or a stylus's hover
       runTips = tips.result()
       runsPlaced = placed.result()
+      before.foreach(_.play(false))
+      pictureSpans = pictures
       if (runTips.nonEmpty) hearHover()
       if (textDirection == "auto") applyAlign()
       // as many lines as the runs are written as, where they are not wrapped (see setText)
@@ -940,6 +951,17 @@ class RenderNode(made: View) {
       }
     case _ => ()
   }
+
+  /** Whether the pictures among its runs' words that have more than one frame (a custom emoji, a GIF) move: off until
+    * told. Android
+    * draws each again where it is by itself (`PictureSpan`): the words are neither drawn nor laid out for a frame */
+  def setRunsPlaying(on: Boolean): Unit = if (Hop.needed(this)) Hop(() => setRunsPlaying(on)) else {
+    runsPlaying = on
+    pictureSpans.foreach(_.play(on))
+  }
+  private var runsPlaying = false
+  // the pictures among its words
+  private var pictureSpans: List[PictureSpan] = Nil
 
   private var gradientAt: Array[Double] = Array.empty
   private var gradientAngle: Double = 0.0

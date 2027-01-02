@@ -104,10 +104,12 @@ private[render] object Pictures {
     ()
   }
 
-  /** The name a run of words has its picture at `uri` by, asked for as the run is set; one held in memory decoded at
-    * once, as the words are not drawn again when it comes. */
+  /** The name a run of words has its picture at `uri` by, asked for as the run is set: one held in memory decoded at
+    * once, one from the network drawn among the words as it comes (the layer sees to it). One the layer has is not
+    * decoded again, as the words of an answer streaming in are given again at each token. */
   def inWords(uri: String): String =
     if (HeldBytes.is(uri)) { if (known(uri)) uri else added(uri, HeldBytes(uri).map(_._2)) }
+    else if (uri.startsWith("data:")) { if (known(uri)) uri else added(uri, everyui.image.DataAddress(uri).map(_._2)) }
     else {
       load(uri)(_ => ())
       Host.file(uri)

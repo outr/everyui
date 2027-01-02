@@ -276,9 +276,9 @@ private func putLast(_ child: UIView, _ holder: UIView, _ over: UIView?) {
 
 func uiAppend(_ parent: V, _ child: V) -> V {
     guard let p = view(parent), let c = view(child) else { return .vNull }
-    if p === UI.root, let ground = EdgeGround.view, EdgeGround.marked.contains(c) {
+    if let pane = Panes.rooted(p), let ground = pane.ground, pane.marked.contains(c) {
         ground.addSubview(c)
-        EdgeGround.paint()
+        EdgeGround.paint(pane)
     } else {
         putLast(c, (p as? NodeView)?.holder ?? p, lookIf(p)?.haze)
     }
@@ -292,10 +292,11 @@ func uiInsert(_ parent: V, _ child: V, _ index: V) -> V {
     guard let p = view(parent), let c = view(child) else { return .vNull }
     var at = max(0, Int(dbl(index)))
     var holder = (p as? NodeView)?.holder ?? p
-    if p === UI.root, let ground = EdgeGround.view {
+    let pane = Panes.rooted(p)
+    if let pane = pane, let ground = pane.ground {
         // (what is behind the screens, before all else the root holds, is in a view of its own: EdgeGround)
         let behind = nodesIn(ground, c).count
-        if EdgeGround.marked.contains(c) {
+        if pane.marked.contains(c) {
             at = min(at, behind)
             holder = ground
         } else {
@@ -305,7 +306,7 @@ func uiInsert(_ parent: V, _ child: V, _ index: V) -> V {
     let others = nodesIn(holder, c)
     if at < others.count { holder.insertSubview(c, belowSubview: others[at]) }
     else { putLast(c, holder, lookIf(p)?.haze) }
-    if holder === EdgeGround.view { EdgeGround.paint() }
+    if let pane = pane, holder === pane.ground { EdgeGround.paint(pane) }
     return .vNull
 }
 

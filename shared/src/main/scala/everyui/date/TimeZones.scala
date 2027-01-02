@@ -15,7 +15,7 @@ object TimeZones {
     if (!watching) {
       watching = true
       known = Platform.timeZone()
-      Platform.onResume(() => check())
+      everyui.app.AppFront.onResume(() => check())
       Platform.onFocus(() => check())
     }
     listeners = listeners :+ f

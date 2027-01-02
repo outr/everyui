@@ -473,7 +473,7 @@ final class WritingBox: UIView, Looked, UITextViewDelegate, NSLayoutManagerDeleg
     var look: Look? = nil
     static let live = NSHashTable<WritingBox>.weakObjects()
     /// The one that has the keyboard.
-    static weak var editingNow: WritingBox? = nil
+    static var editingNow: WritingBox? { Panes.acting.writing }
 
     let storage = NSTextStorage()
     let layout = NSLayoutManager()
@@ -613,7 +613,7 @@ final class WritingBox: UIView, Looked, UITextViewDelegate, NSLayoutManagerDeleg
     private func say(_ kind: String, _ at: WritingSpan, _ words: [String] = []) {
         guard rtIsFn(input) else { return }
         let numbers = [at.from.block, at.from.offset, at.to.block, at.to.offset].map { V.vInt($0) }
-        RtGuard("a rich editor", input, [.vStr(kind), rtArr(numbers), rtArr(words.map { V.vStr($0) })])
+        RtGuardIn(self, "a rich editor", input, [.vStr(kind), rtArr(numbers), rtArr(words.map { V.vStr($0) })])
     }
 
     /// An edit said, which there is then something to undo of.
@@ -862,7 +862,7 @@ final class WritingBox: UIView, Looked, UITextViewDelegate, NSLayoutManagerDeleg
         let said = Double((tall - 0.01).rounded(.up))
         if said == wordsTall || !rtIsFn(measured) { return }
         wordsTall = said
-        RtGuard("a rich editor's height", measured, [.vDbl(said)])
+        RtGuardIn(self, "a rich editor's height", measured, [.vDbl(said)])
     }
 
     func hearHeight(_ f: V) {
@@ -1187,7 +1187,7 @@ final class WritingBox: UIView, Looked, UITextViewDelegate, NSLayoutManagerDeleg
     /// Whether the editor's keys took a press.
     private func ask(_ name: String) -> Bool {
         guard rtIsFn(keyed) else { return false }
-        return rtB(RtGuard("a rich editor's key", keyed, [.vStr(name)]))
+        return rtB(RtGuardIn(self, "a rich editor's key", keyed, [.vStr(name)]))
     }
 
     /// A hardware keyboard's key going down: whether it was the editor's, and goes no further.
@@ -1240,7 +1240,7 @@ final class WritingBox: UIView, Looked, UITextViewDelegate, NSLayoutManagerDeleg
     private func taken(_ at: WritingSpan) -> (String, String)? {
         guard !at.empty, rtIsFn(copies) else { return nil }
         let numbers = [at.from.block, at.from.offset, at.to.block, at.to.offset].map { V.vInt($0) }
-        let both = rtItems(RtGuard("a copy", copies, [rtArr(numbers)]))
+        let both = rtItems(RtGuardIn(self, "a copy", copies, [rtArr(numbers)]))
         return both.count == 2 ? (rtS(both[0]), rtS(both[1])) : nil
     }
 
@@ -1297,7 +1297,7 @@ final class WritingBox: UIView, Looked, UITextViewDelegate, NSLayoutManagerDeleg
         if found.isEmpty || !rtIsFn(pictures) { return }
         edited = true
         let numbers = [at.from.block, at.from.offset, at.to.block, at.to.offset].map { V.vInt($0) }
-        RtGuard("a paste", pictures, [rtArr(numbers), rtArr(found.map { V.vStr($0.0) }), rtArr(found.map { uiBytes($0.1) })])
+        RtGuardIn(self, "a paste", pictures, [rtArr(numbers), rtArr(found.map { V.vStr($0.0) }), rtArr(found.map { uiBytes($0.1) })])
     }
 
     /// Words dragged out of it go as a copy of them does.
@@ -1377,7 +1377,7 @@ final class WritingBox: UIView, Looked, UITextViewDelegate, NSLayoutManagerDeleg
 
     // ---- the keyboard ----
 
-    var editing: Bool { WritingBox.editingNow === self }
+    var editing: Bool { Panes.all.contains { $0.writing === self } }
 
     /// The keyboard given to it with `at` chosen, or with the caret where a tap on it gave it.
     func focus(_ at: WritingSpan) {
@@ -1417,7 +1417,7 @@ final class WritingBox: UIView, Looked, UITextViewDelegate, NSLayoutManagerDeleg
 
     /// Where the tap being told to the app fell, in the view's points, where it was on this.
     private func tapPoint() -> CGPoint? {
-        guard Touch.target != nil, !Touch.strayed, let root = UI.root, window != nil else { return nil }
+        guard Touch.target != nil, !Touch.strayed, let root = Panes.of(self).root, window != nil else { return nil }
         return bounds.contains(root.convert(Touch.downAt, to: self)) ? root.convert(Touch.downAt, to: text) : nil
     }
 
@@ -1435,26 +1435,27 @@ final class WritingBox: UIView, Looked, UITextViewDelegate, NSLayoutManagerDeleg
 
     func began() {
         if editing { return }
-        WritingBox.editingNow = self
+        Panes.of(self).writing = self
         wanted = true
         text.isUserInteractionEnabled = true
         if rtIsFn(focusHeard) {
             telling = true
-            RtGuard("a rich editor's focus", focusHeard, [])
+            RtGuardIn(self, "a rich editor's focus", focusHeard, [])
             telling = false
         }
     }
 
     func ended() {
-        if editing { WritingBox.editingNow = nil }
+        // (one taken off the screen with the keyboard in it is in no window by now)
+        let pane = Panes.all.first { $0.writing === self } ?? Panes.of(self)
+        if pane.writing === self { pane.writing = nil }
         wanted = false
         settle()
         measure()
         // a keyboard's presses the root's controller's again, as a field gives them back (FieldBox.ended)
         DispatchQueue.main.async {
-            if FieldBox.editingNow == nil, WritingBox.editingNow == nil, !webHasKeys(),
-               let c = UI.root?.window?.rootViewController, !c.isFirstResponder {
-                _ = c.becomeFirstResponder()
+            pane.within {
+                if FieldBox.editingNow == nil, WritingBox.editingNow == nil, !webHasKeys() { pane.takeKeys() }
             }
         }
     }
@@ -1757,6 +1758,8 @@ final class DictationRun: NSObject {
     private let language: String
     private let heard: V
     private let ended: V
+    /// The window it was asked for in, which what it hears is told in.
+    private let pane = Panes.acting
     private let held: [Int]
     private var over = false
     private var stopping = false
@@ -1930,7 +1933,7 @@ final class DictationRun: NSObject {
             if !said.isEmpty && (said != words || r.isFinal) {
                 words = said
                 if !r.isFinal {
-                    RtGuard("dictation", heard, [.vStr(said), .vBool(false)])
+                    self.pane.within { RtGuard("dictation", heard, [.vStr(said), .vBool(false)]) }
                     if !over && !stopping { wait(DictationRun.pause) { $0.stop() } }
                 }
             }
@@ -1959,7 +1962,7 @@ final class DictationRun: NSObject {
         if over { return }
         let said = words
         words = ""
-        if !said.isEmpty { RtGuard("dictation", heard, [.vStr(said), .vBool(true)]) }
+        if !said.isEmpty { self.pane.within { RtGuard("dictation", heard, [.vStr(said), .vBool(true)]) } }
         finish()
     }
 
@@ -1994,7 +1997,7 @@ final class DictationRun: NSObject {
         recognizer = nil
         if DictationRun.current === self { DictationRun.current = nil }
         for h in held { RtHeld.release(h) }
-        RtGuard("dictation", ended, [])
+        self.pane.within { RtGuard("dictation", ended, []) }
     }
 }
 

@@ -91,6 +91,16 @@ class ScrollingUpSpec extends FxSpec {
         early.flatten.toSet shouldBe Set("e27", "e28", "e29")
         early.map(_.size).max shouldBe 1
     }
+    "make them one a frame at rest too" in onList { (list, items, _, handed) =>
+      fx(list.scrollTop(40.0))
+      eventually(list.rowAt(0).nonEmpty) shouldBe true
+      fx(items @= (0 until 30).toVector.map(i => "e" + i) ++ items())
+      eventually((list.indexAt(list.offset()) - list.overscan() to list.indexAt(list.offset())).forall(i =>
+        list.rowAt(i).nonEmpty)) shouldBe true
+      val early = fx(handed()).values.map(_.filter(_.startsWith("e"))).filter(_.nonEmpty).toVector
+      early.flatten.toSet shouldBe Set("e27", "e28", "e29")
+      early.map(_.size).max shouldBe 1
+    }
     "make every row in view at once, however fast it is scrolled" in onList { (list, _, _, _) =>
       fx {
         list.scrollTop(2000.0)

@@ -439,6 +439,10 @@ class RenderNode(val fx: Node) {
     }
   }
 
+  /** Whether the pictures among its runs' words move: JavaFX plays a GIF among them by itself (`RichFlow.picture`), each
+    * in a node of its own, and has no way to stop one. */
+  def setRunsPlaying(on: Boolean): Unit = ()
+
   /** The run drawn under `x`, `y` in its own box, in the app's units, where its runs are styled (`RichFlow.runAt`):
     * none for a plain `Text`. */
   def runAt(x: Double, y: Double): Option[everyui.text.TextRun] = fx match {

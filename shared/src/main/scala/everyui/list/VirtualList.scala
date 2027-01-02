@@ -455,9 +455,13 @@ class VirtualList[T](val items: Var[Vector[T]], val keyOf: T => String, val labe
     }
     settle()
     val anchor = held
+    val part = heldPart
     val from = offset()
     scrollTop(from + delta)
-    if (anchor.nonEmpty) held = anchor.map { case (key, dy) => (key, dy - (offset() - from)) }
+    if (anchor.nonEmpty) {
+      held = anchor.map { case (key, dy) => (key, dy - (offset() - from)) }
+      heldPart = part
+    }
   }
   // when it was last scrolled by a wheel, a finger or a glide (`scrollBy`), and whether that was up
   private var scrolledAt = VirtualList.never
@@ -494,6 +498,7 @@ class VirtualList[T](val items: Var[Vector[T]], val keyOf: T => String, val labe
     * is let go: they are to show from here now.) */
   def scrollTop(to: Double): Unit = {
     held = None
+    heldPart = None
     aimed = None
     offset @= math.max(0.0, math.min(furthest, to))
   }
@@ -1143,6 +1148,8 @@ class VirtualList[T](val items: Var[Vector[T]], val keyOf: T => String, val labe
   /** Every word in the rows made selected (`Component.selectable`), in the order they read, where the platform selects
     * text: those in view and the few made either side. */
   def selectText(): Unit = {
+    // (the words of a very long message still being made, made first)
+    everyui.component.Gradual.finishIn(this)
     inReadingOrder()
     node.selectText()
   }
@@ -1492,7 +1499,9 @@ class VirtualList[T](val items: Var[Vector[T]], val keyOf: T => String, val labe
     val later = ownHeights && Platform.measuresInBatches && !aheadDue
     // while it is scrolled, one row beyond the view a frame (`beyondNext`): an earlier page of a chat come in above had the
     // rows beyond the view's edge made at once, four long answers in one frame
-    val sparing = ownHeights && !Platform.measuresInBatches && beingScrolled
+    // (and as items come in above the rows, scrolled or not: on the web too, where those beyond the view are made after
+    // the frame, one a frame then)
+    val sparing = ownHeights && (if (Platform.measuresInBatches) aheadDue && tookAbove else beingScrolled || tookAbove)
     val pick = if (!sparing || beyondTaken) -1 else nextBeyond(first, shownFirst, shownLast, near)
     var owed = false
     // (the rows the source is to fetch are asked for even while the loading view hides them)
@@ -1533,7 +1542,11 @@ class VirtualList[T](val items: Var[Vector[T]], val keyOf: T => String, val labe
     // sizes in one batch), rather than made and measured out of it at no width and made again
     if (made.nonEmpty) children ++= made.reverse
     if (ahead) makeAhead()
-    if (sparing && (owed || made.nonEmpty || pick >= 0)) beyondNext(owed)
+    if (sparing) {
+      if (Platform.measuresInBatches) { if (owed) makeAhead() }
+      else if (owed || made.nonEmpty || pick >= 0) beyondNext(owed)
+    }
+    if (!ahead && !owed) tookAbove = false
     // a whole screen to hand items to (the first, or one jumped to), where rows are sliced: made a slice at a time
     if (sliced && !slicing && shownLast >= shownFirst &&
       (shownFirst to shownLast).forall(k => placed.get(k).forall(r => r.item() != itemAt(k)))) slicing = true
@@ -1615,6 +1628,8 @@ class VirtualList[T](val items: Var[Vector[T]], val keyOf: T => String, val labe
   // the rows beyond the view made one a frame while it is scrolled (see `place`): whether this frame has made its one,
   // and whether more are wanted, on the frame after
   private var beyondTaken = false
+  // whether items have come in above the rows, those of them beyond the view still to be made
+  private var tookAbove = false
   private var beyondOwed = false
   private def beyondNext(owed: Boolean): Unit = {
     if (owed) beyondOwed = true
@@ -1712,6 +1727,9 @@ class VirtualList[T](val items: Var[Vector[T]], val keyOf: T => String, val labe
     Some((keyAt(i), top(i) - offset()))
   }
   private var held: Option[(String, Double)] = None
+  // the part of the row `held` that is kept where it is, and how far down the row it was, where it is a part that is kept
+  // rather than the row's top (`keepPart`)
+  private var heldPart: Option[(Component, Double)] = None
   // the row `scrollTo` brought to a place of the view, and where (its `align`), while the rows are not scrolled since
   private var aimed: Option[(String, Double, Double)] = None
 
@@ -1720,7 +1738,9 @@ class VirtualList[T](val items: Var[Vector[T]], val keyOf: T => String, val labe
     * was brought. */
   private def keepingPlace(change: => Unit, fromStart: Boolean = false): Unit = {
     val anchor = held.orElse(firstShowing())
+    val part = heldPart
     held = None
+    heldPart = None
     change
     if (ownHeights && topsStale) retop()
     // set once, where it ends up: whatever follows the scroll hears one move, not a step on the way (and a list kept by
@@ -1728,10 +1748,52 @@ class VirtualList[T](val items: Var[Vector[T]], val keyOf: T => String, val labe
     val kept = if (followsEnd()) furthest else if (fromStart) 0.0
       else aimed.flatMap { case (key, align, covered) => Some(indexOf(key))
       .filter(_ >= 0).map(i => aimAt(i, align, covered)) }.orElse(anchor.flatMap { case (key, dy) =>
-      Some(indexOf(key)).filter(_ >= 0).map(i => top(i) - dy) }).getOrElse(offset())
+      Some(indexOf(key)).filter(_ >= 0).map(i => top(i) - dy + movedIn(i, part)) }).getOrElse(offset())
     offset @= math.max(0.0, math.min(furthest, kept))
   }
 
+  /** `part`, which is in `row`, kept where it is in the view while what is over it in the row is drawn taller or shorter
+    * than it was: called before that changes, the place is kept as the row's new height is taken (`settleNow`), or by
+    * any scroll before then. A row whose place is to be kept already is kept as it was asked. What the list keeps
+    * otherwise comes first, as ever: its end where it follows it (`followsEnd`), and a row `scrollTo` brought somewhere. */
+  private[everyui] def keepPart(row: ListRow[?], part: Component): Unit = if (ownHeights && held.isEmpty) {
+    val i = row.index.get
+    if (i >= 0 && i < count && placed.get(i).exists(_ eq row)) inRow(row, part).foreach { down =>
+      held = Some((keyAt(i), top(i) - offset()))
+      heldPart = Some((part, down))
+      later()
+    }
+  }
+  // how far down `row` its part `part` starts, where it is in it
+  private def inRow(row: Component, part: Component): Option[Double] = {
+    var down = 0.0
+    var at = part
+    while (at != null && !(at eq row)) {
+      down += at.position.top.get
+      at = at.parent.get match {
+        case Some(p) => p
+        case None => null
+      }
+    }
+    if (at == null) None else Some(down)
+  }
+  // how much further down row `i` the part kept in it is than it was
+  private def movedIn(i: Int, part: Option[(Component, Double)]): Double = part match {
+    case Some((c, was)) => placed.get(i).flatMap(row => inRow(row, c)).map(_ - was).getOrElse(0.0)
+    case None => 0.0
+  }
+
+  /** The place kept for the heights rows were drawn at since it last was, now rather than at the turn's end, where every
+    * size asked for has been read: before the frame this is made in is drawn. */
+  private[everyui] def settleNow(): Unit = if (waiting && !settling && !laying && !takenApart &&
+    !everyui.layout.LayoutPass.holding && everyui.component.feature.MeasuredFeature.settled) {
+    settling = true
+    try settle() finally settling = false
+  }
+
+  /** What shows of `row`, for what is made in it at most `wide` wide (`Sight`). */
+  private[everyui] def sightOf(row: ListRow[?], wide: () => Double): everyui.component.Sight =
+    new RowSight(this, row, wide)
 
   // ---- renaming in place ----
 
@@ -1885,6 +1947,16 @@ class VirtualList[T](val items: Var[Vector[T]], val keyOf: T => String, val labe
         if (ownHeights) stale(same)
       }
       else {
+        // the guesses for the items both end with kept (a page of history before them all): asked of each item again, a
+        // conversation of a thousand read every message it had not drawn for each page that came in above
+        val ends = if (guesses.length < before.length) 0
+          else VirtualList.trailing(before, shown, math.min(before.length, shown.length) - same)
+        val kept = if (ends == 0) new Array[Double](0) else new Array[Double](shown.length)
+        var g = 1
+        while (g <= ends) {
+          kept(shown.length - g) = guesses(before.length - g)
+          g += 1
+        }
         // made in one go: a Roku's map copies itself for each key added, and 5000 rows added a key at a time took
         // minutes
         indexes = (0 until shown.length).toVector.map(i => keyOf(shown(i)) -> i).toMap
@@ -1892,7 +1964,7 @@ class VirtualList[T](val items: Var[Vector[T]], val keyOf: T => String, val labe
         // drawn
         if (heights.nonEmpty) heights = heights.filter { case (k, _) => indexes.contains(k) }
         if (ownHeights) stale(0)
-        guesses = new Array[Double](0)
+        guesses = kept
       }
       roomed()
       // with rows kept by key, a key held twice (one place in `indexes` for two items) told once, and the rows handed
@@ -1922,6 +1994,7 @@ class VirtualList[T](val items: Var[Vector[T]], val keyOf: T => String, val labe
           }
           val by = shifts.head
           if (by != 0 && shifts.forall(_ == by)) placed = placed.map { case (i, r) => (i + by, r) }
+          if (by > 0) tookAbove = true
         }
       }
     }, fromStart = keyed && offset() <= 0.0)
@@ -2196,6 +2269,13 @@ object VirtualList {
     val n = math.min(a.length, b.length)
     var k = 0
     while (k < n && a(k) == b(k)) k += 1
+    k
+  }
+
+  /** How many items, at most `most`, `a` and `b` end with in common. */
+  private[everyui] def trailing[T](a: Vector[T], b: Vector[T], most: Int): Int = {
+    var k = 0
+    while (k < most && a(a.length - 1 - k) == b(b.length - 1 - k)) k += 1
     k
   }
 

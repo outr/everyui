@@ -12,7 +12,7 @@ import java.nio.file.{Files, Paths}
   * its bytes; and a pick no answer ever came to is answered with nothing as the next one opens. Exits 1 where a check
   * fails.
   *
-  *   ScreenshotCheck <page dir> [--chrome <binary>]
+  *   ScreenshotCheck <page dir> [--chrome <binary>]   (sbt webcheck/screenshotCheck)
   */
 object ScreenshotCheck extends RapidApp {
   private val usage = "usage: ScreenshotCheck <page dir> [--chrome <binary>]"

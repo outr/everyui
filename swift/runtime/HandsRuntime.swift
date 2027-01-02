@@ -122,6 +122,10 @@ enum Wheel {
     @discardableResult
     static func turn(_ views: [UIView], _ dx: Double, _ dy: Double, _ padded: Bool) -> Bool {
         if dx == 0 && dy == 0 { return true }
+        return Panes.of(views.first { $0.window != nil }).within { turned(views, dx, dy, padded) }
+    }
+
+    private static func turned(_ views: [UIView], _ dx: Double, _ dy: Double, _ padded: Bool) -> Bool {
         var x = dx, y = dy
         var took = false
         UI.finger = false
@@ -130,7 +134,7 @@ enum Wheel {
             guard let f = pointerHandlers(v, false)?.kinds["wheel"] else { continue }
             fine = padded
             left = 0
-            RtGuard("pointer wheel", f, [.vDbl(x), .vDbl(y)])
+            RtGuardIn(v, "pointer wheel", f, [.vDbl(x), .vDbl(y)])
             if x != 0 && left & 2 == 0 { took = true; x = 0 }
             if y != 0 && left & 4 == 0 { took = true; y = 0 }
         }
@@ -138,7 +142,8 @@ enum Wheel {
         return took
     }
 
-    // what a trackpad's flick carries on once its fingers lift, as UIScrollView's does
+    // what a trackpad's flick carries on once its fingers lift, as UIScrollView's does: one in the whole app, as there is
+    // one pointer
     private static var glide = 0
 
     static func stop() {
@@ -262,7 +267,7 @@ final class ScrollMark {
         if !shown {
             shown = true
             var white: CGFloat = 1, alpha: CGFloat = 1
-            EdgeGround.colour.getWhite(&white, alpha: &alpha)
+            Panes.of(view).colour.getWhite(&white, alpha: &alpha)
             let usual = white < 0.5 ? UIColor(white: 1, alpha: 0.5) : UIColor(white: 0, alpha: 0.35)
             layer.backgroundColor = (h.colour ?? usual).cgColor
             layer.removeAnimation(forKey: "fade")
@@ -321,7 +326,7 @@ func glidingScroll(_ v: UIView?) -> UIView? {
     var at = v
     while let a = at {
         if handsIf(a)?.gliding == true { return a }
-        at = a === UI.root ? nil : a.superview
+        at = Panes.rooted(a) != nil ? nil : a.superview
     }
     return nil
 }
@@ -343,7 +348,7 @@ func pointerScrollTaking(_ dx: CGFloat, _ dy: CGFloat) -> UIView? {
                 if gives == nil && (h.hands?.most ?? 0) > 0.5 { gives = v }
             }
         }
-        at = v === UI.root ? nil : v.superview
+        at = Panes.rooted(v) != nil ? nil : v.superview
     }
     return gives === Touch.target ? nil : gives
 }
@@ -385,8 +390,9 @@ func takeDrag(_ scroll: UIView, _ p: CGPoint) {
 /// comes onto it and goes off it, and the deepest its moves. What slides under a still one as something scrolls is told
 /// that it is over it (uiOnOver), and not that the pointer came onto it, as the web has it.
 enum Hover {
-    /// Where the pointer last was, in the root's points, or nil with none over the app.
+    /// Where the pointer last was, in the points of the root of the window it is over, or nil with none over the app.
     static var at: CGPoint? = nil
+    private(set) static var pane = Panes.first
     private static var over: [UIView] = []
     private static var told: [UIView] = []
     private static var owed = false
@@ -402,7 +408,23 @@ enum Hover {
         return now
     }
 
+    /// The pointer at `p` in the window acting, or gone from it. With two side by side the one it went to may be told before
+    /// the one it left: what it was over in that is left first, and its going from there, told after, says nothing more.
     static func moved(_ p: CGPoint?) {
+        if pane !== Panes.acting {
+            if p == nil { return }
+            left(pane)
+            pane = Panes.acting
+        }
+        went(p)
+    }
+
+    /// The pointer over nothing of `gone`, where it was there.
+    static func left(_ gone: Pane) {
+        if pane === gone && at != nil { gone.within { went(nil) } }
+    }
+
+    private static func went(_ p: CGPoint?) {
         UI.finger = false
         let now = under(p)
         let was = over
@@ -425,7 +447,7 @@ enum Hover {
     }
 
     private static func tell(_ v: UIView, _ on: Bool) {
-        if let f = handsIf(v)?.over, rtIsFn(f) { RtGuard("pointer over", f, [.vBool(on)]) }
+        if let f = handsIf(v)?.over, rtIsFn(f) { RtGuardIn(v, "pointer over", f, [.vBool(on)]) }
     }
 
     /// Something scrolled: what is under a still pointer looked at again, once this turn is over.
@@ -434,7 +456,7 @@ enum Hover {
         owed = true
         DispatchQueue.main.async {
             owed = false
-            if let p = at { settle(under(p)) }
+            if let p = at { pane.within { settle(under(p)) } }
         }
     }
 }
@@ -466,7 +488,7 @@ func uiSetCursor(_ node: V, _ name: V) -> V {
     let h = handsOf(v)
     if h.cursor == s { return .vNull }
     h.cursor = s
-    if Hover.at != nil { PointerDesk.shared.pointer?.invalidate() }
+    if Hover.at != nil { Panes.of(v).desk?.pointer?.invalidate() }
     #endif
     return .vNull
 }
@@ -551,8 +573,10 @@ enum PlainTip {
         owner = v
         let item = DispatchWorkItem { [weak v] in
             due = nil
-            if let v = v, let at = Hover.at, !held, let words = handsIf(v)?.tip, !words.isEmpty,
-               handsAt(at, { !$0.tip.isEmpty }) === v { show(words, at) }
+            Hover.pane.within {
+                if let v = v, let at = Hover.at, !held, let words = handsIf(v)?.tip, !words.isEmpty,
+                   handsAt(at, { !$0.tip.isEmpty }) === v { show(words, at) }
+            }
         }
         due = item
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6, execute: item)
@@ -593,12 +617,17 @@ enum PlainTip {
     }
 }
 
-/// The trackpad's and the mouse's: their scrolling and their shape, for the whole window.
+/// The trackpad's and the mouse's: their scrolling and their shape, for the whole of a window, each window its own.
 final class PointerDesk: NSObject, UIPointerInteractionDelegate {
-    static let shared = PointerDesk()
+    private weak var pane: Pane?
     private(set) var pointer: UIPointerInteraction? = nil
     private var chain: [UIView] = []
     private var by = CGPoint.zero
+
+    init(_ pane: Pane) {
+        self.pane = pane
+        super.init()
+    }
 
     /// On `view`, the root's controller's (RootViewController.viewDidLoad).
     func install(_ view: UIView) {
@@ -622,7 +651,12 @@ final class PointerDesk: NSObject, UIPointerInteractionDelegate {
     @objc func wheeled(_ pan: UIPanGestureRecognizer) { turned(pan, false) }
 
     private func turned(_ pan: UIPanGestureRecognizer, _ padded: Bool) {
-        guard let root = UI.root else { return }
+        guard let pane = pane, let root = pane.root else { return }
+        // (scrolled, a window is not gone to, as on a Mac)
+        pane.within { turned(pan, padded, root) }
+    }
+
+    private func turned(_ pan: UIPanGestureRecognizer, _ padded: Bool, _ root: UIView) {
         if pan.state == .began {
             Wheel.stop()
             PlainTip.hide()
@@ -647,9 +681,9 @@ final class PointerDesk: NSObject, UIPointerInteractionDelegate {
 
     func pointerInteraction(_ interaction: UIPointerInteraction, regionFor request: UIPointerRegionRequest,
                             defaultRegion: UIPointerRegion) -> UIPointerRegion? {
-        guard let root = UI.root, let around = interaction.view else { return nil }
+        guard let pane = pane, let root = pane.root, let around = interaction.view else { return nil }
         let p = around.convert(request.location, to: root)
-        guard let v = handsAt(p, { !$0.cursor.isEmpty }), let name = handsIf(v)?.cursor else { return nil }
+        guard let v = pane.within({ handsAt(p, { !$0.cursor.isEmpty }) }), let name = handsIf(v)?.cursor else { return nil }
         return UIPointerRegion(rect: v.convert(v.bounds, to: around),
                                identifier: name + " " + String(UInt(bitPattern: ObjectIdentifier(v).hashValue)))
     }
@@ -719,7 +753,7 @@ final class TopScroll: UIScrollView, UIScrollViewDelegate, RuntimeOwn {
     }
 
     func scrollViewShouldScrollToTop(_ scrollView: UIScrollView) -> Bool {
-        DispatchQueue.main.async { goTop() }
+        DispatchQueue.main.async { [weak self] in Panes.of(self).within { goTop() } }
         return false
     }
 
@@ -780,6 +814,7 @@ enum KeyHold {
     private static var held = (false, false, false, false)
     private static var option = ""
     private static weak var field: FieldBox? = nil
+    private static var pane = Panes.first
     private static let never: Set<String> = ["Shift", "Control", "Alt", "Meta", "Back", "MediaPlayPause"]
 
     static func heard(_ key: UIKey, _ named: String, _ pressed: Bool, _ taken: Bool, _ option: String) {
@@ -795,8 +830,12 @@ enum KeyHold {
         held = UI.modifiers
         self.option = option
         field = FieldBox.editingNow
+        pane = Panes.acting
         wait(delay)
     }
+
+    /// The window closed with it held there.
+    static func left(_ gone: Pane) { if pane === gone { stop() } }
 
     static func stop() {
         timer?.invalidate()
@@ -805,7 +844,7 @@ enum KeyHold {
     }
 
     private static func wait(_ seconds: Double) {
-        let t = Timer(timeInterval: seconds, repeats: false) { _ in again() }
+        let t = Timer(timeInterval: seconds, repeats: false) { _ in pane.within { again() } }
         RunLoop.main.add(t, forMode: .common)
         timer = t
     }

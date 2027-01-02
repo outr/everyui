@@ -652,6 +652,9 @@ class RenderNode(val sg: SGNode) {
     }
     handed = runs
   }
+  /** Whether the pictures among its runs' words that have more than one frame (a custom emoji, a GIF) move: off until
+    * told. Each is a view of its own over its place, so the words are not drawn again for a frame */
+  def setRunsPlaying(on: Boolean): Unit = uiSetRunsPlaying(sg, on)
   // the runs it was handed last, plain ones too: what a letter under a point is of (`runAt`)
   private var handed: List[everyui.text.TextRun] = Nil
   // the runs its words are drawn in, where they are
@@ -1007,6 +1010,7 @@ object Nodes {
   /** The root view controller's render root; and the drive's answers (everyui.drive.Drive) lent the runtime, where the
     * build takes a test's input (tools/apple-drive.sh). */
   def root(): RenderNode = {
+    AppleWindow.start()
     if (uiDriveOn()) uiOnDrive((line: String) => everyui.drive.Drive.answer(line))
     // which scrolls a flick still carries on, for the finger put down on one (HandsRuntime.swift's glidingScroll)
     everyui.event.Gliding.told = (node: RenderNode, on: Boolean) => uiSetGliding(node.sg, on)
@@ -1071,6 +1075,11 @@ object Nodes {
 
 /** The handful of non-render platform services the slice needs. */
 object Platform {
+  // the app's windows followed before anything of its is made, where it may have several (an iPad's)
+  private val windowed: Boolean = AppleWindow.start()
+  // the window acting's own: its path, its values, and who hears it
+  private def facts: AppleWindow = AppleWindow.current
+
   /** The sizes of `nodes` (`MeasuredFeature`'s batch), each read in turn. */
   def sizesOf(nodes: List[RenderNode]): List[(Double, Double)] = nodes.map(_.getSize())
 
@@ -1113,43 +1122,19 @@ object Platform {
   def toCorner(): Boolean = uiToCorner()
 
   /** What to do when the app is at the front again after being away: active again after it resigned (another app
-    * opened over it, the TV's own home screen or app switcher, the device asleep), told once and never at launch. */
-  def onResume(f: () => Unit): () => Unit = {
-    listen()
-    resumers = resumers :+ f
-    () => resumers = resumers.filterNot(_ eq f)
-  }
+    * opened over it, the TV's own home screen or app switcher, the device asleep), told once and never at launch. On an
+    * iPad with several windows each is away and back by itself (its scene's). */
+  def onResume(f: () => Unit): () => Unit = facts.onResume(f)
 
   /** Said by the platform when it happens: a frame first, so what moved on while the app was away is drawn. */
-  def resumed(): Unit = {
-    everyui.task.Frames.resumed()
-    resumers.foreach(f => f())
-  }
-
-  private var resumers: List[() => Unit] = Nil
+  def resumed(): Unit = facts.resumed()
 
   /** What to do when the app goes away from the front: another app has the screen, or the device is going to sleep.
     * A player wants to know, because nobody is watching it now. Returns what stops it being told. */
-  def onAway(f: () => Unit): () => Unit = {
-    listen()
-    aways = aways :+ f
-    () => aways = aways.filterNot(_ eq f)
-  }
+  def onAway(f: () => Unit): () => Unit = facts.onAway(f)
 
   /** Said by the platform when it happens. */
-  def away(): Unit = aways.foreach(f => f())
-
-  private var aways: List[() => Unit] = Nil
-
-  // the application resigning active or going into the background is away, and active again is back: once each
-  // (Presence), heard from the first app that asks
-  private val presence = new everyui.app.Presence(() => away(), () => resumed())
-  private var listening = false
-
-  private def listen(): Unit = if (!listening) {
-    listening = true
-    uiOnLifecycle(() => presence.shown(), () => presence.hidden())
-  }
+  def away(): Unit = facts.away()
 
   /** `f` told as the platform says memory is short, on the main queue, after EveryUI's own caches are let go
     * (`everyui.perf.MemoryPressures`): here the system's memory warning (uiOnMemoryWarning), a critical pressure, the
@@ -1198,6 +1183,7 @@ object Platform {
   def loadImage(uri: String, loaded: (Double, Double) => Unit): Unit = {
     ApplePictures.lend()
     val at = address(uri)
+    val in = everyui.Window.asked
     ApplePictures.asking(at)
     uiLoadImage(at, (w: Double, h: Double) => {
       // the status it was refused with, where the server said one
@@ -1206,7 +1192,7 @@ object Platform {
       if (w <= 0.0 || h <= 0.0) ApplePictures.reason(at).foreach(r => everyui.image.PictureLoad.refusedAs(uri, r))
       // one the server says is not there (404, 410) is asked again only a few times (`everyui.image.PictureLoad`)
       if ((w <= 0.0 || h <= 0.0) && ApplePictures.notThere(at)) everyui.image.PictureLoad.missing(uri)
-      loaded(w, h)
+      if (windowed && in != null && in.isOpen) in.within(loaded(w, h)) else loaded(w, h)
     })
   }
 
@@ -1261,7 +1247,10 @@ object Platform {
     * browser, so a web address opens nothing there, and an app's own scheme only where that app is installed: what
     * nothing opens is logged and nothing happens, as a link that cannot open does nothing elsewhere. `done` is told the
     * system's answer. */
-  def openUrl(url: String, done: Boolean => Unit = _ => ()): Unit = uiOpenUrl(url, done)
+  def openUrl(url: String, done: Boolean => Unit = _ => ()): Unit = {
+    val in = everyui.Window.asked
+    uiOpenUrl(url, (opened: Boolean) => if (windowed && in != null && in.isOpen) in.within(done(opened)) else done(opened))
+  }
   /** An app has no page to leave: the system opens `url`. */
   def navigate(url: String): Unit = openUrl(url)
   /** An Apple TV app has no title bar. */
@@ -1290,7 +1279,7 @@ object Platform {
   /** Whether people ask for less motion (`everyui.motion.ReduceMotion`): Reduce Motion in Accessibility. */
   def reduceMotion(): Boolean = uiReduceMotion()
   /** The setting as it changes, read again as the app comes back to the front. */
-  def watchReduceMotion(f: Boolean => Unit): Unit = onResume(() => f(reduceMotion()))
+  def watchReduceMotion(f: Boolean => Unit): Unit = everyui.app.AppFront.onResume(() => f(reduceMotion()))
   /** The text size the person chose on an iPhone or an iPad (Larger Text, Dynamic Type), as a scale of the default:
     * body text's size at their size over its size at Large, as Android's font scale. 1 on an Apple TV. */
   def systemTextScale(): Double = if (tv()) 1.0 else uiTextScale()
@@ -1306,7 +1295,8 @@ object Platform {
   def announce(words: String): Unit = uiAnnounce(words)
   /** At once: VoiceOver has no other way to say it than `announce`. */
   def alert(words: String): Unit = announce(words)
-  def setTitle(title: String): Unit = ()
+  /** An Apple TV and an iPhone show none; an iPad with several windows lists them by it. */
+  def setTitle(title: String): Unit = if (windowed) uiWindowTitle(title)
   /** A count of what is new on the app's icon on an iPhone or an iPad, once the person allows notifications (iOS shows
     * it by the same leave), and none at 0; never where the app's Info.plist says EveryUINoIconBadge. Nothing on an Apple
     * TV. */
@@ -1348,21 +1338,26 @@ object Platform {
   /** No address bar, but a path all the same, as Android has one: the one a notification opened the app at (`openAt`), and
     * whatever the app pushes after, which a screen with parameters reads them from (`PathActivation`). */
   def path(): String = {
+    val here = facts
     if (!pathAsked) {
       pathAsked = true
       val opened = uiOnOpenPath(p => openAt(p))
-      if (pathNow.isEmpty) pathNow = opened
+      // (the first window's, which the system opened)
+      if (opened.nonEmpty && here.id == 1 && here.path.isEmpty) here.goTo(opened)
     }
-    pathNow
+    here.path
   }
-  def pushPath(path: String): Unit = pathNow = path
-  private var pathNow: String = ""
+  def pushPath(path: String): Unit = facts.goTo(path)
   private var pathAsked: Boolean = false
-  /** The app opened at `path` by the system: where its screens start, or, once they run, where they go. */
+  /** The app opened at `path` by the system: where its screens start, or, once they run, where they go, in the window
+    * acting. With every window closed, the one that comes next starts there. */
   private[render] def openAt(path: String): Unit =
-    if (path.nonEmpty) everyui.app.screen.ScreenManager.running match {
-      case Some(m) => m.go(path)
-      case None => pathNow = path
+    if (path.nonEmpty) {
+      if (windowed && !everyui.Window.current.isOpen) uiWindowStart(path)
+      else everyui.app.screen.ScreenManager.running match {
+        case Some(m) => m.go(path)
+        case None => facts.goTo(path)
+      }
     }
   def onPath(f: String => Unit): Unit = ()
 
@@ -1371,7 +1366,7 @@ object Platform {
   def historyBack(): Boolean = false
 
   /** No address bar: the path is the app's alone, set in place of the one it had. */
-  def replacePath(path: String): Unit = pathNow = path
+  def replacePath(path: String): Unit = facts.goTo(path)
 
   /** No path history here, so nothing to start afresh (`ScreenManager.clearHistory` forgets the screens). (0.1.119) */
   def clearPaths(): Unit = ()
@@ -1386,14 +1381,15 @@ object Platform {
   def back(): Boolean = false
   def forward(): Boolean = false
 
-  /** A value kept for this window alone: the app has one, so for this run of it. "" when there is none. */
-  def windowSetting(name: String): String = windowSettings.getOrElse(name, "")
+  /** A value kept for this window alone, as long as it is open: where the app has one, for this run of it. "" when there is
+    * none. */
+  def windowSetting(name: String): String = facts.settings.getOrElse(name, "")
 
   /** Keep `value` under `name` for this run; "" forgets it. */
-  def saveWindowSetting(name: String, value: String): Unit =
-    windowSettings = if (value.isEmpty) windowSettings - name else windowSettings + (name -> value)
-
-  private var windowSettings: Map[String, String] = Map.empty
+  def saveWindowSetting(name: String, value: String): Unit = {
+    val f = facts
+    f.settings = if (value.isEmpty) f.settings - name else f.settings + (name -> value)
+  }
 
   /** The time zone the device is set to, by its name for it. */
   def timeZone(): String = uiTimeZone()
@@ -1410,32 +1406,37 @@ object Platform {
   /** A check a harness reads (`everyui.access.Access.expose`): a web page's alone, so nothing here. */
   def expose(name: String, f: () => String, json: Boolean): Unit = ()
 
-  /** The app has the screen, or it does not: its focus is coming back to the front (`onResume`). */
-  def onFocus(f: () => Unit): () => Unit = onResume(f)
+  /** The app has the screen, or it does not: its focus is coming back to the front (`onResume`). Of an iPad's several
+    * windows, the one last used has it, while it is in front. */
+  def onFocus(f: () => Unit): () => Unit = facts.onFocus(f)
 
-  /** Its focus lost is its going away (`onAway`). */
-  def onBlur(f: () => Unit): () => Unit = onAway(f)
+  /** Its focus lost is its going away (`onAway`); of several windows, another being used is too. */
+  def onBlur(f: () => Unit): () => Unit = facts.onBlur(f)
 
-  /** Whether the app has the screen now: active, and not resigned or in the background since (`onResume`, `onAway`). */
-  def windowFocused(): Boolean = {
-    listen()
-    !presence.isAway
-  }
+  /** Whether the app has the screen now: active, and not resigned or in the background since (`onResume`, `onAway`). Of
+    * several windows, whether this is the one last used. */
+  def windowFocused(): Boolean = facts.focused()
 
-  /** What to do as the system ends the app while it runs (UIKit's willTerminate: swiped away while it is in front, or
-    * working in the background). Only what can be done at once, then and there. An app away for long is asleep, and is
+  /** What to do as the window is closed for good, of an iPad's several, or as the system ends the app while it runs
+    * (UIKit's willTerminate: swiped away while it is in front, or working in the background). Only what can be done at once, then and there. An app away for long is asleep, and is
     * ended with no word: what must be kept is kept as it goes away (`onAway`). What stops it being told. */
   def onClose(f: () => Unit): () => Unit = {
-    if (closers.isEmpty) uiOnClosing(() => closers.foreach(c => c()))
-    closers = closers :+ f
-    () => closers = closers.filterNot(_ eq f)
+    if (!endHeard) {
+      endHeard = true
+      uiOnClosing(() => everyui.Window.all.foreach(w => w.within(AppleWindow.of(w).closing())))
+    }
+    facts.onClose(f)
   }
-  private var closers: List[() => Unit] = Nil
+  private var endHeard = false
 
-  /** One screen, one app: a second window is not opened. An iPad's second window is a scene of its own in this process, and
-    * the runtime holds one root (UI.root, its keys, its size, the touch and the pointer it follows), so none is opened
-    * rather than one that shows nothing. */
-  def openWindow(path: String, geometry: Option[everyui.WindowGeometry] = None, name: String = ""): Boolean = false
+  /** Another window of this app at `path` (in the app: `/w/3`, never another site), in this process, on an iPad whose app's
+    * build asks for several (`AppleApp.windows`): a scene of its own, its content made by what the app gave `Window.each`
+    * with it acting. True where iPadOS was asked for it, which brings it a moment after, beside this one or over it as the
+    * person has their windows; where it is and how large is theirs and iPadOS's to say, so `geometry` is not used. Under a
+    * `name`, the window of that name put away or left by an earlier run is brought back in its place. False on an iPhone
+    * and an Apple TV, and in an app that did not ask: they have one window. */
+  def openWindow(path: String, geometry: Option[everyui.WindowGeometry] = None, name: String = ""): Boolean =
+    windowed && path.startsWith("/") && !path.startsWith("//") && uiWindowOpen(path, name)
 
   /** Whether a rich document is edited in place here (everyui.rich.RichTextEditor): on an iPhone and an iPad; on an Apple
     * TV, which has no typing in place, its Markdown instead. */
@@ -1493,7 +1494,10 @@ object Platform {
     * the main thread all the same, which alone may run the app's code here (swift/runtime/SystemRuntime.swift says why),
     * so a long one holds the frames up while it runs: work in pieces is put off a piece at a time. A throw out of it is
     * caught and told (`Errors.onCallbackThrow`, as "Platform.offThread"), as on the other platforms. */
-  def offThread(f: () => Unit): Unit = uiOffThread(() => everyui.error.Errors.callback("Platform.offThread", f))
+  def offThread(f: () => Unit): Unit = {
+    val told = AppleWindow.here(f)
+    uiOffThread(() => everyui.error.Errors.callback("Platform.offThread", told))
+  }
   /** Whether this is the thread that draws: the only one that runs the app's code. */
   def onDrawingThread(): Boolean = true
   /** Whether `node` is read on the thread that draws rather than here: never, this being it. */
@@ -1504,14 +1508,17 @@ object Platform {
     * screen ran before it was. */
   def later(f: () => Unit): Unit = {
     if (everyui.debug.Debug.events) everyui.debug.DebugEvents.later()
-    uiLater(() => everyui.error.Errors.callback("Platform.later", f))
+    // (told in the window it was asked in, where there may be several)
+    val told = AppleWindow.here(f)
+    uiLater(() => everyui.error.Errors.callback("Platform.later", told))
   }
   /** `f` once what is running now is done: `later` here. */
   def afterTurn(f: () => Unit): Unit = later(f)
   /** `f` once `seconds` have passed, on the main queue (uiAfter). */
   def after(seconds: Double, f: () => Unit): Unit = {
     if (everyui.debug.Debug.events) everyui.debug.DebugEvents.after(seconds)
-    uiAfter(seconds, () => everyui.error.Errors.callback("Platform.after", f))
+    val told = AppleWindow.here(f)
+    uiAfter(seconds, () => everyui.error.Errors.callback("Platform.after", told))
   }
 
   /** An ARB file's messages, parsed by JSONSerialization (uiArbMessages): the Scala parser (everyui.i18n.Arb) took an
@@ -1521,7 +1528,10 @@ object Platform {
   /** A text file in the app's bundle (a translation, `/l10n/app_en.arb`: a leading `/` is the bundle's root, as an
     * Android app's assets and a Roku's `pkg:/` are), a `file:` URL, or one at an http(s) URL (an SVG icon), read off
     * the main thread and answered on it; "" if it is not there, which the console says. */
-  def readText(path: String, done: String => Unit): Unit = uiReadTextThen(path, done)
+  def readText(path: String, done: String => Unit): Unit = {
+    val in = everyui.Window.asked
+    uiReadTextThen(path, (text: String) => if (windowed && in != null && in.isOpen) in.within(done(text)) else done(text))
+  }
   /** The first language the person prefers, as a BCP 47 tag ("en-US"). */
   def language(): String = uiLanguage()
   def fromCodePoint(codePoint: Int): String = uiChr(codePoint)
@@ -1557,7 +1567,7 @@ object Platform {
     got(if (text.isEmpty) None else Some(text))
   }
   def storePut(space: String, key: String, value: String, done: () => Unit): Unit =
-    uiStoreKeep(space, key, value, done)
+    uiStoreKeep(space, key, value, AppleWindow.here(done))
   def storeDelete(space: String, key: String, done: () => Unit): Unit = {
     uiStoreDelete(space, key)
     done()

@@ -19,12 +19,12 @@ final class Letters {
     /// The label's box it was made for, and its words, a picture among them one letter.
     let size: CGSize
     let words: NSString
-    private let storage: NSTextStorage
-    private let manager = NSLayoutManager()
-    private let container: NSTextContainer
+    let storage: NSTextStorage
+    let manager = NSLayoutManager()
+    let container: NSTextContainer
     /// How tall the lines are, and where the first starts in the label's box: UIKit centres them down it.
     let tall: CGFloat
-    private let top: CGFloat
+    let top: CGFloat
     /// What VoiceOver is given of a label with links (wordElements), kept while the words stay as they are.
     var reader: [Any]? = nil
 
@@ -363,7 +363,7 @@ final class WordLink {
         return now.label === label && now.href == href && now.range.location == range.location
     }
 
-    func follow() { RtGuard("a link in words", label.follow, [.vStr(href)]) }
+    func follow() { RtGuardIn(label, "a link in words", label.follow, [.vStr(href)]) }
 }
 
 /// What the program answers of words: a link held (its address, words, title and where), the selection copied, and the
@@ -472,7 +472,7 @@ final class LinkElement: UIAccessibilityElement {
 
     override func accessibilityActivate() -> Bool {
         guard let l = label, rtIsFn(l.follow) else { return false }
-        RtGuard("a link in words", l.follow, [.vStr(href)])
+        RtGuardIn(l, "a link in words", l.follow, [.vStr(href)])
         return true
     }
 }
@@ -497,7 +497,7 @@ func wordActions(_ v: UIView) -> [UIAccessibilityCustomAction] {
                 let href = link.href
                 all.append(UIAccessibilityCustomAction(name: link.words) { [weak l] _ in
                     guard let l = l else { return false }
-                    RtGuard("a link in words", l.follow, [.vStr(href)])
+                    RtGuardIn(l, "a link in words", l.follow, [.vStr(href)])
                     return true
                 })
             }
@@ -565,13 +565,16 @@ enum WordSelection {
 
     static var any: Bool { !lit.isEmpty }
 
+    /// The window it is in: one's at a time in the whole app, as one page's in a browser.
+    static var pane: Pane { Panes.of(lit.first ?? anchor?.label) }
+
     // ---- what can be selected ----
 
     /// What `v` says: its words can be selected (1), it answers a click (0), or neither (-1); the root, heard for a click
     /// anywhere, is no button.
     private static func says(_ v: UIView) -> Int {
         if wordsSaid(v, false)?.selects == true { return 1 }
-        if v !== UI.root, pointerHandlers(v, false)?.kinds["click"] != nil { return 0 }
+        if pointerHandlers(v, false)?.kinds["click"] != nil, Panes.rooted(v) == nil { return 0 }
         return -1
     }
 
@@ -580,7 +583,7 @@ enum WordSelection {
         while let v = at {
             let said = says(v)
             if said >= 0 { return said == 1 }
-            at = v === UI.root ? nil : v.superview
+            at = Panes.rooted(v) != nil ? nil : v.superview
         }
         return false
     }
@@ -715,7 +718,7 @@ enum WordSelection {
     /// Every word selected that is in what said the words where the selection starts can be: a message, a passage.
     static func selectAround() {
         var at: UIView? = lit.first
-        while let v = at, wordsSaid(v, false)?.selects != true { at = v === UI.root ? nil : v.superview }
+        while let v = at, wordsSaid(v, false)?.selects != true { at = Panes.rooted(v) != nil ? nil : v.superview }
         if let v = at { selectAll(v, handled) }
     }
 
@@ -979,12 +982,14 @@ enum WordMenu {
     static var up = false
     static var closedAt = 0.0
 
-    static func copy() { RtGuard("the words copied", Words.copy, []) }
+    static func copy() { WordSelection.pane.within { RtGuard("the words copied", Words.copy, []) } }
 
     static func all() {
-        WordSelection.selectAround()
+        WordSelection.pane.within { WordSelection.selectAround() }
         // (once this one has closed)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { if WordSelection.any { show() } }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+            if WordSelection.any { WordSelection.pane.within { show() } }
+        }
     }
 
     static func show() {
@@ -1003,7 +1008,10 @@ enum WordMenu {
     /// The selection is over: nothing of the menu's left on the root.
     static func end() {
         hide()
-        if #available(iOS 16.0, *) { UI.root?.removeInteraction(WordMenuDesk.shared.menu) } else { WordMenuPane.shared.leave() }
+        if #available(iOS 16.0, *) {
+            let menu = WordMenuDesk.shared.menu
+            menu.view?.removeInteraction(menu)
+        } else { WordMenuPane.shared.leave() }
     }
 }
 
@@ -1024,7 +1032,7 @@ final class WordMenuDesk: NSObject, UIEditMenuInteractionDelegate {
                              suggestedActions: [UIMenuElement]) -> UIMenu? {
         // (a trackpad's secondary click on the root asks for it too: only where it was put up for a selection)
         guard WordMenu.up, WordSelection.any else { return nil }
-        let said = rtItems(RtGuard("the edit menu", Words.menu, [])).map(rtS)
+        let said = rtItems(RtGuardIn(interaction.view, "the edit menu", Words.menu, [])).map(rtS)
         guard said.count == 2 else { return nil }
         return UIMenu(children: [UIAction(title: said[0]) { _ in WordMenu.copy() },
                                  UIAction(title: said[1]) { _ in WordMenu.all() }])
@@ -1054,8 +1062,9 @@ final class WordMenuPane: UIView, RuntimeOwn {
 
     func leave() {
         let had = isFirstResponder
+        let pane = Panes.of(self)
         removeFromSuperview()
-        if had, FieldBox.editingNow == nil { _ = UI.root?.window?.rootViewController?.becomeFirstResponder() }
+        if had, FieldBox.editingNow == nil { pane.takeKeys() }
     }
 
     override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
@@ -1084,6 +1093,8 @@ enum WordTouch {
 /// Whether the touch is the selection's: a handle held, or letters being selected.
 func wordsTake(_ phase: String, _ p: CGPoint, _ finger: Bool) -> Bool {
     if phase == "down" {
+        // (a press in another of the app's windows lets go of what is selected in one)
+        if WordSelection.any && WordSelection.pane !== Panes.acting { WordSelection.pane.within { WordSelection.letGo() } }
         WordSelection.drag = nil
         WordTouch.mark = WordSelection.mark
         WordTouch.menuUp = WordMenu.up || CACurrentMediaTime() - WordMenu.closedAt < 0.1
@@ -1176,8 +1187,10 @@ func wordsTouched() {
     WordSelection.relighting = true
     DispatchQueue.main.async {
         WordSelection.relighting = false
-        if WordSelection.any { WordSelection.relight(nil, true) }
-        if !WordSelection.any { WordSelection.letGo() }
+        WordSelection.pane.within {
+            if WordSelection.any { WordSelection.relight(nil, true) }
+            if !WordSelection.any { WordSelection.letGo() }
+        }
     }
 }
 
@@ -1223,12 +1236,12 @@ func uiSetCopyAs(_ node: V, _ tag: V) -> V {
 /// Every word under the node selected, and the edit menu put up for a finger's asking.
 func uiSelectWords(_ node: V) -> V {
     guard let v = view(node) else { return .vNull }
-    WordSelection.selectAll(v, UI.finger)
+    Panes.of(v).within { WordSelection.selectAll(v, UI.finger) }
     let mark = WordSelection.mark
     if UI.finger && WordSelection.any {
         // (once what asked for it, a menu most often, has closed)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-            if WordSelection.any && WordSelection.mark == mark { WordMenu.show() }
+            if WordSelection.any && WordSelection.mark == mark { WordSelection.pane.within { WordMenu.show() } }
         }
     }
     return .vNull
@@ -1241,7 +1254,7 @@ func uiHoldsWords(_ node: V) -> V {
 
 /// The words selected, each label's a line apart, and their outline (WordSelection.outline).
 func uiWordsText() -> V { .vStr(WordSelection.text()) }
-func uiWordsOutline() -> V { rtArr(WordSelection.outline().map { V.vStr($0) }) }
+func uiWordsOutline() -> V { rtArr(WordSelection.pane.within { WordSelection.outline() }.map { V.vStr($0) }) }
 
 // MARK: - a field's tab stops and its face's axes
 

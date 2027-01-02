@@ -133,6 +133,20 @@ object AppleApp {
     plist
   }
 
+  /** An app that opens several windows on an iPad (`Platform.openWindow`, `everyui.Window`), each a scene of UIKit's in
+    * the one process: its Info.plist in `out` (after `assemble`) has the scene manifest iPadOS asks for
+    * (UIApplicationSupportsMultipleScenes), for an iPad alone, and the type of activity its windows come back by. The
+    * person can then open one too, from the Dock or the app's windows. What each holds is what the app gives
+    * `Window.each`. Without it an iPad's app has one window; an iPhone's and an Apple TV's have one either way. */
+  def windows(out: File): File = {
+    val plist = out / "Info.plist"
+    AppleWindows.infoPlist(IO.read(plist)) match {
+      case Right(written) => IO.write(plist, written)
+      case Left(why) => sys.error("AppleApp.windows: " + why)
+    }
+    plist
+  }
+
   /** An app with push notifications on an iPhone or an iPad (`everyui.push.Push`): the Info.plist in `out` (after
     * `assemble`) says that a push may wake it in the background ("remote-notification" among its UIBackgroundModes), which
     * a close push, a data push and an app's own words for a sealed one need. `group` is the app group it shares with its

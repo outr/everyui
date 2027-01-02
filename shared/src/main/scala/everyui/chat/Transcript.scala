@@ -2,7 +2,7 @@ package everyui.chat
 
 import everyui.async.Task
 import everyui.clipboard.Clipboard
-import everyui.component.{Component, Container, Link, OnScreen, Row}
+import everyui.component.{Component, Container, Link, OnScreen, Row, Sight}
 import everyui.component.types.Semantics
 import everyui.event.{Key, KeyEvent, Pointer}
 import everyui.focus.Focus
@@ -86,9 +86,13 @@ class Transcript(val entries: Var[Vector[ChatEntry]],
     * entry and the words it was pressed in (`MentionPressed`): none, and a mention is only drawn. */
   val onMention: Var[Option[MentionPressed => Unit]] = own(Var(None))
   // the words of `entry` as `render` makes them, following `mentions` and `onMention` wherever they hold Markdown
-  // (`MessageWords`), not only where they are the default's
-  private def words(entry: ChatEntry): (Val[String], Val[Double]) => Component = (text, widest) => {
-    val made = render(text, widest)
+  // (`MessageWords`), not only where they are the default's. A message's, drawn in `row`, are told what shows of the row
+  // as they are made, so that very long ones are made from there (`MarkdownView.slice`)
+  private def words(entry: ChatEntry, row: Option[ChatRow] = None): (Val[String], Val[Double]) => Component = (text, widest) => {
+    val made = row match {
+      case Some(r) => Sight.during(list.sightOf(r, () => widest.get))(render(text, widest))
+      case None => render(text, widest)
+    }
     MessageWords.markdownOf(made).foreach { v =>
       v.mentions := mentions()
       v.onMention := onMention().map(f => (name: String, at: Component) => f(MentionPressed(name, entry, at)))
@@ -587,7 +591,7 @@ class Transcript(val entries: Var[Vector[ChatEntry]],
   private[chat] def messageView(ctx: MessageCtx): MessageView = ctx.entry match {
     case m: ChatEntry.Message =>
       val row = ctx.row.get
-      new MessageView(m, ctx.leads, row.inner, ticker.now, words(m), !dayMarkers(),
+      new MessageView(m, ctx.leads, row.inner, ticker.now, words(m, Some(row)), !dayMarkers(),
         () => pressAuthor(AuthorPressed(m.author, Some(m.id))), AuthorPressed.answers(m.author, onAuthor()),
         reactionsEnabled(), (emoji: String, on: Boolean) => onReact @= Reacted(m.id, emoji, on),
         (at: Component) => pickReaction(m, at), (s: String) => if (announces()) Platform.announce(s), Some(list),
@@ -804,11 +808,17 @@ class Transcript(val entries: Var[Vector[ChatEntry]],
   private def reshowAll(handed: Vector[ChatEntry]): Unit = {
     // one row an id: an entry given twice (a page of history prepended again) is shown once, the first, so one
     // component is never drawn in two rows
-    val handedIds = handed.map(_.id)
-    val all = if (handedIds.distinct.length == handedIds.length) handed else {
-      Platform.log("transcript: " + (handedIds.length - handedIds.distinct.length).toString +
+    val handedIds = handed.map(_.id).toSet
+    val all = if (handedIds.size == handed.length) handed else {
+      Platform.log("transcript: " + (handed.length - handedIds.size).toString +
         " entries given again under an id already shown; shown once")
-      handed.zipWithIndex.filter { case (e, i) => handedIds.indexOf(e.id) == i }.map(_._1)
+      var seen: Set[String] = Set.empty
+      var once: Vector[ChatEntry] = Vector.empty
+      handed.foreach(e => if (!seen.contains(e.id)) {
+        seen = seen + e.id
+        once = once :+ e
+      })
+      once
     }
     // entries replaced by others (another conversation), not added to: their history may go back further again
     if (lastIds.nonEmpty && !all.exists(_.id == lastIds.head)) exhausted @= loadOlder.isEmpty
@@ -825,7 +835,7 @@ class Transcript(val entries: Var[Vector[ChatEntry]],
     lastIds = ids
     lastHanded = handed
     lastAll = all
-    idsHere = ids.toSet
+    idsHere = handedIds
     pin.entries(ids)
     // what is kept for entries that have gone goes with them
     if (kept.nonEmpty || headed.nonEmpty || dayOfEntry.size > ids.length || scrolls.nonEmpty || versions.nonEmpty) {
@@ -854,6 +864,7 @@ class Transcript(val entries: Var[Vector[ChatEntry]],
           Component.unbind(m.rail)
         }
         days = days.filter { case (day, _) => on.contains(day) }
+        bridged = bridged.filter { case (id, _) => days.contains(id.substring(Grouping.dayKey("").length)) }
       }
     }
   }
@@ -918,6 +929,8 @@ class Transcript(val entries: Var[Vector[ChatEntry]],
   }
 
   // a day's separator between two entries of one thread carries its rail on, so that the line runs through it unbroken
+  // (bound once for the two it is between, so that a page of history binds only the separators it brings or moves)
+  private var bridged: Map[String, (ChatEntry, ChatEntry)] = Map.empty
   private def bridge(from: Int): Unit = if (days.nonEmpty) {
     val s = shown()
     var i = math.max(1, from)
@@ -926,9 +939,12 @@ class Transcript(val entries: Var[Vector[ChatEntry]],
       if (Grouping.isDay(e)) {
         val before = s(i - 1)
         val after = s(i + 1)
-        e.rail := {
-          val r = before.rail()
-          if (r.nonEmpty && r == after.rail()) r else None
+        if (!bridged.get(e.id).exists(b => (b._1 eq before) && (b._2 eq after))) {
+          bridged = bridged.updated(e.id, (before, after))
+          e.rail := {
+            val r = before.rail()
+            if (r.nonEmpty && r == after.rail()) r else None
+          }
         }
       }
       i += 1
@@ -1300,12 +1316,15 @@ class Transcript(val entries: Var[Vector[ChatEntry]],
         // (those among the rows that lead as they did kept: an entry added asks only of itself)
         val same = VirtualList.leading(startsIn, all)
         var found = starts.takeWhile(_ < same)
+        // (and those they end with, moved on by as many as came in above them: a page of history asks only of itself)
+        val ends = VirtualList.trailing(startsIn, all, math.min(startsIn.length, all.length) - same)
         var i = same
-        while (i < all.length) {
+        while (i < all.length - ends) {
           if (turnFor(all(i), build).nonEmpty) found = found :+ i
           i += 1
         }
-        found
+        val by = all.length - startsIn.length
+        if (ends == 0) found else found ++ starts.dropWhile(_ < startsIn.length - ends).map(_ + by)
     }
     startsIn = if (turnHeader().isEmpty) Vector.empty else all
     if (turnOf.size > all.length) {
@@ -1729,16 +1748,13 @@ class Transcript(val entries: Var[Vector[ChatEntry]],
 object Transcript {
   // whether each of `added` has an id of its own: none of `here`, nor another of them
   private def fresh(added: Vector[ChatEntry], here: Set[String]): Boolean = {
+    var seen: Set[String] = Set.empty
     var ok = true
     var i = 0
     while (ok && i < added.length) {
       val id = added(i).id
-      ok = !here.contains(id)
-      var j = 0
-      while (ok && j < i) {
-        ok = added(j).id != id
-        j += 1
-      }
+      ok = !here.contains(id) && !seen.contains(id)
+      if (added.length > 1) seen = seen + id
       i += 1
     }
     ok

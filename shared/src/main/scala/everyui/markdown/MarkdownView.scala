@@ -1,7 +1,7 @@
 package everyui.markdown
 
 import everyui.Color
-import everyui.component.{Component, Container, Link}
+import everyui.component.{Component, Container, Link, Sight}
 import everyui.component.types.TextDirection
 import everyui.layout.VerticalLayout
 import everyui.render.Platform
@@ -36,6 +36,10 @@ import reactify.*
   * also measures its lines on one line, out of sight, so that `natural` says how wide it would be drawn on its own, as
   * a chat's bubble needs to be as narrow as a short reply. With `breaks`, a line break in the text is a line break
   * where Markdown would join the lines, as a chat's messages have it.
+  *
+  * A very long message in a chat's transcript (over `MarkdownView.atOnce` blocks) is made over several frames
+  * (`MarkdownView.slice`): what shows of it at once, the rest a few blocks a frame, its height guessed until then and
+  * what shows kept where it is. `built` says when it is whole, and `finishBuilding` makes it so now.
   *
   * On a Roku, which draws no styled runs, words keep the paragraph's own style. */
 class MarkdownView(initial: String = "", val style: MarkdownStyle = MarkdownStyle(),
@@ -80,6 +84,10 @@ class MarkdownView(initial: String = "", val style: MarkdownStyle = MarkdownStyl
   // its passages, and which are found, once the app gives some (`passages`)
   private var passagesMade: Option[Var[Vector[Passage]]] = None
   private var foundMade: Option[Var[Vector[Boolean]]] = None
+  // what shows of the transcript's row its words are made for, where they are a message's: none anywhere else, where a
+  // view is always made whole at once; and what makes the blocks not made yet, while there are some
+  private val sight: Sight = Sight.now
+  private var building: MarkdownBuild = null
 
   layout @= Some(VerticalLayout(style.spacing))
   /** Its style as it is drawn (`MarkdownStyle`): `style` to begin with; changed, it is drawn again in the new one. Made
@@ -100,6 +108,7 @@ class MarkdownView(initial: String = "", val style: MarkdownStyle = MarkdownStyl
   tableLook.attach(_ => redraw())
 
   private def redraw(): Unit = {
+    if (building != null) building.stop()
     val gone = children()
     stream = new MarkdownStream
     drawn = Vector.empty
@@ -123,7 +132,10 @@ class MarkdownView(initial: String = "", val style: MarkdownStyle = MarkdownStyl
   /** The link whose letters are under `x`, `y` in its own box (from its top left), where there is one, in any of its
     * blocks (a paragraph, a heading, a list, a quote, a table's cell): its address, all its words (one wrapped over
     * lines is one link) and what it says on a hover (`RichText.linkAt`). None between links and beside the words. */
-  def linkAt(x: Double, y: Double): Option[everyui.text.TextLink] = Link.under(this, absoluteLeft + x, absoluteTop + y)
+  def linkAt(x: Double, y: Double): Option[everyui.text.TextLink] = {
+    if (building != null && building.missingAt(y)) building.finish()
+    Link.under(this, absoluteLeft + x, absoluteTop + y)
+  }
 
   /** The blocks it shows, as parsed. */
   def blocks: Vector[MdBlock] = stream.blocks
@@ -143,9 +155,49 @@ class MarkdownView(initial: String = "", val style: MarkdownStyle = MarkdownStyl
     val now = stream.blocks
     val was = drawn
     drawn = now
-    MarkdownBlocks.follow(this, was, now, from, b => MarkdownBlocks.make(b, context, size.width()))
+    if (building != null) {
+      // (none of what was made left: as if shown for the first time)
+      if (!building.follow(now, from)) {
+        building.stop()
+        begin(now)
+      }
+    }
+    // (long where there was nothing, or next to it: words still to come, a dot for them)
+    else if (sight != null && from == 0 && was.size <= 3 && now.size > MarkdownView.atOnce && gradual) begin(now)
+    else MarkdownBlocks.follow(this, was, now, from, b => MarkdownBlocks.make(b, context, size.width()))
     if (passagesMade.nonEmpty) remark()
   }
+
+  // whether it may be made over frames: not where passages are to be found in all of it
+  private def gradual: Boolean = MarkdownView.slice.get.nonEmpty && !passagesMade.exists(_.get.nonEmpty)
+
+  // `now` in place of all there was, what shows of it made and the rest over the frames to come
+  private def begin(now: Vector[MdBlock]): Unit = {
+    val gone = children()
+    if (now.size > MarkdownView.atOnce && gradual) {
+      building = new MarkdownBuild(this, sight, now, () => context.style, breaks,
+        b => MarkdownBlocks.make(b, context, size.width()))
+      building.start()
+    }
+    else {
+      children @= Vector.empty
+      MarkdownBlocks.follow(this, Vector.empty, now, 0, b => MarkdownBlocks.make(b, context, size.width()))
+    }
+    gone.foreach(c => if (!c.takenApart) c.dispose())
+  }
+
+  /** Whether all its blocks are made: always, but for a very long message's in a transcript, for the frames it takes
+    * (`MarkdownView.slice`). */
+  def built: Boolean = building == null
+
+  /** All its blocks made now, where some wait for frames to come (`built`): for what reads the components it holds. What
+    * needs them in EveryUI does so itself: `passages`, `linkAt` where nothing is made yet, the focus looking for where to
+    * go, every word selected, a reveal (`scrambleIn`). `blocks`, `content` and what is copied or said of a message are
+    * whole from the start. */
+  def finishBuilding(): Unit = if (building != null) building.finish()
+
+  // nothing more to make (`MarkdownBuild`)
+  private[markdown] def wasBuilt(): Unit = building = null
 
   /** What can be done to each of its blocks from the buttons in its corner (`BlockAction`): providers, in order, each
     * handed a block (`MarkdownBlock`: what it is, what it is in, its Markdown and its words) and giving it none or more
@@ -253,6 +305,7 @@ class MarkdownView(initial: String = "", val style: MarkdownStyle = MarkdownStyl
 
   // every block's passages found and marked again
   private def remark(): Unit = passagesMade.foreach { v =>
+    if (v.get.nonEmpty) finishBuilding()
     val all = markables(this)
     val words = all.map(_.markWords)
     val spans = Passages.find(words.flatten, v())
@@ -282,6 +335,15 @@ class MarkdownView(initial: String = "", val style: MarkdownStyle = MarkdownStyl
 }
 
 object MarkdownView {
+  /** How long a frame is spent, in milliseconds, making the rest of a very long message (one of more than `atOnce`
+    * blocks) in a transcript, once what shows of it is made: 4 by default, which leaves a frame its time for the
+    * layout that follows and for everything else, all such messages sharing it. At least one block is made a frame,
+    * however long it takes. None makes every message whole at once, as it was; so does a Roku, which is told of no
+    * frames. A view that is not a transcript's message is always whole at once. */
+  val slice: Var[Option[Double]] = Var(if (Platform.framesOnDemand()) Some(4.0) else None)
+  /** The most blocks (paragraphs, headings, lists, tables, code blocks) a message has that is always made whole at once,
+    * as nearly all are: no frame more and no height guessed. */
+  val atOnce: Int = 40
   // no bound on how wide a line is measured to (`measuredTo`)
   private val unbounded: () => Double = () => Double.PositiveInfinity
   /** Whether a view made from now on starts with tables that sort, filter, copy and export (its `richTables`). */

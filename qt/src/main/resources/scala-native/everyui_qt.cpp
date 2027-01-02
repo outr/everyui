@@ -357,6 +357,7 @@ bool isTop(const QWidget *w) {
   return false;
 }
 void motionsLater();   // (motion: its own section)
+void wordPicturesStale(uint64_t id);   // (the pictures that move among a node's words: their own section)
 bool filming();        // (whether there is a moving picture, and each played or resting: moving pictures' section)
 void refreshFilms();
 void popupGone(uint64_t id);   // (popups: their own section)
@@ -1248,6 +1249,13 @@ protected:
   }
 };
 
+// a picture of `own` whole in the middle of `box`, as large as it goes (the web's `object-fit: contain`)
+QRectF fittedIn(const QRectF &box, QSizeF own) {
+  if (own.isEmpty()) return box;
+  const QSizeF size = own.scaled(box.size(), Qt::KeepAspectRatio);
+  return QRectF(box.center() - QPointF(size.width() / 2, size.height() / 2), size);
+}
+
 class EuiText : public QWidget {
 public:
   using QWidget::QWidget;
@@ -1280,6 +1288,23 @@ public:
       laidRatio = ratio;
       laidCut = n->cutSerial;
       stale = false;
+      wordPicturesStale(idOf(this));
+    }
+  }
+  // each picture among its words: which run it is, and the square its space was laid as, in the layout's units
+  template <typename F> void eachPicture(const Node &n, F f) {
+    int at = 0;
+    for (int k = 0; k < int(n.runs.size()); k++) {
+      const Run &r = n.runs[k];
+      if (!r.image.isEmpty()) {
+        const double em = Z(r.size > 0 ? r.size : n.size > 0 ? n.size : 14.0) * 1.25 * fine;
+        for (int i = 0; i < layout.lineCount(); i++) {
+          QTextLine line = layout.lineAt(i);
+          if (at < line.textStart() || at >= line.textStart() + line.textLength()) continue;
+          f(k, QRectF(line.cursorToX(at) + lineShift(n, line), line.y() + (line.height() - em) / 2, em, em));
+        }
+      }
+      at += r.image.isEmpty() ? int(keepWhole(n, r).size()) : 1;
     }
   }
   // the link under a point in the widget, "" where there is none
@@ -1390,13 +1415,15 @@ public:
   }
 
   // its words painted by `p`, at its widget's corner, with `opacity` (raster's paint, and the quick renderer's picture
-  // of them: paintWordsNow)
-  void paintWords(QPainter &p, double opacity) {
+  // of them: paintWordsNow); where `within` is given, the lines that reach it alone (a picture moving over them has what
+  // is under it painted again at each frame)
+  void paintWords(QPainter &p, double opacity, QRectF within = QRectF()) {
     Node *n = node(idOf(this));
     if (!n) return;
     const Shadow &s = n->textShadow;
     ensure();
     p.translate(n->ownF.topLeft());   // the fraction of a pixel its place has past its widget's
+    if (!within.isEmpty()) within = QRectF((within.topLeft() - n->ownF.topLeft()) * fine, within.size() * fine);
     p.setOpacity(opacity);
     p.setRenderHint(QPainter::TextAntialiasing);
     p.setRenderHint(QPainter::Antialiasing);
@@ -1404,6 +1431,9 @@ public:
       q.setPen(QPen(brush, 1));
       for (int i = 0; i < layout.lineCount(); i++) {
         QTextLine line = layout.lineAt(i);
+        // (a letter may reach past its line, by less than the line is tall)
+        if (!within.isEmpty() && (line.y() - line.height() > within.bottom() || line.y() + 2 * line.height() < within.top()))
+          continue;
         line.draw(&q, at + QPointF(lineShift(*n, line), 0));
       }
     };
@@ -1414,7 +1444,10 @@ public:
       img.fill(Qt::transparent);
       QPainter ip(&img);
       ip.scale(1 / fine, 1 / fine);
+      const QRectF part = within;
+      within = QRectF();   // (the whole shadow, blurred as one)
       drawLines(ip, QPointF(Z(s.x), Z(s.y)) * fine, s.color);
+      within = part;
       ip.end();
       blurImage(img, int(std::round(Z(s.blur) / 2 * dpr)));
       p.drawImage(0, 0, img);
@@ -1454,31 +1487,23 @@ public:
       fill.setTransform(QTransform::fromScale(fine, fine));
     }
     drawLines(p, QPointF(0, 0), fill);
-    // inline pictures, where their spaces were laid
-    int at = 0;
-    for (const Run &r : n->runs) {
-      if (!r.image.isEmpty()) {
-        QImage file;
-        QImage *img = images.object(r.image);
-        if (!img) { file = QImage(r.image); img = &file; }
-        double em = Z(r.size > 0 ? r.size : n->size > 0 ? n->size : 14.0) * 1.25 * fine;
-        for (int i = 0; i < layout.lineCount(); i++) {
-          QTextLine line = layout.lineAt(i);
-          if (at < line.textStart() || at >= line.textStart() + line.textLength()) continue;
-          double x = line.cursorToX(at) + lineShift(*n, line);
-          if (!img->isNull()) p.drawImage(QRectF(x, line.y() + (line.height() - em) / 2, em, em), *img);
-        }
-      }
-      at += r.image.isEmpty() ? keepWhole(*n, r).size() : 1;
-    }
+    // inline pictures, where their spaces were laid: one that moves is a node of its own there
+    eachPicture(*n, [&](int k, QRectF square) {
+      const Run &r = n->runs[k];
+      if (r.apart) return;
+      QImage file;
+      QImage *img = images.object(r.image);
+      if (!img) { file = QImage(r.image); img = &file; }
+      if (!img->isNull()) p.drawImage(fittedIn(square, img->size()), *img);
+    });
   }
 
 protected:
-  void paintEvent(QPaintEvent *) override {
+  void paintEvent(QPaintEvent *e) override {
     Node *n = node(idOf(this));
     if (!n) return;
     QPainter p(this);
-    paintWords(p, paintOpacity(*n));
+    paintWords(p, paintOpacity(*n), e->rect() == rect() ? QRectF() : QRectF(e->rect()));
   }
 };
 
@@ -1777,6 +1802,7 @@ void place(uint64_t id) {
   if (ownF != n->ownF) {
     n->ownF = ownF;
     n->widget->update();
+    wordPicturesStale(id);   // (its lines may be aligned in another width)
   }
   if (n->widget->geometry() != g) {
     n->widget->setGeometry(g);
@@ -1826,6 +1852,7 @@ void restyle(uint64_t id) {
     t->update();
     place(id);
     wordsTouched(id);
+    wordPicturesStale(id);
   } else if (isEditor(n->kind)) {
     n->widget->setFont(fontOf(*n));
     QPalette pal = n->widget->palette();
@@ -1943,7 +1970,10 @@ bool reachesCorners(const Node &n) {
   }
   return false;
 }
-bool leafNode(const Node &n) { return n.kind == EUI_TEXT || n.kind == EUI_IMAGE || (n.kind == EUI_BOX && n.children.empty()); }
+// (words hold something where a picture among them moves: wordPicturesStale)
+bool leafNode(const Node &n) {
+  return n.kind == EUI_IMAGE || ((n.kind == EUI_TEXT || n.kind == EUI_BOX) && n.children.empty());
+}
 bool wantsEffect(const Node &n) {
   const double o = opacityOf(n);
   return n.blur > 0 || n.darken > 0 || n.tint.isValid() || n.multiply.isValid() || n.fadeAcross || rotationOf(n) != 0 ||
@@ -2554,6 +2584,132 @@ void filmOf(uint64_t id, const QString &name, bool moves, const QByteArray &byte
   if (n->moves == moves) return;
   n->moves = moves;
   if (n->listens & (uint64_t(1) << EUI_PICTURE_MOVES)) emitEvent(id, EUI_PICTURE_MOVES, moves ? 1 : 0, 0);
+}
+
+// ---- moving pictures in words: a run's picture (a custom emoji) with more than one frame ---------------------------
+//
+// The words are painted once, the place of such a picture left empty, and the picture is a node of the layer's own over
+// it, in the words' node: a moving picture as any other is (above), so a frame is its own square's and the paragraph is
+// never laid out again for it, nor painted but, under raster, the line under that square. The nodes are made once the words are told to play
+// (EUI_IMAGE_PLAYING; told from the start not to, the words paint the first frame as they do a still picture), put where
+// the words were laid as the loop comes round after each layout, and kept for the same picture as the words are given
+// again (an answer streaming in). A reader and the pointer go past them, to the words.
+struct WordPicture {
+  uint64_t shown = 0;
+  QString name;
+};
+struct WordPictures {
+  std::vector<WordPicture> made;
+  bool stale = false;
+};
+QHash<uint64_t, WordPictures> wordPictures;   // by the words' nodes, each that has or had a picture in a run
+bool wordPicturesAsked = false, wordPicturesSetting = false;
+
+// the node that plays the picture `name`, or 0 where it does not move (`still`) or is not here yet
+uint64_t wordPictureOf(const QString &name, bool &still) {
+  const Picture *held = images.object(name);
+  if (!held && !QFileInfo(name).isFile()) return 0;
+  still = !(held ? held->moves : fileMoves(name));
+  if (still) return 0;
+  const uint64_t c = eui_node_new(EUI_IMAGE);
+  eui_set_i32(c, EUI_READER_HIDDEN, 1);
+  eui_set_i32(c, EUI_PASS, 1);
+  eui_set_str(c, EUI_IMAGE_P, name.toUtf8().constData());
+  if (Node *n = node(c); n && n->moves) return c;
+  eui_node_free(c);
+  still = true;
+  return 0;
+}
+
+// the pictures that move among the words of `id` made, put where they are laid, and let go of where they are no more
+void setWordPictures(uint64_t id) {
+  Node *n = node(id);
+  const auto found = wordPictures.constFind(id);
+  if (!n || found == wordPictures.constEnd()) return;
+  std::vector<WordPicture> were = found->made, now;
+  bool any = false, repaint = false;
+  std::vector<uint64_t> by(n->runs.size(), 0);
+  for (size_t k = 0; k < n->runs.size(); k++) {
+    Run &r = n->runs[k];
+    if (r.image.isEmpty()) continue;
+    any = true;
+    const auto had = std::find_if(were.begin(), were.end(), [&](const WordPicture &w) { return w.name == r.image; });
+    if (had != were.end()) {
+      by[k] = had->shown;
+      were.erase(had);
+    } else if (n->playing && n->parent && !r.still) by[k] = wordPictureOf(r.image, r.still);
+    if (r.apart != (by[k] != 0)) {
+      r.apart = by[k] != 0;
+      repaint = true;
+    }
+    if (by[k]) now.push_back({by[k], r.image});
+  }
+  for (const WordPicture &w : were) eui_node_free(w.shown);
+  if (any) wordPictures[id].made = now;
+  else wordPictures.remove(id);
+  if (!now.empty()) {
+    auto *t = static_cast<EuiText *>(n->widget);
+    t->ensure();
+    const double unit = 1 / t->fine / zoom;
+    t->eachPicture(*n, [&](int k, QRectF square) {
+      const uint64_t c = by[k];
+      Node *shown = node(c);
+      if (!shown) return;
+      // (by the picture's own shape: what it draws is a frame already scaled)
+      const auto film = films.value(c);
+      const QRectF at = fittedIn(square, film ? film->natural : shown->pixmap.size());
+      auto set = [&](double was, int prop, double v) { if (std::abs(was - v) > 1e-6) eui_set_f64(c, prop, v); };
+      set(shown->x, EUI_X, at.x() * unit);
+      set(shown->y, EUI_Y, at.y() * unit);
+      set(shown->w, EUI_WIDTH, at.width() * unit);
+      set(shown->h, EUI_HEIGHT, at.height() * unit);
+      if (shown->parent != id) eui_append(id, c);
+      if (shown->playing != n->playing) eui_set_i32(c, EUI_IMAGE_PLAYING, n->playing ? 1 : 0);
+    });
+  } else if (!were.empty()) applyEffect(id);   // (a leaf again)
+  if (repaint) {
+    n->widget->update();
+    viewTouched(id);
+  }
+}
+
+// the pictures of the words of `id` seen to once the loop comes round: nothing for words with none
+void wordPicturesStale(uint64_t id) {
+  if (wordPicturesSetting || wordPictures.isEmpty()) return;
+  const auto i = wordPictures.find(id);
+  if (i == wordPictures.end()) return;
+  i->stale = true;
+  if (wordPicturesAsked) return;
+  wordPicturesAsked = true;
+  QTimer::singleShot(0, app, [] {
+    wordPicturesAsked = false;
+    QList<uint64_t> stale;
+    for (auto i = wordPictures.begin(); i != wordPictures.end(); ++i)
+      if (i->stale) {
+        i->stale = false;
+        stale.append(i.key());
+      }
+    wordPicturesSetting = true;
+    for (uint64_t id : stale) setWordPictures(id);
+    wordPicturesSetting = false;
+  });
+}
+
+// a picture that words may show has come: they are painted again with it, and it plays where it moves
+void wordPictureCame(const QString &name) {
+  for (uint64_t id : wordPictures.keys()) {
+    Node *n = node(id);
+    if (!n || std::none_of(n->runs.begin(), n->runs.end(), [&](const Run &r) { return r.image == name; })) continue;
+    n->widget->update();
+    viewTouched(id);
+    wordPicturesStale(id);
+  }
+}
+
+// the words' node let go of, the nodes of its pictures with it
+void wordPicturesFreed(uint64_t id) {
+  if (wordPictures.isEmpty()) return;
+  for (const WordPicture &w : wordPictures.take(id).made) eui_node_free(w.shown);
 }
 
 // a switch: its own role from Qt 6.11; before it a check box, which says the same checked state (EUI_SEMANTIC_STATE)
@@ -5211,6 +5367,7 @@ void eui_insert(uint64_t parent, uint64_t child, int32_t index) {
   else relook(parent);
   backdropChanged();
   if (View *v = view ? viewOf(child) : nullptr) v->inserted(child, back);
+  wordPicturesStale(child);
 }
 
 void eui_append(uint64_t parent, uint64_t child) { eui_insert(parent, child, -1); }
@@ -5220,6 +5377,7 @@ void eui_node_free(uint64_t id) {
   Node *n = node(id);
   if (!n) return;
   wordsFreed(id);
+  wordPicturesFreed(id);
   eui_remove(id);
   for (uint64_t cid : n->children)
     if (Node *c = node(cid)) {
@@ -5319,6 +5477,7 @@ void eui_set_i32(uint64_t id, int32_t prop, int32_t v) {
     if (Node *k = node(id); k && k->playing != (v != 0)) {
       k->playing = v != 0;
       if (films.contains(id)) refreshFilms();
+      else if (k->kind == EUI_TEXT) wordPicturesStale(id);
     }
     return;
   }
@@ -5647,6 +5806,12 @@ void eui_run_add(uint64_t id, const char *text, const char *family, int32_t weig
   r.letterSpacing = letterSpacing;
   r.href = str(href);
   r.image = str(image);
+  if (!r.image.isEmpty()) {
+    // (one that plays already goes on, and is not painted among the words meanwhile)
+    const auto of = [&](const auto &all, auto is) { return std::count_if(all.begin(), all.end(), is); };
+    r.apart = of(n->runs, [&](const Run &o) { return o.apart && o.image == r.image; }) <
+              of(wordPictures[id].made, [&](const WordPicture &w) { return w.name == r.image; });
+  }
   n->runs.push_back(r);
   n->text += r.image.isEmpty() ? r.text : QString(QChar(0x2002));
   restyle(id);
@@ -5851,6 +6016,7 @@ void handOver() {
       } else {
         looks++;   // (as keepPicture has it)
         images.insert(d->name, new Picture(d->image), d->image.kb());
+        wordPictureCame(d->name);
       }
     }
     const uint64_t ticket = d->ticket;

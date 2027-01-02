@@ -598,6 +598,8 @@ lazy val tvos = (project in file("tvos"))
         swift / "runtime" / "PlayRuntime.swift",
         swift / "runtime" / "PdfRuntime.swift",
         swift / "runtime" / "WordsRuntime.swift",
+        swift / "runtime" / "WordPicturesRuntime.swift",
+        swift / "runtime" / "WindowsRuntime.swift",
         swift / "runtime" / "HandsRuntime.swift",
         swift / "runtime" / "PagesRuntime.swift",
         swift / "runtime" / "PinRuntime.swift", swift / "runtime" / "RelayRuntime.swift",
@@ -627,6 +629,8 @@ lazy val tvos = (project in file("tvos"))
       // its notifications on an iPhone or an iPad, with the extension tools/tvos-run.sh --ios builds (demo=notices)
       AppleApp.notices(outDir)
       AppleApp.noticeExtension(outDir, noticeExtensionFiles(root))
+      // and several windows on an iPad (demo=windows)
+      AppleApp.windows(outDir)
       outDir
     },
     macCheck := Def.taskDyn {
@@ -1311,6 +1315,8 @@ lazy val tvosPublished = (project in file("published/tvos"))
       root / "swift" / "runtime" / "MediaRuntime.swift",
       root / "swift" / "runtime" / "PlayRuntime.swift",
       root / "swift" / "runtime" / "WordsRuntime.swift",
+      root / "swift" / "runtime" / "WordPicturesRuntime.swift",
+      root / "swift" / "runtime" / "WindowsRuntime.swift",
       root / "swift" / "runtime" / "HandsRuntime.swift",
       root / "swift" / "runtime" / "PdfRuntime.swift",
       root / "swift" / "runtime" / "PinRuntime.swift",
@@ -1340,6 +1346,21 @@ lazy val tvosPublished = (project in file("published/tvos"))
   * PolicyViolations. */
 @transient val strictCheck = taskKey[Unit]("Load the example's demos in a headless Chrome under the strict Content-Security-Policy, enforced and then report-only, failing on any breach")
 @transient val vizioCheck = taskKey[Unit]("The example app as a Vizio TV runs it, with a stand-in for its library, in a headless Chrome")
+@transient val screenshotCheck = taskKey[Unit]("The example's page taking a picture of itself and picking one (ScreenshotCheck), in a headless Chrome")
+@transient val noticeCheck = taskKey[Unit]("The example's notices and their buttons through its service worker (NoticeCheck), in a headless Chrome")
+@transient val pushModuleCheck = taskKey[Unit]("A web app's service worker with a push module, pushed to by the DevTools protocol (PushModuleCheck), in a headless Chrome")
+
+/** One of webcheck's checks that opens the example's web build (web/out-js), or a page of its own where `page` is off, in
+  * a headless, muted Chrome with nothing but this machine's own addresses: `classpath` webcheck's. */
+def runWebcheck(root: File, classpath: Seq[String], check: String, page: Boolean): Unit = {
+  val built = root / "web" / "out-js"
+  if (page && !(built / "main.js").isFile)
+    sys.error(check + ": no example build in web/out-js: build it first (tools/check.sh's web_build)")
+  val command = Seq(sys.props("java.home") + "/bin/java") ++ forkedJvm ++ Seq("-cp",
+    classpath.mkString(java.io.File.pathSeparator), "everyui.webcheck." + check) ++
+    (if (page) Seq(built.getAbsolutePath) else Nil)
+  if (scala.sys.process.Process(command, root).! != 0) sys.error(check + " failed")
+}
 
 lazy val webcheck = (project in file("webcheck"))
   .dependsOn(reactive)
@@ -1403,6 +1424,21 @@ lazy val webcheck = (project in file("webcheck"))
       val command = Seq(sys.props("java.home") + "/bin/java") ++ forkedJvm ++ Seq("-cp",
         cp.mkString(java.io.File.pathSeparator), "everyui.webcheck.VizioCheck", page.getAbsolutePath)
       if (scala.sys.process.Process(command, root).! != 0) sys.error("the example as a Vizio TV runs it")
+    },
+    screenshotCheck := Def.uncached {
+      val conv = fileConverter.value
+      val cp = (Runtime / fullClasspath).value.map(e => conv.toPath(e.data).toAbsolutePath.toString)
+      runWebcheck((ThisBuild / baseDirectory).value, cp, "ScreenshotCheck", page = true)
+    },
+    noticeCheck := Def.uncached {
+      val conv = fileConverter.value
+      val cp = (Runtime / fullClasspath).value.map(e => conv.toPath(e.data).toAbsolutePath.toString)
+      runWebcheck((ThisBuild / baseDirectory).value, cp, "NoticeCheck", page = true)
+    },
+    pushModuleCheck := Def.uncached {
+      val conv = fileConverter.value
+      val cp = (Runtime / fullClasspath).value.map(e => conv.toPath(e.data).toAbsolutePath.toString)
+      runWebcheck((ThisBuild / baseDirectory).value, cp, "PushModuleCheck", page = false)
     },
     webcheckClasspath := {
       val conv = fileConverter.value

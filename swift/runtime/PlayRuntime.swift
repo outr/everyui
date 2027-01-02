@@ -930,10 +930,10 @@ extension MediaView {
             wanted = on
             tell(on ? "resumed" : "paused")
             speak()
-        case .cues: RtGuard("a player", heard, [.vStr("cues")])
+        case .cues: RtGuardIn(self, "a player", heard, [.vStr("cues")])
         case .bands(let levels):
             bands = levels
-            RtGuard("a player", heard, [.vStr("bands")])
+            RtGuardIn(self, "a player", heard, [.vStr("bands")])
         }
     }
 
@@ -947,7 +947,7 @@ extension MediaView {
         d?.cease()
         // (a turn later: whoever set the source is done by then)
         if spoke { DispatchQueue.main.async { [weak self] in
-            if let self = self { RtGuard("a player", self.heard, [.vStr("cues")]) }
+            if let self = self { RtGuardIn(self, "a player", self.heard, [.vStr("cues")]) }
         } }
     }
 

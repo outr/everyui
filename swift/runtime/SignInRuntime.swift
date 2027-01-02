@@ -278,6 +278,8 @@ final class PasskeyAsk: NSObject {
     static var up: PasskeyAsk? = nil
 
     private let controller: ASAuthorizationController
+    /// The window it was asked for in, which it is shown over and told in.
+    private let pane = Panes.acting
     private let done: V
     private let held: Int
     /// Whether the site asked if the passkey is one a person can sign in with by itself (`credProps`): Apple's all are.
@@ -316,10 +318,10 @@ final class PasskeyAsk: NSObject {
         if answered { return }
         answered = true
         if PasskeyAsk.up === self { PasskeyAsk.up = nil }
-        let done = self.done, held = self.held
+        let done = self.done, held = self.held, pane = self.pane
         DispatchQueue.main.async {
             RtHeld.release(held)
-            passkeyTell(done, how, words, enabled, first, second)
+            pane.within { passkeyTell(done, how, words, enabled, first, second) }
         }
     }
 
@@ -368,7 +370,7 @@ final class PasskeyAsk: NSObject {
 // (in an extension, so that the protocols' main actor is these methods' alone and not the whole class's)
 extension PasskeyAsk: ASAuthorizationControllerDelegate, ASAuthorizationControllerPresentationContextProviding {
     func presentationAnchor(for controller: ASAuthorizationController) -> ASPresentationAnchor {
-        UI.root?.window ?? ASPresentationAnchor()
+        pane.window ?? ASPresentationAnchor()
     }
 
     func authorizationController(controller: ASAuthorizationController,
@@ -473,6 +475,8 @@ final class SignInSheet: NSObject {
 
     let number: Int
     private var session: ASWebAuthenticationSession? = nil
+    /// The window it was asked for in, which it is shown over and told in.
+    private let pane = Panes.acting
     private let done: V
     private let held: Int
     private var answered = false
@@ -517,14 +521,14 @@ final class SignInSheet: NSObject {
             self.answered = true
             if SignInSheet.up === self { SignInSheet.up = nil }
             RtHeld.release(self.held)
-            RtGuard("a sign-in", self.done, [.vStr(back)])
+            self.pane.within { RtGuard("a sign-in", self.done, [.vStr(back)]) }
         }
     }
 }
 
 extension SignInSheet: ASWebAuthenticationPresentationContextProviding {
     func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
-        UI.root?.window ?? ASPresentationAnchor()
+        pane.window ?? ASPresentationAnchor()
     }
 }
 #endif

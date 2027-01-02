@@ -454,6 +454,8 @@ final class FileExport: NSObject, UIDocumentPickerDelegate, UIAdaptivePresentati
 
     private let file: URL
     private let done: (Int, String) -> Void
+    /// The window it was asked for in, whose sheet it is: another's where that is closed by then.
+    private let pane = Panes.acting
 
     private init(_ file: URL, _ done: @escaping (Int, String) -> Void) {
         self.file = file
@@ -477,7 +479,8 @@ final class FileExport: NSObject, UIDocumentPickerDelegate, UIAdaptivePresentati
 
     private static func next() {
         if up != nil || waiting.isEmpty { return }
-        var top = UI.root?.window?.rootViewController
+        let pane = waiting[0].pane.open ? waiting[0].pane : Panes.acting
+        var top = pane.window?.rootViewController
         while let shown = top?.presentedViewController { top = shown }
         // another picker or a dialog of the system's, which would take this one down with it as it goes, is waited for
         guard let over = top, !over.isBeingPresented, !over.isBeingDismissed, !(over is UIAlertController),
@@ -488,11 +491,12 @@ final class FileExport: NSObject, UIDocumentPickerDelegate, UIAdaptivePresentati
         }
         let export = waiting.removeFirst()
         up = export
+        pane.ends[ObjectIdentifier(export)] = { [weak export] in export?.ended(1, "") }
         let sheet = UIDocumentPickerViewController(forExporting: [export.file], asCopy: true)
         sheet.shouldShowFileExtensions = true
         sheet.delegate = export
         sheet.presentationController?.delegate = export
-        uiPressesOver()
+        pane.within { uiPressesOver() }
         over.present(sheet, animated: true)
     }
 
@@ -506,10 +510,11 @@ final class FileExport: NSObject, UIDocumentPickerDelegate, UIAdaptivePresentati
     private func ended(_ status: Int, _ words: String) {
         guard FileExport.up === self else { return }
         FileExport.up = nil
+        for p in Panes.all { p.ends.removeValue(forKey: ObjectIdentifier(self)) }
         let file = self.file
         // (a file chosen is copied by now; a moment more costs nothing and a copy still under way would be lost)
         DispatchQueue.main.asyncAfter(deadline: .now() + (status == 0 ? 5.0 : 0.0)) { OutFiles.drop(file) }
-        done(status, words)
+        pane.within { done(status, words) }
         FileExport.again()
     }
 }
@@ -583,10 +588,10 @@ final class PageWitness: NSObject, WKScriptMessageHandler {
         if kind == "painted" {
             // (one of the document before, told late, is not of the one asked for since)
             if page.awaiting && !page.provisional && rtIsFn(page.also.painted) {
-                RtGuard("a web page's first paint", page.also.painted, [])
+                RtGuardIn(page, "a web page's first paint", page.also.painted, [])
             }
         } else if kind == "frame", rtIsFn(page.also.framed) {
-            RtGuard("a web page's frame", page.also.framed,
+            RtGuardIn(page, "a web page's frame", page.also.framed,
                     [.vStr(said["origin"] as? String ?? ""), .vStr(said["words"] as? String ?? "")])
         }
     }
@@ -657,11 +662,12 @@ extension WebPage {
     /// Whether it has the keys, looked at again, and the app told where that changed.
     func keysLooked() {
         let answers = answersKeys
-        if answers { WebPage.keyed = self } else if WebPage.keyed === self { WebPage.keyed = nil }
+        let pane = Panes.all.first { $0.page === self } ?? Panes.of(self)
+        if answers { Panes.of(self).page = self } else if pane.page === self { pane.page = nil }
         let has = answers && !also.away
         if has == also.hadKeys { return }
         also.hadKeys = has
-        if rtIsFn(also.keyed) { RtGuard("a web page's keys", also.keyed, []) }
+        if rtIsFn(also.keyed) { RtGuardIn(self, "a web page's keys", also.keyed, []) }
     }
 
     /// Whether WebKit is to fetch `url`, which the page would have the person keep: not where its sandbox lets nothing be
@@ -751,7 +757,7 @@ final class PageDownload: NSObject, WKDownloadDelegate {
         guard let page = page, rtIsFn(page.also.downloaded) else { return }
         let said = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Content-Disposition") ?? ""
         let size = response?.expectedContentLength ?? -1
-        RtGuard("a web page's download", page.also.downloaded, [
+        RtGuardIn(page, "a web page's download", page.also.downloaded, [
             .vInt(id), .vStr(url?.absoluteString ?? ""), .vStr(said), .vStr(response?.mimeType ?? ""), .vStr(named),
             .vDbl(Double(size))])
     }
@@ -966,7 +972,9 @@ final class GuestView: WKWebView, WKNavigationDelegate, WKUIDelegate, UIScrollVi
         if !GuestView.told {
             GuestView.told = true
             RtHeld.providers.append { GuestView.live.allObjects.flatMap { $0.heard + $0.keysHeard } }
-            GuestKeys.ask = { GuestView.live.allObjects.first { $0.answersKeys }?.name ?? "" }
+            GuestKeys.ask = {
+                GuestView.live.allObjects.first { $0.answersKeys && Panes.of($0) === Panes.acting }?.name ?? ""
+            }
         }
         content.add(GuestSaid(self), name: GuestView.channel)
         content.addUserScript(WKUserScript(source: "window." + GuestView.channel + " = { postMessage: function (m) { " +
@@ -1021,7 +1029,7 @@ final class GuestView: WKWebView, WKNavigationDelegate, WKUIDelegate, UIScrollVi
             if CACurrentMediaTime() - secondAt < 1.0 { return }
             secondAt = CACurrentMediaTime()
         }
-        for f in heard { RtGuard("an embed", f, [.vStr(message)]) }
+        for f in heard { RtGuardIn(self, "an embed", f, [.vStr(message)]) }
     }
 
     /// The channel's own words of a secondary click (EmbedGuest.secondaryMark): `<mark><id><US><x> <y> <finger>`, with no
@@ -1049,7 +1057,7 @@ final class GuestView: WKWebView, WKNavigationDelegate, WKUIDelegate, UIScrollVi
     /// Pressed: the app's focus is asked for, which gives it the keys.
     func pressedIn() {
         if released { return }
-        for f in keysHeard { RtGuard("an embed's focus", f, [.vBool(true)]) }
+        for f in keysHeard { RtGuardIn(self, "an embed's focus", f, [.vBool(true)]) }
     }
 
     /// The keys to the guest as the app's focus arrives at its embed, and back to the app as it leaves. WebKit puts the
@@ -1061,9 +1069,8 @@ final class GuestView: WKWebView, WKNavigationDelegate, WKUIDelegate, UIScrollVi
         } else { keysBack() }
     }
     private func keysBack() {
-        if answersKeys && FieldBox.editingNow == nil {
-            _ = UI.root?.window?.rootViewController?.becomeFirstResponder()
-        }
+        let pane = Panes.of(self)
+        if answersKeys && pane.field == nil { _ = pane.window?.rootViewController?.becomeFirstResponder() }
     }
 
     /// Done with: heard no more, its page let go of.
@@ -1163,6 +1170,9 @@ final class FileDrops: NSObject, UIDropInteractionDelegate {
     let file: V
     let dropped: V
 
+    /// The view it is of, whose window hears it.
+    private weak var view: UIView? = nil
+
     private init(_ over: V, _ file: V, _ dropped: V) {
         self.over = over
         self.file = file
@@ -1174,6 +1184,7 @@ final class FileDrops: NSObject, UIDropInteractionDelegate {
     static func put(_ v: UIView, _ over: V, _ file: V, _ dropped: V) {
         for old in v.interactions where (old as? UIDropInteraction)?.delegate is FileDrops { v.removeInteraction(old) }
         let drops = FileDrops(over, file, dropped)
+        drops.view = v
         live.add(drops)
         if !rooted {
             rooted = true
@@ -1211,7 +1222,7 @@ final class FileDrops: NSObject, UIDropInteractionDelegate {
         // (gone is said once, as they land or leave)
         if !now && !there { return }
         there = now
-        RtGuard("files over a drop", over, [.vBool(now)] + at)
+        RtGuardIn(view, "files over a drop", over, [.vBool(now)] + at)
     }
 
     func dropInteraction(_ interaction: UIDropInteraction, canHandle session: UIDropSession) -> Bool {
@@ -1250,10 +1261,10 @@ final class FileDrops: NSObject, UIDropInteractionDelegate {
         }
         group.notify(queue: .main) {
             for c in copies.compactMap({ $0 }) {
-                RtGuard("a dropped file", self.file, [.vStr(c.name), .vStr(c.mime), .vDbl(Double(c.size)),
+                RtGuardIn(v, "a dropped file", self.file, [.vStr(c.name), .vStr(c.mime), .vDbl(Double(c.size)),
                                                       .vStr(c.url.absoluteString)])
             }
-            RtGuard("a drop", self.dropped, place)
+            RtGuardIn(v, "a drop", self.dropped, place)
         }
     }
 
