@@ -5878,6 +5878,13 @@ settings.children += new ScaleControl(label = "Size")   // − / 100% / +
   pane; on Android the root's scale is the density times it; on a Roku the root group's scale, and on an Apple TV the
   root view's sublayer transform. A Roku enlarges what it has drawn, so words above 1 are a little
   soft there; the others draw them afresh at the size (an iPhone, an iPad and an Apple TV since 0.2.7).
+- A `WebView`'s page and an `Embed`'s on Android are drawn at the size too above 1 (0.2.10), where they were drawn at the
+  device's own size and enlarged. The page is as wide in CSS pixels as its box is in units, as before (to the nearest
+  one), its `devicePixelRatio` and its text the same size; `visualViewport.scale` is the size the app is drawn at. What a
+  page draws itself on a canvas, at the `devicePixelRatio` it is told, is still enlarged. It is done where the
+  page's viewport tag says it is laid out in its view's width: `width=device-width`, or no tag, with no
+  `user-scalable=no`, no `maximum-scale` under 3 and no `initial-scale` over 1. A page that says otherwise is as it was,
+  since Android's engine would draw it at the wrong size; take those out of a page of your own.
 - An app that lays itself out once from `ui.size()` (outside `:=`) keeps that layout until it is built again; bind to
   `ui.size` to follow the size as it changes. `demo=scale` shows words, rows, a field, buttons and menus at each size.
 

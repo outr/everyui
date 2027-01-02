@@ -18,11 +18,21 @@ import android.webkit.{WebResourceRequest, WebResourceResponse, WebView, WebView
   * the main thread's answer: PageQuestion), one taken answered with a 204, for which the engine leaves the page as it
   * was. A redirect that keeps a POST a POST (307, 308) is told by neither. */
 class PageClient(sandbox: WebSandbox) extends WebViewClient {
-  override def onPageStarted(view: WebView, url: String, favicon: Bitmap): Unit = sandbox.started()
+  override def onPageStarted(view: WebView, url: String, favicon: Bitmap): Unit = {
+    PagePixels.of(view).started()
+    sandbox.started()
+  }
 
-  override def onPageCommitVisible(view: WebView, url: String): Unit = sandbox.committed()
+  override def onPageCommitVisible(view: WebView, url: String): Unit = {
+    PagePixels.of(view).came(guest = false)
+    sandbox.committed()
+  }
 
-  override def onPageFinished(view: WebView, url: String): Unit = sandbox.finished()
+  // (asked again: a page's script may have put its viewport there since)
+  override def onPageFinished(view: WebView, url: String): Unit = {
+    PagePixels.of(view).came(guest = false)
+    sandbox.finished()
+  }
 
   override def doUpdateVisitedHistory(view: WebView, url: String, reload: Boolean): Unit = {
     super.doUpdateVisitedHistory(view, url, reload)

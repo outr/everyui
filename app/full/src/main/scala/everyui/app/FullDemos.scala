@@ -149,6 +149,11 @@ object FullDemos {
       PinnedDemo.run()
       true
     }
+    else if (demo == "pagescale") {
+      // a page of the web at the size the app is drawn at (UiScale), which says how wide it is laid out
+      PageScaleDemo.run()
+      true
+    }
     else if (demo == "moving") {
       // GIFs that play, stop and start (ImageView.playing, moves), made by SampleGif
       MovingDemo.run()

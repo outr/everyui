@@ -433,8 +433,6 @@ class RenderNode(made: View) {
       page.setRotation(old.getRotation)
       page.setPivotX(old.getPivotX)
       page.setPivotY(old.getPivotY)
-      page.setScaleX(old.getScaleX)
-      page.setScaleY(old.getScaleY)
       page.setAlpha(old.getAlpha)
       page.setVisibility(old.getVisibility)
       page.setElevation(old.getElevation)
@@ -442,6 +440,7 @@ class RenderNode(made: View) {
       page.setImportantForAccessibility(old.getImportantForAccessibility)
       page.setId(old.getId)
       Option(old.getLayoutParams).foreach(p => page.setLayoutParams(p))
+      PagePixels.of(page).takeOver(PagePixels.of(old), old.getScaleX, old.getScaleY)
       val at = old.getParent match {
         case group: ViewGroup =>
           val index = group.indexOfChild(old)
@@ -618,7 +617,7 @@ class RenderNode(made: View) {
   def setWidth(width: Double): Unit = if (Hop.needed(this)) Hop(() => setWidth(width)) else {
     explicitWidth = width
     val params = view.getLayoutParams
-    params.width = math.max(0L, math.round(width * EmbedView.scaleOf(view))).toInt
+    params.width = EmbedView.sized(view, width, across = true)
     view.setLayoutParams(params)
     sharpen()
     if (movingPlayer != null) movingPlayer.resized()
@@ -628,7 +627,7 @@ class RenderNode(made: View) {
   def setHeight(height: Double): Unit = if (Hop.needed(this)) Hop(() => setHeight(height)) else {
     explicitHeight = height
     val params = view.getLayoutParams
-    params.height = math.max(0L, math.round(height * EmbedView.scaleOf(view))).toInt
+    params.height = EmbedView.sized(view, height, across = false)
     view.setLayoutParams(params)
     sharpen()
     if (movingPlayer != null) movingPlayer.resized()
@@ -3725,15 +3724,9 @@ object Host {
     case _ => ()
   }
 
-  /** A page's web view (Nodes.web), or an embed's, shrunk back from its top left by as much as it is laid out larger (EmbedView.scaleOf),
-    * so it is drawn as large as its box. */
-  private[render] def shrinkPage(page: android.webkit.WebView): Unit = {
-    val by = (1.0 / EmbedView.scaleOf(page)).toFloat
-    page.setPivotX(0f)
-    page.setPivotY(0f)
-    page.setScaleX(by)
-    page.setScaleY(by)
-  }
+  /** A page's web view (Nodes.web), or an embed's, laid out with the pixels it is shown with and shrunk back from its top
+    * left by as much (PagePixels), so it is drawn as large as its box. */
+  private[render] def shrinkPage(page: android.webkit.WebView): Unit = PagePixels.of(page).settle()
 
   private def unscale(view: View): Unit = view match {
     case page: android.webkit.WebView => shrinkPage(page)
@@ -3857,7 +3850,7 @@ object Nodes {
     view.setFocusableInTouchMode(false)
     // and where an app gives them to it all the same, said (WebView.focusedPage)
     view.setOnFocusChangeListener((_, has) => node.webFocus(has))
-    // laid out at its own CSS pixels and shrunk back, so a CSS pixel of the page is a unit of the app's (EmbedView.scaleOf)
+    // laid out larger and shrunk back, so a CSS pixel of the page is a unit of the app's (PagePixels)
     Host.shrinkPage(view)
     // in the window while the screen is tinted (Host.tintPages)
     Host.tintPages(view)

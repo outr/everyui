@@ -22,6 +22,7 @@ import reactify.*
 object TerminalDemo {
   def run(): Unit = {
     if (Platform.launchArg("theme") == "light") Theme.palette @= Palette.light
+    Platform.launchArg("scale").toDoubleOption.foreach(z => everyui.theme.UiScale.factor @= z)
     Platform.setTitle("everyui-terminal")
     ui.backgroundColor := Theme.background()
     val term = new Terminal(TerminalOptions(fontSize = Platform.launchArg("font").toDoubleOption.getOrElse(13.0)))

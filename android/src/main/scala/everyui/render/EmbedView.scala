@@ -11,7 +11,7 @@ import everyui.component.{EmbedGuest, EmbedSite}
   *
   * The render root is scaled by the screen's density (and the size the app is drawn at, everyui.theme.UiScale), and a web
   * view in it would be scaled by the density a second time by its own CSS pixels: so it is laid out that much larger and
-  * shrunk back by the same factor (`scaleOf`), which leaves one CSS pixel for one layout unit, whatever size the app is
+  * shrunk back by the same factor (`PagePixels`), which leaves one CSS pixel for one layout unit, whatever size the app is
   * drawn at. The system's own text size is the app's to follow (UiScale does): a web view would enlarge the guest's words
   * by it alone, over lines and boxes measured for their own size, so it is told not to.
   *
@@ -48,6 +48,7 @@ class EmbedView(context: Context, val name: String, site: EmbedSite) extends Web
       val said = waiting.reverse
       waiting = Nil
       said.foreach(deliver)
+      if (!released) PagePixels.of(this).came(guest = true)
     }))
     setWebChromeClient(new android.webkit.WebChromeClient {
       override def onConsoleMessage(m: android.webkit.ConsoleMessage): Boolean = {
@@ -114,12 +115,17 @@ object EmbedView {
     "everyui-embed-" + made.toString
   }
 
-  /** How much larger than its layout units `view` is laid out, and so how much it is shrunk back by (Host.unscale):
-    * the display's density for a web view, an embed's or a page's (Nodes.web), which is its CSS pixel's size in its own
-    * pixels, so the page is as many CSS pixels wide as its box is units and drawn at the size the app is
-    * (everyui.theme.UiScale) with the rest; 1 for anything else. */
+  /** How much larger than its layout units `view` is laid out, and so how much it is shrunk back by: a web view's, an
+    * embed's or a page's (PagePixels), so the page is as many CSS pixels wide as its box is units; 1 for anything
+    * else. */
   def scaleOf(view: View): Double = view match {
-    case page: WebView => page.getResources.getDisplayMetrics.density.toDouble
+    case page: WebView => PagePixels.of(page).laid
     case _ => 1.0
+  }
+
+  /** `units` of the app's across `view` (or down it) in the view's own pixels. */
+  private[render] def sized(view: View, units: Double, across: Boolean): Int = view match {
+    case page: WebView => PagePixels.of(page).sized(units, across)
+    case _ => math.max(0L, math.round(units)).toInt
   }
 }
